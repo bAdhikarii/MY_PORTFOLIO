@@ -22,6 +22,7 @@ import { createBlooms } from "./blooms";
 import { createFauna } from "./fauna";
 import { createBirds } from "./birds";
 import { createRain } from "./rain";
+import { createLilies } from "./lilies";
 import { Foreground } from "./foreground";
 
 export interface GardenCallbacks {
@@ -48,6 +49,7 @@ export interface GardenOptions {
 export interface GardenHandle {
   setAtmosphere: (hour: number, weather: WeatherName, season: number) => void;
   setQuality: (q: QualityName) => void;
+  capture: () => string;
   resetView: () => void;
   regrow: () => void;
   dispose: () => void;
@@ -146,6 +148,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(birds.group);
   const rain = createRain(opts.quality === "ultra" ? 1.4 : opts.quality === "standard" ? 0.78 : 1.05);
   scene.add(rain.group);
+  const lilies = createLilies(detail);
+  scene.add(lilies.group);
 
   const sky = createSky();
   scene.add(sky.mesh);
@@ -666,6 +670,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     terrain.update(time, seasonW, seasonW[3]);
     flora.update(time, seasonW, atmo.wind, growth);
     blooms.update(time, seasonW, atmo.wind, growth);
+    lilies.update(time, seasonW, atmo.wind, growth);
 
     const winter = seasonW[3];
     const frozen = smoothstep(0.3, 0.9, winter);
@@ -783,6 +788,27 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   raf = requestAnimationFrame(frame);
 
   /* ------------------------------- API -------------------------------- */
+  /* "Download as desktop wallpaper" — render, then read the buffer in the
+     same task (no preserveDrawingBuffer needed). */
+  function capture(): string {
+    const w = 1920;
+    const h = 1080;
+    const prevW = renderer.domElement.width;
+    const prevH = renderer.domElement.height;
+    const prevPixelRatio = renderer.getPixelRatio();
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL("image/png");
+    renderer.setPixelRatio(prevPixelRatio);
+    renderer.setSize(prevW, prevH, false);
+    camera.aspect = renderer.domElement.width / renderer.domElement.height;
+    camera.updateProjectionMatrix();
+    return url;
+  }
+
   const handle: GardenHandle = {
     setAtmosphere(hour, weather, season) {
       hourGoal = hour;
@@ -796,6 +822,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       resize();
       shadowDirty = true;
     },
+    capture: () => capture(),
     resetView() {
       resetView();
     },

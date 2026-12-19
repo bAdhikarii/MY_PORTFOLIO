@@ -15,6 +15,7 @@ export const ICON_PATHS: Record<string, string> = {
   flurry: "M6 14a4 4 0 0 1-.2-8 6.2 6.2 0 0 1 11.8 1.6A3.3 3.3 0 0 1 18 14M12 14v7m-3-5.3 6 3.6m-6 0 6-3.6",
   snow: "M12 2v20M3.34 7l17.32 10m-17.32 0L20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.6 10.6l4.1-1.1-1.1-4.1m10.8 13.2-1.1-4.1 4.1-1.1m-16.8 0 4.1 1.1-1.1 4.1M17.4 5.4l-1.1 4.1 4.1 1.1",
   close: "M6 6l12 12M6 18 18 6",
+  download: "M12 3v11M7.5 9l4.5 4.5L16.5 9M5 20h14",
 };
 
 export interface Strings {
@@ -39,6 +40,7 @@ export interface Strings {
   fullscreen: string;
   exitFullscreen: string;
   close: string;
+  wallpaper: string;
 }
 
 export const STRINGS: Strings = {
@@ -63,4 +65,5 @@ export const STRINGS: Strings = {
   fullscreen: "Full screen",
   exitFullscreen: "Exit full screen",
   close: "Close",
+  wallpaper: "Download as desktop wallpaper",
 };
