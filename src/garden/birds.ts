@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { clamp, lerp, smoothstep, TAU } from "./utils";
 
 /**
- * Red-crowned cranes (丹顶鹤, Grus japonensis) in serene soaring formation,
+ * Red-crowned cranes (Grus japonensis) in serene soaring formation,
  * plus a small distant cluster of horizon birds for atmospheric scale.
  *
  * Each crane has:
@@ -391,7 +391,7 @@ export function createBirds(): BirdsApi {
         const sideWrap = smoothstep(0.72, -0.1, sa);
         out.lerp(C_CHARCOAL, neckBand * sideWrap);
       }
-      // Subtle crimson forehead patch ("丹顶") on crown top
+      // Subtle crimson forehead patch on crown top
       if (u > 0.78 && u < 0.94 && sa > 0.52) {
         const spot = smoothstep(0.78, 0.84, u) * (1.0 - smoothstep(0.9, 0.95, u)) * smoothstep(0.52, 0.82, sa);
         out.lerp(C_RED, spot * 0.92);

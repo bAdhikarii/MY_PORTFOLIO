@@ -19,7 +19,7 @@ body {
   inset: 0;
   overflow: hidden;
   color: #fffef5;
-  font: 400 14px/1.4 "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   -webkit-user-select: none;
@@ -73,137 +73,6 @@ body {
     linear-gradient(to bottom, rgba(4, 8, 18, 0.12) 0, rgba(4, 8, 18, 0) 16%, rgba(4, 8, 18, 0) 74%, rgba(4, 8, 18, 0.26) 100%);
 }
 
-/* ---------- top-right credits & wallpaper ---------- */
-.isle-app .scene-actions {
-  position: absolute;
-  top: max(env(safe-area-inset-top), clamp(8px, 2.2vh, 24px));
-  right: max(env(safe-area-inset-right), clamp(8px, 2vw, 36px));
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #fffef5;
-  font: 500 14px/1.4 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  text-shadow: 0 1px 4px #09203299, 0 1px 12px #09203255;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  z-index: 4;
-}
-.isle-app .author,
-.isle-app .wallpaper {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 0 12px;
-  color: inherit;
-  text-decoration: none;
-  white-space: nowrap;
-  opacity: 0.96;
-  transition: background-color 0.24s, opacity 0.24s;
-  border-radius: 22px;
-}
-.isle-app .author {
-  font-size: 16px;
-  letter-spacing: 0.16em;
-}
-.isle-app .author:hover,
-.isle-app .author:focus-visible {
-  text-decoration: underline;
-  text-underline-offset: 5px;
-}
-.isle-app .wallpaper {
-  position: relative;
-  gap: 7px;
-  letter-spacing: 0.035em;
-  min-height: 36px;
-  padding-inline: 14px;
-  background-color: #0a20312c;
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  cursor: pointer;
-}
-.isle-app .wallpaper svg {
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.65;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  filter: drop-shadow(0 1px 2px #12253388);
-}
-.isle-app .wallpaper select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  cursor: pointer;
-  touch-action: manipulation;
-  font: inherit;
-  font-size: 16px;
-  appearance: none;
-  -webkit-appearance: none;
-  background: none;
-  color: transparent;
-  border: none;
-  outline: none;
-  padding: 0;
-  margin: 0;
-  border-radius: inherit;
-  text-shadow: none;
-}
-.isle-app .wallpaper option {
-  color: CanvasText;
-  background: Canvas;
-  font: inherit;
-}
-.isle-app .wallpaper option:disabled {
-  color: GrayText;
-}
-.isle-app .wallpaper:hover,
-.isle-app .wallpaper:focus-within {
-  opacity: 1;
-  background-color: #0b223759;
-}
-.isle-app .wallpaper:has(:focus-visible),
-.isle-app .author:focus-visible {
-  outline: 2px solid #fff;
-  outline-offset: 1px;
-}
-.isle-app[lang="en"] .wallpaper {
-  font-size: 13px;
-  letter-spacing: 0;
-}
-@media (pointer: coarse) {
-  .isle-app .wallpaper {
-    min-height: 44px;
-  }
-}
-@media (max-width: 460px) {
-  .isle-app .scene-actions {
-    gap: 3px;
-    font-size: 13px;
-  }
-  .isle-app .wallpaper .wide {
-    display: none;
-  }
-  .isle-app .author {
-    font-size: 15px;
-  }
-  .isle-app .author,
-  .isle-app .wallpaper {
-    padding-inline: 10px;
-  }
-}
-@media (max-width: 350px) {
-  .isle-app[lang="en"] .wallpaper {
-    font-size: 12px;
-  }
-  .isle-app .wallpaper {
-    gap: 5px;
-  }
-}
-
 /* ---------- tools & settings card ---------- */
 .isle-app .tools {
   --white: #fffdf5;
@@ -211,7 +80,7 @@ body {
   right: max(env(safe-area-inset-right), clamp(12px, 2vw, 34px));
   bottom: max(env(safe-area-inset-bottom), clamp(12px, 2.35vh, 26px));
   color: var(--white);
-  font: 400 14px/1.45 "PingFang SC", system-ui, sans-serif;
+  font: 400 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -358,7 +227,7 @@ body {
   height: 58px;
   align-content: center;
   gap: 5px;
-  font-size: 14px;
+  font-size: 13px;
 }
 .isle-app #atmosphere [aria-pressed="true"] {
   color: #162b36;
@@ -389,7 +258,7 @@ body {
   height: 36px;
 }
 .isle-app .mix label span {
-  min-width: 42px;
+  min-width: 50px;
 }
 .isle-app .mix input {
   flex: 1;
@@ -426,13 +295,6 @@ body {
   border-radius: 50%;
   background: #fff;
   border: none;
-}
-.isle-app[lang="en"] .tools,
-.isle-app[lang="en"] .weathers button {
-  font-size: 13px;
-}
-.isle-app[lang="en"] .mix label span {
-  min-width: 50px;
 }
 @media (max-width: 365px) {
   .isle-app #atmosphere {

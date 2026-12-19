@@ -10,16 +10,13 @@ import {
   type WeatherName,
 } from "./garden/config";
 import { GardenAudio } from "./audio";
-import { STRINGS, type Lang } from "./i18n";
+import { STRINGS } from "./i18n";
 import { Icon } from "./components/Icon";
 
-const STORE_KEY = "fushan.isle.preferences.v1";
-const WALLPAPER_URL = "https://www.guizang.ai/downloads/isle/Isle-Desktop-1.0.0.zip";
-const WALLPAPER_FILE = "Isle-Desktop-1.0.0.zip";
+const STORE_KEY = "isle.preferences.v1";
 const WINTER = 3;
 
 interface InitState {
-  lang: Lang;
   clock: ClockName;
   weather: WeatherName;
   quality: QualityName;
@@ -50,12 +47,6 @@ function readInitial(): InitState {
   const mq = (s: string) => (typeof window.matchMedia === "function" ? window.matchMedia(s).matches : false);
   const coarse = mq("(pointer: coarse) and (hover: none)");
   const reducedMotion = mq("(prefers-reduced-motion: reduce)");
-  const navLangs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
-  const qLang = (q.get("lang") || "").toLowerCase().split(/[-_]/)[0];
-  let lang: Lang = "en";
-  if (qLang === "zh" || qLang === "en") lang = qLang;
-  else if (navLangs.some((l) => /^zh\b/i.test(l))) lang = "zh";
-  else if (navLangs.some((l) => /^en\b/i.test(l))) lang = "en";
 
   const pick = <T extends string>(value: unknown, valid: readonly T[]): T | null =>
     typeof value === "string" && (valid as readonly string[]).includes(value) ? (value as T) : null;
@@ -76,7 +67,6 @@ function readInitial(): InitState {
   }
 
   return {
-    lang,
     clock,
     weather,
     quality,
@@ -113,8 +103,7 @@ function rainLevelFor(weather: WeatherName, season: number) {
 const rangeStyle = (v: number) => ({ "--value": `${v}%` }) as React.CSSProperties;
 
 export default function App() {
-  const { lang } = INIT;
-  const t = STRINGS[lang];
+  const t = STRINGS;
 
   const [clock, setClock] = useState<ClockName>(INIT.clock);
   const [weather, setWeather] = useState<WeatherName>(INIT.weather);
@@ -131,7 +120,6 @@ export default function App() {
   const [resting, setResting] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [wallpaperValue, setWallpaperValue] = useState("");
 
   const [audio] = useState(() => new GardenAudio());
 
@@ -172,7 +160,7 @@ export default function App() {
       .catch(() => {
         /* audio is best-effort: keep the intended (unmuted) state */
       });
-  }, [audio, muted, notes, volume]);
+  }, [audio, notes, volume]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -203,18 +191,6 @@ export default function App() {
   const cycleWeather = () => {
     const next = WEATHER_ORDER[(WEATHER_ORDER.indexOf(weather) + 1) % WEATHER_ORDER.length];
     setWeather(next);
-  };
-
-  const onWallpaperChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const value = e.target.value;
-    setWallpaperValue("");
-    if (value !== "macos") return;
-    const a = document.createElement("a");
-    a.href = WALLPAPER_URL;
-    a.download = WALLPAPER_FILE;
-    document.body.append(a);
-    a.click();
-    a.remove();
   };
 
   /* ---------------------------- garden lifecycle ---------------------- */
@@ -300,8 +276,8 @@ export default function App() {
   /* --------------------------- document + prefs ----------------------- */
   useEffect(() => {
     document.title = t.docTitle;
-    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
-  }, [lang, t.docTitle]);
+    document.documentElement.lang = "en";
+  }, [t.docTitle]);
 
   const firstSave = useRef(true);
   useEffect(() => {
@@ -473,35 +449,10 @@ export default function App() {
   const classes = `isle-app${resting && !panelOpen ? " rest" : ""}${ready ? " is-ready" : ""}`;
 
   return (
-    <div ref={rootRef} className={classes} lang={lang === "zh" ? "zh-CN" : "en"}>
+    <div ref={rootRef} className={classes} lang="en">
       <canvas ref={canvasRef} id="garden" aria-label={t.canvasLabel} tabIndex={0} />
       <canvas ref={fgRef} className="fg-layer" aria-hidden="true" />
       <div className="vignette" aria-hidden="true" />
-
-      <div className="scene-actions">
-        <a className="author" href="https://x.com/op7418" target="_blank" rel="noopener noreferrer" aria-label={t.authorAria}>
-          歸藏
-        </a>
-        <label className="wallpaper">
-          <Icon name="download" />
-          <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: t.wallpaperHtml }} />
-          <select
-            id="wallpaper"
-            autoComplete="off"
-            aria-label={t.wallpaperLabel}
-            value={wallpaperValue}
-            onChange={onWallpaperChange}
-          >
-            <option value="" disabled hidden>
-              {t.wallpaperLabel}
-            </option>
-            <option value="macos">macOS 13+</option>
-            <option value="windows" disabled>
-              {t.windowsSoon}
-            </option>
-          </select>
-        </label>
-      </div>
 
       <div className="tools" ref={toolsRef}>
         <div className="switches">
