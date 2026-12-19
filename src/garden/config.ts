@@ -1,0 +1,469 @@
+import * as THREE from "three";
+import { clamp, lerp, smoothstep } from "./utils";
+
+/* ------------------------------------------------------------------ */
+/*  Public option types                                                */
+/* ------------------------------------------------------------------ */
+
+export type ClockName = "local" | "dawn" | "noon" | "dusk" | "night";
+export type WeatherName = "auto" | "clear" | "mist" | "drizzle" | "rain";
+export type QualityName = "standard" | "high" | "ultra";
+export type SeasonName = "spring" | "summer" | "autumn" | "winter";
+
+export const CLOCK_ORDER: ClockName[] = ["local", "dawn", "noon", "dusk", "night"];
+export const WEATHER_ORDER: WeatherName[] = ["auto", "clear", "mist", "drizzle", "rain"];
+export const QUALITY_ORDER: QualityName[] = ["standard", "high", "ultra"];
+export const SEASON_KEYS: SeasonName[] = ["spring", "summer", "autumn", "winter"];
+
+/** Hour of the fixed time presets (fractional hours, 24h clock). */
+export const CLOCK_HOURS: Record<Exclude<ClockName, "local">, number> = {
+  dawn: 6.18,
+  noon: 12.0,
+  dusk: 18.32,
+  night: 22.4,
+};
+
+/** Fixed weather presets mapped to the three weather channels. */
+export const WEATHER_PRESETS: Record<
+  Exclude<WeatherName, "auto">,
+  { mist: number; drizzle: number; rain: number }
+> = {
+  clear: { mist: 0, drizzle: 0, rain: 0 },
+  mist: { mist: 1, drizzle: 0, rain: 0 },
+  drizzle: { mist: 0, drizzle: 1, rain: 0 },
+  rain: { mist: 0, drizzle: 0, rain: 1 },
+};
+
+/** Auto weather follows the original garden's 90-minute passing-shower cycle. */
+const AUTO_SCHEDULE: { at: number; w: WeatherVec }[] = [
+  { at: 0, w: { mist: 0, drizzle: 0, rain: 0 } },
+  { at: 20, w: { mist: 1, drizzle: 0, rain: 0 } },
+  { at: 29, w: { mist: 0, drizzle: 0, rain: 0 } },
+  { at: 44, w: { mist: 0, drizzle: 1, rain: 0 } },
+  { at: 53, w: { mist: 0, drizzle: 0, rain: 1 } },
+  { at: 58, w: { mist: 0, drizzle: 1, rain: 0 } },
+  { at: 63, w: { mist: 1, drizzle: 0, rain: 0 } },
+  { at: 70, w: { mist: 0, drizzle: 0, rain: 0 } },
+];
+
+export interface WeatherVec {
+  mist: number;
+  drizzle: number;
+  rain: number;
+}
+
+export function targetWeather(name: WeatherName, localHour: number): WeatherVec {
+  if (name !== "auto") return { ...WEATHER_PRESETS[name] };
+  const minute = (((localHour * 60) % 90) + 90) % 90;
+  let i = 0;
+  while (i + 1 < AUTO_SCHEDULE.length && minute >= AUTO_SCHEDULE[i + 1].at) i++;
+  const a = AUTO_SCHEDULE[i];
+  const b = AUTO_SCHEDULE[(i + 1) % AUTO_SCHEDULE.length];
+  const end = i + 1 < AUTO_SCHEDULE.length ? AUTO_SCHEDULE[i + 1].at : 90;
+  const t = smoothstep(end - 1, end, minute);
+  return {
+    mist: lerp(a.w.mist, b.w.mist, t),
+    drizzle: lerp(a.w.drizzle, b.w.drizzle, t),
+    rain: lerp(a.w.rain, b.w.rain, t),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Scene layout constants                                             */
+/* ------------------------------------------------------------------ */
+
+export const ISLAND = { rx: 12.6, rz: 8.7 } as const;
+export const PAVILION = { x: 0.8, y: 2.72, z: -0.8 } as const;
+
+/** The companion estate island: larger than the pavilion island, with a lakeside villa. */
+export const ESTATE = {
+  x: 31.2,
+  z: -7.4,
+  rx: 15.0,
+  rz: 10.3,
+  peak: 2.68,
+  houseY: 2.3,
+  houseZ: -1.25,
+} as const;
+
+/** The stair climbs down from the pavilion's front-right towards the water. */
+export const STAIR = {
+  ax: 2.1,
+  az: 0.82,
+  bx: 6.3,
+  bz: 4.9,
+  top: 2.42,
+  bottom: 0.8,
+  width: 1.5,
+  steps: 9,
+} as const;
+
+export function stairAt(t: number) {
+  return {
+    x: lerp(STAIR.ax, STAIR.bx, t),
+    z: lerp(STAIR.az, STAIR.bz, t),
+    y: lerp(STAIR.top, STAIR.bottom, t),
+  };
+}
+
+/** Returns parametric t along the stair axis and perpendicular distance. */
+export function stairLocal(x: number, z: number) {
+  const dx = STAIR.bx - STAIR.ax;
+  const dz = STAIR.bz - STAIR.az;
+  const len2 = dx * dx + dz * dz;
+  const t = ((x - STAIR.ax) * dx + (z - STAIR.az) * dz) / len2;
+  const px = STAIR.ax + dx * clamp(t, 0, 1);
+  const pz = STAIR.az + dz * clamp(t, 0, 1);
+  const d = Math.hypot(x - px, z - pz);
+  return { t, d };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Seasonal foliage palettes                                          */
+/* ------------------------------------------------------------------ */
+
+const C = (hex: string) => new THREE.Color(hex);
+
+/** Five leaf color variants per season (sRGB hex → linear Colors). */
+export const LEAF_PALETTES: THREE.Color[][] = [
+  ["#a3c24d", "#bcd363", "#84a944", "#d6e184", "#94b956"].map(C), // spring
+  ["#5f8f38", "#7ea948", "#4c7f32", "#a1c157", "#6f9d44"].map(C), // summer
+  ["#d98b35", "#eaaa4c", "#bd6029", "#f2ca6c", "#cd7f35"].map(C), // autumn
+  ["#6b836d", "#849a82", "#566a5b", "#9dac95", "#bdc9c2"].map(C), // winter
+];
+
+export const LEAF_DENSITY = [0.93, 1.0, 0.9, 0.34];
+export const LEAF_SIZE_FACTOR = [1.0, 1.04, 0.96, 0.88];
+
+/** Grass blade palettes. */
+export const GRASS_PALETTES: THREE.Color[][] = [
+  ["#8aa843", "#a5c15c", "#78983c", "#c2d672", "#96b250"].map(C),
+  ["#5c8231", "#78993f", "#4c6f28", "#90ab54", "#6a8d38"].map(C),
+  ["#a08c3a", "#b9a04a", "#86722d", "#c9b568", "#91833a"].map(C),
+  ["#7d8c72", "#95a088", "#6a7864", "#b5bda9", "#a7b09b"].map(C),
+];
+
+export const SNOW_CAPS = ["#e7edf3", "#d8e2ea", "#f4f7fa"];
+
+/* ------------------------------------------------------------------ */
+/*  Atmosphere palettes & evaluation                                   */
+/* ------------------------------------------------------------------ */
+
+interface Anchor {
+  skyTop: THREE.Color;
+  skyHorizon: THREE.Color;
+  cloudLit: THREE.Color;
+  cloudShade: THREE.Color;
+  sunColor: THREE.Color;
+  sunElev: number;
+  sunAz: number;
+  sunIntensity: number;
+  moonColor: THREE.Color;
+  moonElev: number;
+  moonAz: number;
+  moonIntensity: number;
+  hemiSky: THREE.Color;
+  hemiGround: THREE.Color;
+  hemiIntensity: number;
+  fogColor: THREE.Color;
+  fogDensity: number;
+  waterDeep: THREE.Color;
+  waterShallow: THREE.Color;
+  exposure: number;
+  lantern: number;
+  stars: number;
+  cloudCover: number;
+}
+
+const NIGHT: Anchor = {
+  skyTop: C("#060b1c"),
+  skyHorizon: C("#1a2444"),
+  cloudLit: C("#2a3457"),
+  cloudShade: C("#101627"),
+  sunColor: C("#ffb48a"),
+  sunElev: -0.36,
+  sunAz: 0.36,
+  sunIntensity: 0.0,
+  moonColor: C("#bccaff"),
+  moonElev: 0.32,
+  moonAz: -0.34,
+  moonIntensity: 0.62,
+  hemiSky: C("#2f4174"),
+  hemiGround: C("#0c111e"),
+  hemiIntensity: 0.55,
+  fogColor: C("#0e1830"),
+  fogDensity: 0.00115,
+  waterDeep: C("#030913"),
+  waterShallow: C("#15243a"),
+  exposure: 1.0,
+  lantern: 1.0,
+  stars: 1.0,
+  cloudCover: 0.22,
+};
+
+const DAWN: Anchor = {
+  skyTop: C("#5d70ae"),
+  skyHorizon: C("#f0b99f"),
+  cloudLit: C("#ffd2bd"),
+  cloudShade: C("#8f7ba4"),
+  sunColor: C("#ffc59c"),
+  sunElev: 0.085,
+  sunAz: 0.3,
+  sunIntensity: 1.65,
+  moonColor: C("#bccaff"),
+  moonElev: 0.5,
+  moonAz: -0.4,
+  moonIntensity: 0.05,
+  hemiSky: C("#b6b9d8"),
+  hemiGround: C("#5e4e55"),
+  hemiIntensity: 0.86,
+  fogColor: C("#d0a9a8"),
+  fogDensity: 0.00115,
+  waterDeep: C("#222c52"),
+  waterShallow: C("#6a6386"),
+  exposure: 1.04,
+  lantern: 0.25,
+  stars: 0.04,
+  cloudCover: 0.34,
+};
+
+const NOON: Anchor = {
+  skyTop: C("#2c66ab"),
+  skyHorizon: C("#bcdcf0"),
+  cloudLit: C("#ffffff"),
+  cloudShade: C("#93a9c6"),
+  sunColor: C("#fff4e2"),
+  sunElev: 1.02,
+  sunAz: 0.42,
+  sunIntensity: 2.55,
+  moonColor: C("#bccaff"),
+  moonElev: 0.7,
+  moonAz: -0.5,
+  moonIntensity: 0.0,
+  hemiSky: C("#bcd8f4"),
+  hemiGround: C("#56654b"),
+  hemiIntensity: 0.95,
+  fogColor: C("#c7dcec"),
+  fogDensity: 0.00095,
+  waterDeep: C("#16405f"),
+  waterShallow: C("#3f7fa6"),
+  exposure: 0.98,
+  lantern: 0.0,
+  stars: 0.0,
+  cloudCover: 0.3,
+};
+
+const DUSK: Anchor = {
+  skyTop: C("#4c4179"),
+  skyHorizon: C("#da8c82"),
+  cloudLit: C("#f8b9a4"),
+  cloudShade: C("#7a5273"),
+  sunColor: C("#ff9d72"),
+  sunElev: 0.052,
+  sunAz: 0.36,
+  sunIntensity: 1.9,
+  moonColor: C("#bccaff"),
+  moonElev: 0.3,
+  moonAz: -0.3,
+  moonIntensity: 0.06,
+  hemiSky: C("#d8b2c9"),
+  hemiGround: C("#6b564f"),
+  hemiIntensity: 0.72,
+  fogColor: C("#b8838e"),
+  fogDensity: 0.0012,
+  waterDeep: C("#0d1230"),
+  waterShallow: C("#4f4469"),
+  exposure: 1.0,
+  lantern: 0.95,
+  stars: 0.15,
+  cloudCover: 0.46,
+};
+
+const SEQ: { h: number; a: Anchor }[] = [
+  { h: 0, a: NIGHT },
+  { h: 5.8, a: DAWN },
+  { h: 12, a: NOON },
+  { h: 18.2, a: DUSK },
+  { h: 24, a: NIGHT },
+];
+
+export interface Atmo {
+  skyTop: THREE.Color;
+  skyHorizon: THREE.Color;
+  cloudLit: THREE.Color;
+  cloudShade: THREE.Color;
+  sunDir: THREE.Vector3;
+  sunColor: THREE.Color;
+  sunIntensity: number;
+  sunVis: number;
+  moonDir: THREE.Vector3;
+  moonColor: THREE.Color;
+  moonIntensity: number;
+  moonVis: number;
+  hemiSky: THREE.Color;
+  hemiGround: THREE.Color;
+  hemiIntensity: number;
+  fogColor: THREE.Color;
+  fogDensity: number;
+  waterDeep: THREE.Color;
+  waterShallow: THREE.Color;
+  exposure: number;
+  lantern: number;
+  stars: number;
+  cloudCover: number;
+  wind: number;
+  rain: number;
+  mist: number;
+  reflectivity: number;
+  lightDir: THREE.Vector3;
+  lightColor: THREE.Color;
+  lightIntensity: number;
+  sunElev: number;
+  daylight: number;
+}
+
+export function createAtmo(): Atmo {
+  return {
+    skyTop: new THREE.Color(),
+    skyHorizon: new THREE.Color(),
+    cloudLit: new THREE.Color(),
+    cloudShade: new THREE.Color(),
+    sunDir: new THREE.Vector3(0, 0.1, -1),
+    sunColor: new THREE.Color(),
+    sunIntensity: 1,
+    sunVis: 1,
+    moonDir: new THREE.Vector3(0, 0.3, -1),
+    moonColor: new THREE.Color(),
+    moonIntensity: 0,
+    moonVis: 0,
+    hemiSky: new THREE.Color(),
+    hemiGround: new THREE.Color(),
+    hemiIntensity: 1,
+    fogColor: new THREE.Color(),
+    fogDensity: 0.001,
+    waterDeep: new THREE.Color(),
+    waterShallow: new THREE.Color(),
+    exposure: 1,
+    lantern: 0,
+    stars: 0,
+    cloudCover: 0.3,
+    wind: 1,
+    rain: 0,
+    mist: 0,
+    reflectivity: 0.5,
+    lightDir: new THREE.Vector3(0, 1, 0),
+    lightColor: new THREE.Color(),
+    lightIntensity: 1,
+    sunElev: 0.5,
+    daylight: 1,
+  };
+}
+
+const MIST_TINT = C("#b9c2cc");
+const _grey = new THREE.Color();
+const _tint = new THREE.Color();
+
+function desatTo(color: THREE.Color, amount: number) {
+  if (amount <= 0) return;
+  const l = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+  _grey.setRGB(l, l, l);
+  color.lerp(_grey, clamp(amount, 0, 1));
+}
+
+/**
+ * Fill `out` with the blended atmosphere for a 24h hour and weather vector.
+ * All colors are linear (three.js working color space).
+ */
+export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, out: Atmo) {
+  const h = ((hour % 24) + 24) % 24;
+  let i = 0;
+  while (i < SEQ.length - 2 && h >= SEQ[i + 1].h) i++;
+  const A = SEQ[i].a;
+  const B = SEQ[i + 1].a;
+  const k = smoothstep(SEQ[i].h, SEQ[i + 1].h, h);
+
+  out.skyTop.copy(A.skyTop).lerp(B.skyTop, k);
+  out.skyHorizon.copy(A.skyHorizon).lerp(B.skyHorizon, k);
+  out.cloudLit.copy(A.cloudLit).lerp(B.cloudLit, k);
+  out.cloudShade.copy(A.cloudShade).lerp(B.cloudShade, k);
+  out.sunColor.copy(A.sunColor).lerp(B.sunColor, k);
+  out.moonColor.copy(A.moonColor).lerp(B.moonColor, k);
+  out.hemiSky.copy(A.hemiSky).lerp(B.hemiSky, k);
+  out.hemiGround.copy(A.hemiGround).lerp(B.hemiGround, k);
+  out.fogColor.copy(A.fogColor).lerp(B.fogColor, k);
+  out.waterDeep.copy(A.waterDeep).lerp(B.waterDeep, k);
+  out.waterShallow.copy(A.waterShallow).lerp(B.waterShallow, k);
+
+  const sunElev = lerp(A.sunElev, B.sunElev, k);
+  const sunAz = lerp(A.sunAz, B.sunAz, k);
+  const moonElev = lerp(A.moonElev, B.moonElev, k);
+  const moonAz = lerp(A.moonAz, B.moonAz, k);
+  out.sunElev = sunElev;
+  out.sunDir
+    .set(Math.sin(sunAz) * Math.cos(sunElev), Math.sin(sunElev), -Math.cos(sunAz) * Math.cos(sunElev))
+    .normalize();
+  out.moonDir
+    .set(Math.sin(moonAz) * Math.cos(moonElev), Math.sin(moonElev), -Math.cos(moonAz) * Math.cos(moonElev))
+    .normalize();
+
+  const baseCloud = lerp(A.cloudCover, B.cloudCover, k);
+  const overcast = clamp(w.mist * 0.42 + w.drizzle * 0.62 + w.rain * 0.9, 0, 1);
+  const dayFactor = clamp((sunElev + 0.08) * 3.4, 0.08, 1);
+
+  // -- weather-lightening of the sky & fog -------------------------------
+  _tint.copy(MIST_TINT).multiplyScalar(lerp(0.16, 1.0, dayFactor));
+  const skyDesat = clamp(overcast * 0.86, 0, 0.8);
+  desatTo(out.skyTop, skyDesat * 0.6);
+  out.skyTop.lerp(_tint, overcast * 0.24);
+  desatTo(out.skyHorizon, skyDesat * 0.5);
+  out.skyHorizon.lerp(_tint, overcast * 0.4);
+  out.cloudShade.lerp(out.skyHorizon, overcast * 0.2);
+
+  out.cloudCover = clamp(baseCloud + w.mist * 0.34 + w.drizzle * 0.5 + w.rain * 0.72 + winter * 0.04, 0, 1);
+  out.cloudLit.lerp(out.cloudShade, overcast * 0.42);
+
+  out.sunIntensity = lerp(A.sunIntensity, B.sunIntensity, k) * clamp(1 - w.mist * 0.3 - w.drizzle * 0.55 - w.rain * 0.8, 0, 1);
+  out.moonIntensity = lerp(A.moonIntensity, B.moonIntensity, k) * clamp(1 - overcast * 0.8, 0, 1);
+  out.hemiIntensity =
+    lerp(A.hemiIntensity, B.hemiIntensity, k) *
+    clamp(1 - w.mist * 0.08 - w.drizzle * 0.15 - w.rain * 0.25, 0, 1) *
+    (1 + winter * 0.1);
+  out.hemiSky.lerp(_tint, overcast * 0.22);
+  out.hemiGround.lerp(_tint, overcast * 0.08);
+
+  out.fogColor.lerp(out.skyHorizon, overcast * 0.55);
+  out.fogDensity =
+    lerp(A.fogDensity, B.fogDensity, k) * (1 + winter * 0.3) + w.mist * 0.0025 + w.drizzle * 0.0007 + w.rain * 0.0013;
+
+  out.waterDeep.lerp(out.fogColor, overcast * 0.32);
+  out.waterShallow.lerp(out.fogColor, overcast * 0.22);
+  out.waterDeep.multiplyScalar(1 - winter * 0.1);
+
+  out.exposure = lerp(A.exposure, B.exposure, k);
+  out.lantern = lerp(A.lantern, B.lantern, k);
+  out.stars = lerp(A.stars, B.stars, k) * clamp(1 - out.cloudCover * 0.95, 0, 1);
+  out.daylight = smoothstep(-0.06, 0.16, sunElev);
+
+  out.sunVis = (out.sunIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.93, 0, 1);
+  out.moonVis = (out.moonIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.85, 0, 1);
+
+  out.wind = 1 + w.mist * 0.2 + w.drizzle * 0.55 + w.rain * 0.95 + winter * 0.12;
+  out.rain = w.drizzle * 0.38 + w.rain;
+  out.mist = w.mist;
+  out.reflectivity = 0.5 * clamp(1 - w.mist * 0.12 - w.drizzle * 0.2 - w.rain * 0.3, 0, 1);
+
+  const front = new THREE.Vector3();
+  if (out.sunIntensity >= out.moonIntensity) {
+    out.lightColor.copy(out.sunColor);
+    out.lightIntensity = out.sunIntensity;
+    front.copy(out.sunDir);
+  } else {
+    out.lightColor.copy(out.moonColor);
+    out.lightIntensity = out.moonIntensity;
+    front.copy(out.moonDir);
+  }
+  // The visible disc lives in the sky dome ahead of the island, but for the
+  // health of the planting we swing the key light around to the front-right
+  // so the side facing the viewer is richly lit.
+  out.lightDir.set(front.x * 0.7 + 0.18, Math.max(0.42, front.y), 0.62).normalize();
+}

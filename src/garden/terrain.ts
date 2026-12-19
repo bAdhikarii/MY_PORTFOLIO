@@ -1,0 +1,536 @@
+import * as THREE from "three";
+import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES } from "./config";
+import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
+
+/**
+ * The island: one analytic height field shared by the mesh, object placement
+ * and a rocky, mossy skin. Includes boulders, a tall scholar-rock spire,
+ * winter snow caps and floating lily pads.
+ */
+
+const RX = ISLAND.rx;
+const RZ = ISLAND.rz;
+
+function edgeAt(th: number) {
+  return 1 + 0.055 * Math.sin(th * 3 + 0.7) + 0.042 * Math.sin(th * 5 - 1.2) + 0.032 * Math.sin(th * 8 + 2.4) + 0.018 * Math.sin(th * 13 + 0.3);
+}
+
+export function islandHeight(x: number, z: number) {
+  const nx = x / RX;
+  const nz = z / RZ;
+  const th = Math.atan2(nz, nx);
+  const u = Math.hypot(nx, nz) / edgeAt(th);
+  let h: number;
+  if (u <= 1.08) {
+    const q = Math.min(u, 1);
+    h = 2.42 * Math.pow(Math.max(0, 1 - Math.pow(q, 2.2)), 1.15);
+    h -= 2.7 * smoothstep(0.9, 1.055, u);
+    const env = smoothstep(0.16, 0.5, u) * (1 - smoothstep(0.86, 1.02, u));
+    h += env * ((fbm2(x * 0.34 + 5.2, z * 0.34 + 1.3, 4) - 0.5) * 0.62 + (noise2(x * 1.35 + 9, z * 1.35) - 0.5) * 0.16);
+    // gently raise & flatten the ground under the pavilion
+    const dp = Math.hypot(x - PAVILION.x, z - PAVILION.z);
+    h = lerp(h, Math.max(h, 2.3), smoothstep(3.5, 2.0, dp));
+  } else {
+    h = -2.7;
+  }
+
+  // cut a corridor for the stair
+  const st = stairLocal(x, z);
+  if (st.t > -0.12 && st.t < 1.16) {
+    const ramp = STAIR.top - (STAIR.top - STAIR.bottom) * clamp(st.t, 0, 1) - 0.34;
+    const corridor =
+      smoothstep(1.38, 0.72, st.d) * smoothstep(-0.12, 0.02, st.t) * (1 - smoothstep(1.02, 1.16, st.t));
+    h = lerp(h, ramp, corridor);
+  }
+  return h;
+}
+
+/** Is this spot usable for small planting? (avoids the pavilion and stair) */
+export function canPlant(x: number, z: number, margin = 0.25) {
+  const dp = Math.hypot(x - PAVILION.x, z - PAVILION.z);
+  if (dp < 2.55 + margin) return false;
+  const st = stairLocal(x, z);
+  if (st.t > -0.08 && st.t < 1.08 && st.d < STAIR.width * 0.5 + 0.25 + margin) return false;
+  return true;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Materials                                                          */
+/* ------------------------------------------------------------------ */
+
+const ROCK_DARK = new THREE.Color("#565f70");
+const ROCK_MID = new THREE.Color("#808894");
+const ROCK_LIGHT = new THREE.Color("#b4b9c0");
+const ROCK_WARM = new THREE.Color("#91897d");
+const MOSS_DARK = new THREE.Color("#3f5a22");
+const MOSS_LIGHT = new THREE.Color("#82a041");
+const SNOW_COLOR = new THREE.Color("#e9eff5");
+const _c = new THREE.Color();
+const _c2 = new THREE.Color();
+
+const rockMaterial = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.94,
+  metalness: 0.0,
+  flatShading: true,
+});
+
+const snowMaterial = new THREE.MeshStandardMaterial({
+  color: "#eef3f8",
+  roughness: 0.86,
+  metalness: 0.0,
+  flatShading: false,
+});
+
+/* ------------------------------------------------------------------ */
+/*  Boulder geometry                                                   */
+/* ------------------------------------------------------------------ */
+
+function rockGeometry(seed: number, sx: number, sy: number, sz: number, detail: number, rough: number) {
+  // A smooth, welded boulder (sphere topology) pushed around by noise, so it
+  // catches the light like weathered garden stone instead of a faceted gem.
+  const seg = detail <= 1 ? 14 : detail === 2 ? 22 : 30;
+  const geo = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7));
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const n = pos.count;
+  const rng = new Rng(seed);
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const nn = fbm3(x * 1.5 + seed * 0.07, y * 1.5 + seed * 0.11, z * 1.5 - seed * 0.05, 3);
+    const n2 = fbm3(x * 3.7 + seed * 0.13, y * 3.7 + 4.2, z * 3.7 - 1.7, 2);
+    const n3 = fbm3(x * 7.5 - seed * 0.3, y * 7.5 + 1.2, z * 7.5 + 8.1, 2);
+    let r = 1 + (nn - 0.5) * 0.6 * rough + (n2 - 0.5) * 0.34 * rough + (n3 - 0.5) * 0.1 * rough;
+    // craggy top, broad shoulders, slightly flattened root
+    const top = y > 0.35 ? 1 - (y - 0.35) * 0.24 : 1;
+    const waist = 1 + 0.09 * Math.sin(y * 2.4 + seed);
+    // crisp planar chisel faces for a quarried-stone silhouette
+    const facet = (Math.round(x * 1.6) / 1.6 - x) * 0.18 + (Math.round(y * 1.6) / 1.6 - y) * 0.12 + (Math.round(z * 1.6) / 1.6 - z) * 0.18;
+    pos.setXYZ(i, (x * r + facet) * sx * top * waist, (y * r + facet * 0.8) * sy * (y < 0 ? 0.84 : 1), (z * r + facet) * sz * top * waist);
+  }
+  geo.computeVertexNormals();
+  const nrm = geo.attributes.normal as THREE.BufferAttribute;
+  const colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const t = fbm3(x * 1.1 + seed, y * 1.1 + 8.3, z * 1.1 - 4.7, 3);
+    _c.copy(ROCK_DARK).lerp(ROCK_MID, smoothstep(0.25, 0.75, t));
+    if (rng.next() > 0.35) _c.lerp(ROCK_LIGHT, rng.range(0.05, 0.42) * (0.4 + t * 0.6));
+    if (rng.next() > 0.72) _c.lerp(ROCK_WARM, rng.range(0.05, 0.22));
+    const ny = nrm.getY(i);
+    const moss = smoothstep(0.3, 0.8, ny) * smoothstep(0.35, 0.7, fbm2(x * 2.4 + seed, z * 2.4 - seed * 0.3, 3));
+    if (moss > 0.02) {
+      _c2.copy(MOSS_DARK).lerp(MOSS_LIGHT, fbm2(x * 5.1 + 2.0, z * 5.1 + seed, 2));
+      _c.lerp(_c2, moss * 0.72);
+    }
+    colors[i * 3] = _c.r;
+    colors[i * 3 + 1] = _c.g;
+    colors[i * 3 + 2] = _c.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Main factory                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface TerrainApi {
+  group: THREE.Group;
+  mesh: THREE.Mesh;
+  rocks: THREE.Mesh[];
+  heightAt: (x: number, z: number) => number;
+  update: (time: number, seasonW: number[], winter: number) => void;
+  setWetness: (wetness: number) => void;
+}
+
+export function createTerrain(): TerrainApi {
+  const group = new THREE.Group();
+  group.name = "island";
+  const rng = new Rng(31415);
+
+  /* ---------- terrain shell ---------- */
+  const rings = 64;
+  const seg = 224;
+  const uMax = 1.075;
+  const count = rings * seg;
+
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const baseCol = new Float32Array(count * 3);
+  const mask = new Float32Array(count);
+  const shade = new Float32Array(count);
+  const snowMask = new Float32Array(count);
+  const baseTmp = new THREE.Color();
+
+  for (let j = 0; j < rings; j++) {
+    const uu = uMax * Math.pow((j + 1) / rings, 0.92);
+    for (let i = 0; i < seg; i++) {
+      const th = (i / seg) * TAU;
+      const e = edgeAt(th);
+      const x = Math.cos(th) * RX * e * uu;
+      const z = Math.sin(th) * RZ * e * uu;
+      const k = j * seg + i;
+      positions[k * 3] = x;
+      positions[k * 3 + 1] = islandHeight(x, z);
+      positions[k * 3 + 2] = z;
+    }
+  }
+
+  // sea-worn base colours + moss mask
+  for (let k = 0; k < count; k++) {
+    const x = positions[k * 3];
+    const y = positions[k * 3 + 1];
+    const z = positions[k * 3 + 2];
+    const n1 = fbm2(x * 0.62 + 3.3, z * 0.62 - 8.1, 3);
+    const n2 = fbm2(x * 1.7 - 1.1, z * 1.7 + 6.6, 3);
+
+    if (y < -0.05) {
+      baseTmp.set("#3a4232").lerp(_c.set("#5e5c4a"), n1 * 0.7);
+    } else if (y < 0.18 + n1 * 0.22) {
+      baseTmp.set("#4a5238").lerp(_c.set("#63604c"), n1);
+    } else {
+      baseTmp.set("#565a3a").lerp(_c.set("#6f7350"), n2);
+      baseTmp.lerp(_c.set("#83785a"), smoothstep(0.6, 0.9, n1) * 0.35);
+    }
+    baseCol[k * 3] = baseTmp.r;
+    baseCol[k * 3 + 1] = baseTmp.g;
+    baseCol[k * 3 + 2] = baseTmp.b;
+
+    const patch = smoothstep(0.36, 0.62, fbm2(x * 0.28 + 8.1, z * 0.28 + 2.7, 3));
+    const m = smoothstep(0.06, 0.36, y + (n2 - 0.5) * 0.36) * clamp(0.62 + patch * 0.75, 0, 1) * (1 - smoothstep(0.93, 1.0, Math.hypot(x / RX, z / RZ)) * 0.35);
+    mask[k] = m;
+    shade[k] = clamp(fbm2(x * 0.9 - 3.3, z * 0.9 + 7.7, 3) * 1.25 - 0.1, 0, 1);
+    snowMask[k] = smoothstep(0.28, 0.72, fbm2(x * 0.75 + 13.0, z * 0.75 + 4.0, 3));
+  }
+
+  const indices = new Uint32Array((rings - 1) * seg * 6);
+  let ptr = 0;
+  for (let j = 0; j < rings - 1; j++) {
+    for (let i = 0; i < seg; i++) {
+      const i2 = (i + 1) % seg;
+      const a = j * seg + i;
+      const b = (j + 1) * seg + i;
+      const c = (j + 1) * seg + i2;
+      const d = j * seg + i2;
+      indices[ptr++] = a;
+      indices[ptr++] = d;
+      indices[ptr++] = b;
+      indices[ptr++] = d;
+      indices[ptr++] = c;
+      indices[ptr++] = b;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+
+  const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+  const terrainMesh = new THREE.Mesh(geo, terrainMat);
+  terrainMesh.receiveShadow = true;
+  terrainMesh.name = "terrain";
+  terrainMesh.frustumCulled = false;
+  group.add(terrainMesh);
+
+  const wCur = [0, 1, 0, 0];
+  // Filled in further below (the rim planting), repainted with every season.
+  const rimMounds: { attr: THREE.BufferAttribute; t: Float32Array; ys: Float32Array }[] = [];
+  function paint(seasonW: number[], winter: number) {
+    const cAttr = geo.attributes.color as THREE.BufferAttribute;
+    const arr = cAttr.array as Float32Array;
+    // seasonal grass blend
+    const gD = [0, 0, 0];
+    const gL = [0, 0, 0];
+    for (let s = 0; s < 4; s++) {
+      const w = seasonW[s];
+      gD[0] += GRASS_PALETTES[s][0].r * w;
+      gD[1] += GRASS_PALETTES[s][0].g * w;
+      gD[2] += GRASS_PALETTES[s][0].b * w;
+      gL[0] += GRASS_PALETTES[s][3].r * w;
+      gL[1] += GRASS_PALETTES[s][3].g * w;
+      gL[2] += GRASS_PALETTES[s][3].b * w;
+    }
+    const snowAmt = smoothstep(0.03, 0.7, winter) * 0.92;
+    for (let k = 0; k < count; k++) {
+      const m = mask[k];
+      const sh = shade[k];
+      let r = lerp(baseCol[k * 3], lerp(gD[0], gL[0], sh), m);
+      let g = lerp(baseCol[k * 3 + 1], lerp(gD[1], gL[1], sh), m);
+      let b = lerp(baseCol[k * 3 + 2], lerp(gD[2], gL[2], sh), m);
+      const sn = m * snowMask[k] * snowAmt;
+      r = lerp(r, SNOW_COLOR.r, sn);
+      g = lerp(g, SNOW_COLOR.g, sn);
+      b = lerp(b, SNOW_COLOR.b, sn);
+      arr[k * 3] = r;
+      arr[k * 3 + 1] = g;
+      arr[k * 3 + 2] = b;
+    }
+    cAttr.needsUpdate = true;
+
+    // the mossy rim mounds follow the same seasonal palette (and snow)
+    for (const rm of rimMounds) {
+      const arr = rm.attr.array as Float32Array;
+      for (let k = 0; k < rm.attr.count; k++) {
+        const kk = rm.t[k];
+        const up = clamp((rm.ys[k] + 0.8) * 0.45, 0, 1);
+        const sn = up * snowAmt * 0.85;
+        const r0 = lerp(gD[0], gL[0], kk);
+        const g0 = lerp(gD[1], gL[1], kk);
+        const b0 = lerp(gD[2], gL[2], kk);
+        arr[k * 3] = lerp(r0, SNOW_COLOR.r, sn);
+        arr[k * 3 + 1] = lerp(g0, SNOW_COLOR.g, sn);
+        arr[k * 3 + 2] = lerp(b0, SNOW_COLOR.b, sn);
+      }
+      rm.attr.needsUpdate = true;
+    }
+  }
+  paint(wCur, 0);
+
+  /* ---------- boulders ---------- */
+  const rocks: THREE.Mesh[] = [];
+  const snowItems: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number }[] = [];
+
+  type RockSpec = {
+    x: number;
+    z: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    detail?: number;
+    sink?: number;
+    y?: number;
+    rot?: number;
+    rough?: number;
+    tilt?: number;
+  };
+
+  const addRock = (spec: RockSpec, seed: number) => {
+    const detail = spec.detail ?? 2;
+    const g = rockGeometry(seed, spec.sx, spec.sy, spec.sz, detail, spec.rough ?? 1);
+    const m = new THREE.Mesh(g, rockMaterial);
+    const baseY = spec.y ?? islandHeight(spec.x, spec.z) + spec.sy * (1 - (spec.sink ?? 0.34));
+    m.position.set(spec.x, baseY, spec.z);
+    m.rotation.set((rng.next() - 0.5) * (spec.tilt ?? 0.22), spec.rot ?? rng.range(0, TAU), (rng.next() - 0.5) * (spec.tilt ?? 0.22));
+    m.castShadow = true;
+    m.receiveShadow = true;
+    group.add(m);
+    rocks.push(m);
+
+    if (spec.sy > 0.42 && baseY > 0.6) {
+      snowItems.push({
+        x: spec.x + (rng.next() - 0.5) * spec.sx * 0.25,
+        y: baseY + spec.sy * 0.8,
+        z: spec.z + (rng.next() - 0.5) * spec.sz * 0.25,
+        sx: spec.sx * rng.range(0.55, 0.78),
+        sy: spec.sy * rng.range(0.16, 0.24),
+        sz: spec.sz * rng.range(0.55, 0.78),
+        rot: rng.range(0, TAU),
+      });
+    }
+    return m;
+  };
+
+  // proud boulders around the shore
+  const shoreRocks: RockSpec[] = [
+    { x: -4.9, z: 4.1, sx: 2.05, sy: 0.92, sz: 1.5, sink: 0.4 },
+    { x: -7.5, z: 3.0, sx: 1.7, sy: 0.85, sz: 1.3, sink: 0.38 },
+    { x: -2.5, z: 5.0, sx: 1.35, sy: 0.66, sz: 1.05, sink: 0.42 },
+    { x: -9.9, z: 1.4, sx: 1.4, sy: 0.8, sz: 1.2, sink: 0.4 },
+    { x: -6.4, z: 4.7, sx: 1.05, sy: 0.58, sz: 0.9, sink: 0.42 },
+    { x: 4.6, z: 4.7, sx: 1.5, sy: 0.74, sz: 1.2, sink: 0.4 },
+    { x: 7.7, z: 3.3, sx: 1.75, sy: 0.86, sz: 1.35, sink: 0.4 },
+    { x: 10.0, z: 1.2, sx: 1.35, sy: 0.78, sz: 1.15, sink: 0.4 },
+    { x: 2.2, z: 5.6, sx: 0.95, sy: 0.52, sz: 0.85, sink: 0.44 },
+    { x: 7.5, z: 5.3, sx: 0.8, sy: 0.48, sz: 0.7, sink: 0.44 },
+    { x: 9.6, z: -1.4, sx: 1.4, sy: 0.8, sz: 1.15, sink: 0.4 },
+    { x: -1.4, z: -5.6, sx: 1.5, sy: 0.72, sz: 1.05, sink: 0.42 },
+    { x: 3.0, z: -5.4, sx: 1.4, sy: 0.7, sz: 1.0, sink: 0.42 },
+    { x: -7.0, z: -4.0, sx: 1.5, sy: 0.8, sz: 1.15, sink: 0.42 },
+    { x: 0.6, z: 6.6, sx: 1.0, sy: 0.46, sz: 0.8, sink: 0.46 },
+    { x: -3.6, z: 6.1, sx: 0.92, sy: 0.5, sz: 0.82, sink: 0.46, detail: 2 },
+    { x: 5.8, z: 4.0, sx: 0.88, sy: 0.46, sz: 0.78, sink: 0.46, detail: 2 },
+    { x: -10.9, z: -0.6, sx: 1.2, sy: 0.7, sz: 1.05, sink: 0.42, detail: 2 },
+    { x: 10.9, z: 0.2, sx: 1.05, sy: 0.62, sz: 0.92, sink: 0.44, detail: 2 },
+    { x: -8.6, z: 3.9, sx: 0.95, sy: 0.52, sz: 0.82, sink: 0.46, detail: 2 },
+    { x: -5.5, z: 5.7, sx: 0.8, sy: 0.44, sz: 0.7, sink: 0.48, detail: 2 },
+    { x: 8.9, z: 3.6, sx: 0.86, sy: 0.46, sz: 0.76, sink: 0.47, detail: 2 },
+    { x: -3.0, z: -6.1, sx: 1.0, sy: 0.55, sz: 0.86, sink: 0.46, detail: 2 },
+    { x: 6.3, z: -4.5, sx: 1.05, sy: 0.58, sz: 0.9, sink: 0.45, detail: 2 },
+  ];
+  shoreRocks.forEach((r, i) => {
+    const k = 0.88;
+    addRock({ ...r, sx: r.sx * k, sy: r.sy * k, sz: r.sz * k }, 100 + i * 7);
+  });
+
+  // boulders scattered over the plateau
+  const topRocks: RockSpec[] = [
+    { x: -1.7, z: 1.0, sx: 0.95, sy: 0.55, sz: 0.8, sink: 0.36, detail: 2 },
+    { x: 2.7, z: 1.6, sx: 0.85, sy: 0.5, sz: 0.75, sink: 0.36, detail: 2 },
+    { x: -3.5, z: 2.3, sx: 0.8, sy: 0.48, sz: 0.7, sink: 0.36, detail: 1 },
+    { x: 2.9, z: -2.2, sx: 1.05, sy: 0.6, sz: 0.85, sink: 0.36, detail: 2 },
+    { x: -5.1, z: 1.0, sx: 1.2, sy: 0.58, sz: 1.0, sink: 0.38, detail: 2 },
+    { x: 5.5, z: 2.1, sx: 0.9, sy: 0.5, sz: 0.75, sink: 0.36, detail: 2 },
+    { x: 4.8, z: -1.9, sx: 1.0, sy: 0.56, sz: 0.8, sink: 0.36, detail: 2 },
+    { x: -6.6, z: -0.6, sx: 1.1, sy: 0.55, sz: 0.95, sink: 0.4, detail: 1 },
+    { x: 8.2, z: -0.4, sx: 0.95, sy: 0.52, sz: 0.8, sink: 0.38, detail: 1 },
+    { x: -0.9, z: 3.4, sx: 0.8, sy: 0.44, sz: 0.7, sink: 0.4, detail: 1 },
+    { x: -1.2, z: -3.6, sx: 1.2, sy: 0.62, sz: 0.95, sink: 0.36, detail: 2 },
+  ];
+  topRocks.forEach((r, i) => addRock(r, 400 + i * 5));
+
+  // low planting that spills over the rim and hides the join with the water
+  for (let i = 0; i < 52; i++) {
+    const slope = i / 52;
+    const th = slope * TAU + rng.range(-0.045, 0.045);
+    const e = edgeAt(th);
+    const u = rng.range(0.865, 0.995);
+    const x = Math.cos(th) * RX * e * u;
+    const z = Math.sin(th) * RZ * e * u;
+    if (stairLocal(x, z).d < 1.25 && stairLocal(x, z).t > -0.05 && stairLocal(x, z).t < 1.1) continue;
+    const y = Math.max(islandHeight(x, z), -0.08);
+    const rad = rng.range(0.45, 0.95);
+    const g = rockGeometry(700 + i * 3, rad, rad * rng.range(0.5, 0.85), rad * rng.range(0.7, 1.0), 1, 1.25);
+    const cAttr = g.attributes.color as THREE.BufferAttribute;
+    const tv = new Float32Array(cAttr.count);
+    const ys = new Float32Array(cAttr.count);
+    for (let k = 0; k < cAttr.count; k++) {
+      tv[k] = rng.next();
+      ys[k] = cAttr.getY(k);
+    }
+    cAttr.setUsage(THREE.DynamicDrawUsage);
+    rimMounds.push({ attr: cAttr, t: tv, ys });
+    const m = new THREE.Mesh(g, rockMaterial);
+    m.position.set(x, y + rad * 0.2, z);
+    m.scale.y = 0.85;
+    m.receiveShadow = true;
+    m.castShadow = false;
+    group.add(m);
+  }
+
+  // the tall, twisted scholar rock on the left
+  const sr = { x: -9.35, z: -0.35 };
+  const srBase = islandHeight(sr.x, sr.z);
+  addRock({ x: sr.x, z: sr.z, sx: 1.6, sy: 0.74, sz: 1.15, y: srBase + 0.55, rot: 0.6, detail: 2, rough: 1.25, tilt: 0.12 }, 911);
+  const sr2 = addRock({ x: sr.x - 0.16, z: sr.z + 0.05, sx: 0.86, sy: 0.8, sz: 0.72, y: srBase + 1.5, rot: 2.1, detail: 2, rough: 1.35, tilt: 0.2 }, 912);
+  sr2.rotation.z += 0.12;
+  const sr3 = addRock({ x: sr.x + 0.02, z: sr.z - 0.06, sx: 0.45, sy: 0.5, sz: 0.4, y: srBase + 2.28, rot: 0.9, detail: 1, rough: 1.4, tilt: 0.25 }, 913);
+  sr3.rotation.z -= 0.2;
+  addRock({ x: sr.x - 1.25, z: sr.z + 0.75, sx: 0.6, sy: 0.42, sz: 0.55, sink: 0.42, detail: 1, rough: 1.2 }, 914);
+  addRock({ x: sr.x + 1.2, z: sr.z + 0.55, sx: 0.55, sy: 0.36, sz: 0.5, sink: 0.44, detail: 1, rough: 1.2 }, 915);
+
+  /* ---------- snow caps ---------- */
+  const snowGeo = new THREE.IcosahedronGeometry(1, 1);
+  const snowMesh = new THREE.InstancedMesh(snowGeo, snowMaterial, Math.max(1, snowItems.length));
+  snowMesh.castShadow = false;
+  snowMesh.receiveShadow = true;
+  snowMesh.frustumCulled = false;
+  snowMesh.renderOrder = 0;
+  group.add(snowMesh);
+  const dummy = new THREE.Object3D();
+  let snowCur = -1;
+  function paintSnow(winter: number) {
+    const amt = smoothstep(0.02, 0.72, winter);
+    if (Math.abs(amt - snowCur) < 0.002) return;
+    snowCur = amt;
+    snowMesh.visible = amt > 0.01;
+    for (let i = 0; i < snowItems.length; i++) {
+      const it = snowItems[i];
+      dummy.position.set(it.x, it.y - (1 - amt) * 0.05, it.z);
+      dummy.rotation.set(0, it.rot, 0);
+      dummy.scale.set(it.sx * amt, it.sy * amt, it.sz * amt);
+      dummy.updateMatrix();
+      snowMesh.setMatrixAt(i, dummy.matrix);
+    }
+    snowMesh.instanceMatrix.needsUpdate = true;
+  }
+  paintSnow(0);
+
+  /* ---------- floating lily pads ---------- */
+  const padGeo = new THREE.CircleGeometry(1, 18, 0.28, TAU - 0.56);
+  padGeo.rotateX(-Math.PI / 2);
+  const padMat = new THREE.MeshStandardMaterial({ color: "#4c6a37", roughness: 0.82, side: THREE.DoubleSide });
+  const padCount = 18;
+  const pads = new THREE.InstancedMesh(padGeo, padMat, padCount);
+  pads.frustumCulled = false;
+  pads.receiveShadow = true;
+  group.add(pads);
+  const padData: { x: number; z: number; s: number; ph: number; rot: number }[] = [];
+  for (let i = 0; i < padCount; i++) {
+    const th = rng.range(0, TAU);
+    const er = rng.range(1.075, 1.22);
+    const e = edgeAt(th);
+    const x = Math.cos(th) * RX * e * er;
+    const z = Math.sin(th) * RZ * e * er;
+    // keep the pads off the stair landing
+    const st = stairLocal(x, z);
+    const nearStair = Math.hypot(x - STAIR.bx, z - STAIR.bz) < 2.0;
+    padData.push({ x, z: nearStair ? z - 1.4 : z, s: rng.range(0.2, 0.48), ph: rng.range(0, TAU), rot: rng.range(0, TAU) });
+  }
+  const lotusMat = new THREE.MeshStandardMaterial({ color: "#f3b5c8", roughness: 0.6, emissive: "#7a3a50", emissiveIntensity: 0.12 });
+  const lotusCore = new THREE.MeshStandardMaterial({ color: "#ffd36e", roughness: 0.6 });
+  const lotuses: THREE.Group[] = [];
+  for (let i = 0; i < 5; i++) {
+    const d = padData[i * 3 % padCount];
+    const g = new THREE.Group();
+    const petals = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.11, 7, 1, true), lotusMat);
+    petals.scale.set(1, 0.9, 1);
+    petals.position.y = 0.06;
+    g.add(petals);
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), lotusCore);
+    core.position.y = 0.11;
+    g.add(core);
+    g.position.set(d.x + 0.05, 0.07, d.z + 0.05);
+    g.scale.setScalar(d.s * 1.8);
+    group.add(g);
+    lotuses.push(g);
+  }
+
+  /* ---------- update ---------- */
+  function update(time: number, seasonW: number[], winter: number) {
+    let changed = Math.abs(seasonW[0] - wCur[0]) + Math.abs(seasonW[1] - wCur[1]) + Math.abs(seasonW[2] - wCur[2]) + Math.abs(seasonW[3] - wCur[3]);
+    if (changed > 0.002) {
+      for (let s = 0; s < 4; s++) wCur[s] = seasonW[s];
+      paint(seasonW, winter);
+    }
+    paintSnow(winter);
+
+    for (let i = 0; i < padCount; i++) {
+      const d = padData[i];
+      dummy.position.set(d.x, 0.032 + Math.sin(time * 0.7 + d.ph) * 0.012, d.z);
+      dummy.rotation.set(Math.sin(time * 0.45 + d.ph) * 0.03, d.rot + Math.sin(time * 0.2 + d.ph) * 0.05, Math.sin(time * 0.55 + d.ph * 1.7) * 0.035);
+      dummy.scale.setScalar(d.s);
+      dummy.updateMatrix();
+      pads.setMatrixAt(i, dummy.matrix);
+    }
+    pads.instanceMatrix.needsUpdate = true;
+    for (let i = 0; i < lotuses.length; i++) {
+      const g = lotuses[i];
+      g.position.y = 0.075 + Math.sin(time * 0.7 + i * 1.9) * 0.011;
+      g.rotation.y = Math.sin(time * 0.25 + i) * 0.08;
+    }
+  }
+  update(0, wCur, 0);
+
+  let wetCur = -1;
+  function setWetness(wetness: number) {
+    const w = clamp(wetness, 0, 1);
+    if (Math.abs(w - wetCur) < 0.004) return;
+    wetCur = w;
+    // Wet garden boulders darken and catch sky sheen during rain
+    rockMaterial.roughness = 0.94 - w * 0.44;
+    rockMaterial.metalness = w * 0.08;
+    const tone = 1 - w * 0.22;
+    rockMaterial.color.setRGB(tone, tone, tone);
+    terrainMat.roughness = 0.96 - w * 0.24;
+    padMat.roughness = 0.82 - w * 0.42;
+  }
+
+  return { group, rocks, mesh: terrainMesh, heightAt: islandHeight, update, setWetness };
+}

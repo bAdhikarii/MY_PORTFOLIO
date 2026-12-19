@@ -1,0 +1,492 @@
+import * as THREE from "three";
+import { ESTATE } from "./config";
+import { Rng, clamp, lerp, smoothstep, TAU, fbm3 } from "./utils";
+import { petalTexture, leafFallTexture, snowTexture, softCircleTexture } from "./utils";
+import type { Pad } from "./flora";
+
+/**
+ * Ambient life around the island: koi circling in the shallow shelf (with
+ * exported world positions/headings so the water shader draws V-shaped wakes),
+ * drifting motes/fireflies, falling spring petals & autumn leaves, and winter snow.
+ *
+ * Birds (red-crowned cranes & horizon birds) live in `./birds.ts`.
+ * Rain (velocity-aligned streaks, splashes, eave drips, lake mist) lives in `./rain.ts`.
+ */
+
+export interface FaunaArgs {
+  time: number;
+  dt: number;
+  seasonW: number[];
+  wind: number;
+  rain: number;
+  snow: number;
+  night: number;
+}
+
+export interface FaunaApi {
+  group: THREE.Group;
+  motes: THREE.Points;
+  koiStates: THREE.Vector4[]; // (x, z, sinHeading, cosHeading)
+  update: (a: FaunaArgs) => void;
+}
+
+const KOI_ORANGE = new THREE.Color("#ff7a30");
+const KOI_DEEP = new THREE.Color("#c8411c");
+const KOI_WHITE = new THREE.Color("#fff1e2");
+const KOI_CREAM = new THREE.Color("#ffd9b0");
+
+function finGeo(points: number[][], cRoot: THREE.Color, cTip: THREE.Color, axis: 0 | 1 | 2, span: number) {
+  const pos = new Float32Array(points.length * 3);
+  const col = new Float32Array(points.length * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < points.length; i++) {
+    pos[i * 3] = points[i][0];
+    pos[i * 3 + 1] = points[i][1];
+    pos[i * 3 + 2] = points[i][2];
+    const t = clamp(Math.abs(points[i][axis]) / span, 0, 1);
+    c.copy(cRoot).lerp(cTip, t);
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function koiBodyGeo(seed: number) {
+  const g = new THREE.SphereGeometry(1, 18, 12);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  const rng = new Rng(seed);
+  const whiteCut = rng.range(0.46, 0.6);
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    const pz = pos.getZ(i);
+    // Streamlined koi teardrop: fuller shoulders near +0.25, slender tail peduncle toward -1
+    const u = pz * 0.5 + 0.5; // 0 = tail, 1 = nose
+    const taperX = lerp(0.32, 1.0, Math.sin(Math.pow(u, 0.72) * Math.PI) * 0.85 + 0.15);
+    const taperY = lerp(0.45, 1.0, Math.sin(Math.pow(u, 0.75) * Math.PI) * 0.82 + 0.18);
+    const sx = px * 0.165 * taperX;
+    const sy = py * 0.195 * taperY;
+    const sz = pz * 0.68;
+    pos.setXYZ(i, sx, sy, sz);
+
+    const n = fbm3(px * 1.25 + seed * 0.13, py * 1.25 + 4.1, pz * 1.25 - 2.2, 2);
+    const patch = smoothstep(whiteCut, whiteCut + 0.1, n);
+    const cap = smoothstep(0.35, 0.8, py);
+    c.copy(KOI_ORANGE).lerp(KOI_DEEP, cap * 0.5 * (1 - patch)).lerp(KOI_WHITE, patch * 0.9);
+    if (py < -0.35) c.lerp(KOI_CREAM, 0.45);
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  g.computeVertexNormals();
+  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return g;
+}
+
+interface Koi {
+  g: THREE.Group;
+  tail: THREE.Group;
+  body: THREE.Group;
+  pectL: THREE.Mesh;
+  pectR: THREE.Mesh;
+  cx: number;
+  cz: number;
+  rx: number;
+  rz: number;
+  theta0: number;
+  speed: number;
+  dir: number;
+  ph: number;
+  scale: number;
+}
+
+export function createFauna(opts: { sources: Pad[] }): FaunaApi {
+  const group = new THREE.Group();
+  group.name = "fauna";
+  const rng = new Rng(9090);
+  const leafSources = opts.sources.filter((p) => p.y > 3.2).slice(0, 22);
+  const emitPads = leafSources.length ? leafSources : opts.sources;
+
+  /* ------------------------------------------------------------------ */
+  /*  Koi                                                                */
+  /* ------------------------------------------------------------------ */
+  const koiMat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.36,
+    metalness: 0.05,
+    side: THREE.DoubleSide,
+    emissive: new THREE.Color("#2a0f04"),
+    emissiveIntensity: 0.38,
+  });
+  const tailGeo = finGeo(
+    [
+      [0, 0, 0],
+      [-0.32, 0, -0.72],
+      [0, -0.02, -0.34],
+      [0, 0, 0],
+      [0, -0.02, -0.34],
+      [0.32, 0, -0.72],
+    ],
+    KOI_ORANGE,
+    KOI_WHITE,
+    2,
+    0.72
+  );
+  const dorsalGeo = finGeo(
+    [
+      [0, 0, 0.2],
+      [0, 0.16, -0.08],
+      [0, 0.02, -0.26],
+    ],
+    KOI_DEEP,
+    KOI_ORANGE,
+    2,
+    0.26
+  );
+  const pectoralGeo = finGeo(
+    [
+      [0, 0, 0],
+      [0.26, -0.1, -0.16],
+      [0.14, -0.01, 0.12],
+    ],
+    KOI_ORANGE,
+    KOI_CREAM,
+    0,
+    0.26
+  );
+  const kois: Koi[] = [];
+  const koiStates: THREE.Vector4[] = [];
+  const koiParams = [
+    { cx: 0.3, cz: 0.2, rx: 14.45, rz: 10.85, theta0: 1.25, speed: 0.1, dir: 1, scale: 1.25 },
+    { cx: -0.4, cz: 0.1, rx: 15.0, rz: 11.15, theta0: 2.05, speed: 0.075, dir: 1, scale: 1.0 },
+    { cx: 0.8, cz: 0.5, rx: 14.05, rz: 10.55, theta0: 0.55, speed: 0.115, dir: 1, scale: 0.85 },
+    { cx: 0.1, cz: 0.4, rx: 15.45, rz: 11.45, theta0: 2.7, speed: 0.085, dir: -1, scale: 1.12 },
+    { cx: 0.6, cz: 0.0, rx: 14.75, rz: 11.0, theta0: 3.65, speed: 0.095, dir: 1, scale: 0.92 },
+    { cx: -0.2, cz: 0.3, rx: 15.2, rz: 11.3, theta0: 4.35, speed: 0.068, dir: 1, scale: 1.05 },
+    { cx: ESTATE.x, cz: ESTATE.z, rx: 16.85, rz: 11.95, theta0: 1.75, speed: 0.082, dir: 1, scale: 1.12 },
+    { cx: ESTATE.x, cz: ESTATE.z, rx: 17.45, rz: 12.4, theta0: 2.85, speed: 0.068, dir: -1, scale: 0.98 },
+  ];
+  koiParams.forEach((p, i) => {
+    const g = new THREE.Group();
+    const body = new THREE.Group();
+    const bodyMesh = new THREE.Mesh(koiBodyGeo(200 + i * 13), koiMat);
+    bodyMesh.frustumCulled = false;
+    const dorsal = new THREE.Mesh(dorsalGeo, koiMat);
+    dorsal.position.set(0, 0.15, 0.0);
+    body.add(bodyMesh, dorsal);
+    const tail = new THREE.Group();
+    tail.position.set(0, 0, -0.56);
+    const tailMesh = new THREE.Mesh(tailGeo, koiMat);
+    tail.add(tailMesh);
+    const pectL = new THREE.Mesh(pectoralGeo, koiMat);
+    pectL.position.set(-0.11, -0.08, 0.18);
+    const pectR = new THREE.Mesh(pectoralGeo, koiMat);
+    pectR.position.set(0.11, -0.08, 0.18);
+    pectR.scale.x = -1;
+    g.add(body, tail, pectL, pectR);
+    g.scale.setScalar(p.scale);
+    group.add(g);
+    kois.push({ g, tail, body, pectL, pectR, ...p, ph: rng.range(0, TAU) });
+    koiStates.push(new THREE.Vector4(0, 0, 0, 1));
+  });
+
+  /* ------------------------------------------------------------------ */
+  /*  Drifting motes / fireflies                                         */
+  /* ------------------------------------------------------------------ */
+  const motesCount = 135;
+  const motesGeo = new THREE.BufferGeometry();
+  const motesPos = new Float32Array(motesCount * 3);
+  const motesCol = new Float32Array(motesCount * 3);
+  const motesSeed: { bx: number; by: number; bz: number; ax: number; ay: number; az: number; ph: number; sp: number }[] = [];
+  {
+    const warm = [new THREE.Color("#ffe3b0"), new THREE.Color("#f6d28a"), new THREE.Color("#fff1d6")];
+    for (let i = 0; i < motesCount; i++) {
+      const onEstate = i % 3 === 0;
+      const bx = onEstate ? ESTATE.x + rng.range(-13.5, 13.5) : rng.range(-14, 14);
+      const by = rng.range(0.6, 10.5);
+      const bz = onEstate ? ESTATE.z + rng.range(-9.5, 9.5) : rng.range(-8, 10);
+      motesSeed.push({
+        bx,
+        by,
+        bz,
+        ax: rng.range(0.25, 1.1),
+        ay: rng.range(0.15, 0.6),
+        az: rng.range(0.25, 1.0),
+        ph: rng.range(0, TAU),
+        sp: rng.range(0.18, 0.55),
+      });
+      motesPos[i * 3] = bx;
+      motesPos[i * 3 + 1] = by;
+      motesPos[i * 3 + 2] = bz;
+      const c = warm[i % 3];
+      motesCol[i * 3] = c.r;
+      motesCol[i * 3 + 1] = c.g;
+      motesCol[i * 3 + 2] = c.b;
+    }
+  }
+  motesGeo.setAttribute("position", new THREE.BufferAttribute(motesPos, 3));
+  motesGeo.setAttribute("color", new THREE.BufferAttribute(motesCol, 3));
+  const motesMat = new THREE.PointsMaterial({
+    map: softCircleTexture(),
+    size: 0.15,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.35,
+    depthWrite: false,
+    vertexColors: true,
+    blending: THREE.AdditiveBlending,
+  });
+  const motes = new THREE.Points(motesGeo, motesMat);
+  motes.frustumCulled = false;
+  motes.renderOrder = 3;
+  group.add(motes);
+
+  /* ------------------------------------------------------------------ */
+  /*  Falling petals                                                     */
+  /* ------------------------------------------------------------------ */
+  const petalCount = 170;
+  const petalGeo = new THREE.BufferGeometry();
+  const petalPos = new Float32Array(petalCount * 3);
+  const petalCol = new Float32Array(petalCount * 3);
+  const petalSeed: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; spin: number; col: number }[] = [];
+  const petalColors = [new THREE.Color("#ffd7e2"), new THREE.Color("#fff1f4"), new THREE.Color("#f7b6c9"), new THREE.Color("#ffe9e2")];
+  function spawnPetal(i: number, fresh: boolean) {
+    const pad = emitPads[Math.floor(rng.next() * emitPads.length)];
+    const a = rng.range(0, TAU);
+    const rr = Math.sqrt(rng.next()) * Math.min(pad.rx, pad.rz) * 0.9;
+    const d = petalSeed[i];
+    d.px = pad.x + Math.cos(a) * rr;
+    d.py = pad.y + rng.range(-pad.ry * 0.5, pad.ry * 0.7);
+    d.pz = pad.z + Math.sin(a) * rr;
+    d.vx = rng.range(-0.14, 0.38);
+    d.vy = -rng.range(0.16, 0.38);
+    d.vz = rng.range(-0.1, 0.25);
+    d.ph = rng.range(0, TAU);
+    d.life = rng.range(7, 14);
+    d.t = fresh ? rng.range(0, d.life) : 0;
+    d.spin = rng.range(0.3, 1.0);
+    d.col = Math.floor(rng.next() * petalColors.length);
+    const c = petalColors[d.col];
+    petalCol[i * 3] = c.r;
+    petalCol[i * 3 + 1] = c.g;
+    petalCol[i * 3 + 2] = c.b;
+    petalPos[i * 3] = d.px;
+    petalPos[i * 3 + 1] = d.py;
+    petalPos[i * 3 + 2] = d.pz;
+  }
+  for (let i = 0; i < petalCount; i++) {
+    petalSeed.push({ px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 10, t: 0, spin: 0.5, col: 0 });
+    spawnPetal(i, true);
+  }
+  petalGeo.setAttribute("position", new THREE.BufferAttribute(petalPos, 3));
+  petalGeo.setAttribute("color", new THREE.BufferAttribute(petalCol, 3));
+  const petalMat = new THREE.PointsMaterial({
+    map: petalTexture(),
+    size: 0.3,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    vertexColors: true,
+    alphaTest: 0.12,
+  });
+  const petals = new THREE.Points(petalGeo, petalMat);
+  petals.frustumCulled = false;
+  petals.renderOrder = 2;
+  group.add(petals);
+
+  /* ------------------------------------------------------------------ */
+  /*  Falling autumn leaves                                              */
+  /* ------------------------------------------------------------------ */
+  const leafCount = 110;
+  const fallGeo = new THREE.BufferGeometry();
+  const fallPos = new Float32Array(leafCount * 3);
+  const fallCol = new Float32Array(leafCount * 3);
+  const fallData: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; col: number }[] = [];
+  const leafColors = [new THREE.Color("#e08b34"), new THREE.Color("#c95a25"), new THREE.Color("#f0b352"), new THREE.Color("#d97a2c"), new THREE.Color("#a95026")];
+  function spawnFall(i: number, fresh: boolean) {
+    const pad = emitPads[Math.floor(rng.next() * emitPads.length)];
+    const a = rng.range(0, TAU);
+    const rr = Math.sqrt(rng.next()) * Math.min(pad.rx, pad.rz) * 0.95;
+    let d = fallData[i];
+    if (!d) {
+      d = { px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 9, t: 0, col: 0 };
+      fallData[i] = d;
+    }
+    d.px = pad.x + Math.cos(a) * rr;
+    d.py = pad.y + rng.range(-pad.ry * 0.5, pad.ry * 0.65);
+    d.pz = pad.z + Math.sin(a) * rr;
+    d.vx = rng.range(-0.16, 0.4);
+    d.vy = -rng.range(0.3, 0.62);
+    d.vz = rng.range(-0.12, 0.28);
+    d.ph = rng.range(0, TAU);
+    d.life = rng.range(5.5, 10.5);
+    d.t = fresh ? rng.range(0, d.life) : 0;
+    d.col = Math.floor(rng.next() * leafColors.length);
+    const c = leafColors[d.col];
+    fallCol[i * 3] = c.r;
+    fallCol[i * 3 + 1] = c.g;
+    fallCol[i * 3 + 2] = c.b;
+    fallPos[i * 3] = d.px;
+    fallPos[i * 3 + 1] = d.py;
+    fallPos[i * 3 + 2] = d.pz;
+  }
+  for (let i = 0; i < leafCount; i++) spawnFall(i, true);
+  fallGeo.setAttribute("position", new THREE.BufferAttribute(fallPos, 3));
+  fallGeo.setAttribute("color", new THREE.BufferAttribute(fallCol, 3));
+  const fallMat = new THREE.PointsMaterial({
+    map: leafFallTexture(),
+    size: 0.36,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    vertexColors: true,
+    alphaTest: 0.12,
+  });
+  const fallLeaves = new THREE.Points(fallGeo, fallMat);
+  fallLeaves.frustumCulled = false;
+  fallLeaves.renderOrder = 2;
+  group.add(fallLeaves);
+
+  /* ------------------------------------------------------------------ */
+  /*  Snow                                                               */
+  /* ------------------------------------------------------------------ */
+  const snowCount = 1850;
+  const snowGeo = new THREE.BufferGeometry();
+  const snowPos = new Float32Array(snowCount * 3);
+  const snowSeed: { x: number; y: number; z: number; vy: number; ph: number }[] = [];
+  for (let i = 0; i < snowCount; i++) {
+    const x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
+    const y = rng.range(0, 18);
+    const z = rng.range(-22, 13);
+    snowSeed.push({ x, y, z, vy: rng.range(0.9, 2.2), ph: rng.range(0, TAU) });
+    snowPos[i * 3] = x;
+    snowPos[i * 3 + 1] = y;
+    snowPos[i * 3 + 2] = z;
+  }
+  snowGeo.setAttribute("position", new THREE.BufferAttribute(snowPos, 3));
+  const snowMat = new THREE.PointsMaterial({
+    map: snowTexture(),
+    color: "#f3f8ff",
+    size: 0.17,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    alphaTest: 0.05,
+  });
+  const snowMesh = new THREE.Points(snowGeo, snowMat);
+  snowMesh.frustumCulled = false;
+  snowMesh.renderOrder = 2;
+  group.add(snowMesh);
+
+  /* ------------------------------------------------------------------ */
+  /*  Update                                                             */
+  /* ------------------------------------------------------------------ */
+  function update(a: FaunaArgs) {
+    const { time, dt, seasonW } = a;
+
+    // koi
+    for (let i = 0; i < kois.length; i++) {
+      const f = kois[i];
+      const th = f.theta0 + f.dir * f.speed * time;
+      const wob = Math.sin(th * 2 + f.ph) * 0.24;
+      const x = f.cx + Math.cos(th) * (f.rx + wob);
+      const z = f.cz + Math.sin(th) * (f.rz + wob * 0.7) + Math.sin(time * 0.4 + f.ph) * 0.18;
+      // Cruise just below the clear shallow shelf so bodies & wakes read clearly
+      const y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05;
+      f.g.position.set(x, y, z);
+      const dx = -Math.sin(th) * f.rx * f.dir;
+      const dz = Math.cos(th) * f.rz * f.dir;
+      const heading = Math.atan2(dx, dz);
+      f.g.rotation.y = heading;
+      f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
+      const swim = time * 5.2 + f.ph;
+      f.tail.rotation.y = Math.sin(swim) * 0.56;
+      f.body.rotation.y = Math.sin(swim + 1.35) * 0.085;
+      f.pectL.rotation.y = 0.22 + Math.sin(swim * 0.5) * 0.16;
+      f.pectR.rotation.y = -(0.22 + Math.sin(swim * 0.5 + 0.3) * 0.16);
+      koiStates[i].set(x, z, Math.sin(heading), Math.cos(heading));
+    }
+
+    // motes / fireflies
+    const mPos = motesGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < motesCount; i++) {
+      const m = motesSeed[i];
+      mPos.setXYZ(
+        i,
+        m.bx + Math.sin(time * m.sp + m.ph) * m.ax + Math.sin(time * 0.23 + m.ph * 2) * 0.25,
+        m.by + Math.sin(time * m.sp * 0.8 + m.ph * 1.4) * m.ay,
+        m.bz + Math.cos(time * m.sp * 0.9 + m.ph) * m.az
+      );
+    }
+    mPos.needsUpdate = true;
+    motesMat.opacity = clamp(0.16 + a.night * 0.46 - a.rain * 0.18, 0.06, 0.7);
+    motesMat.size = lerp(0.13, 0.19, a.night);
+
+    // petals
+    const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.42 + seasonW[2] * 0.22, 0, 1);
+    petalMat.opacity = petalAmt * 0.95;
+    if (petalAmt > 0.01) {
+      const pPos = petalGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < petalCount; i++) {
+        const d = petalSeed[i];
+        d.t += dt;
+        d.px += (d.vx + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.36) * dt * (0.7 + a.wind * 0.4);
+        d.py += d.vy * dt;
+        d.pz += (d.vz + Math.cos(d.t * 1.2 * d.spin + d.ph) * 0.24) * dt;
+        if (d.t > d.life || d.py < 0.04 || i % 97 === 0) spawnPetal(i, false);
+        pPos.setXYZ(i, d.px, d.py, d.pz);
+      }
+      pPos.needsUpdate = true;
+    }
+
+    // autumn leaves
+    const fallAmt = clamp(seasonW[2] * 1.0 + seasonW[0] * 0.1, 0, 1);
+    fallMat.opacity = fallAmt * 0.95;
+    if (fallAmt > 0.01) {
+      const fPos = fallGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < leafCount; i++) {
+        const d = fallData[i];
+        d.t += dt;
+        d.px += (d.vx + Math.sin(d.t * 1.9 + d.ph) * 0.48) * dt * (0.7 + a.wind * 0.5);
+        d.py += d.vy * dt;
+        d.pz += (d.vz + Math.cos(d.t * 1.4 + d.ph) * 0.3) * dt;
+        if (d.t > d.life || d.py < 0.05 || i % 89 === 0) spawnFall(i, false);
+        fPos.setXYZ(i, d.px, d.py, d.pz);
+      }
+      fPos.needsUpdate = true;
+    }
+
+    // snow
+    const snowAmt = clamp(a.snow, 0, 1);
+    snowMat.opacity = snowAmt;
+    snowMesh.visible = snowAmt > 0.01;
+    if (snowMesh.visible) {
+      const sPos = snowGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < snowCount; i++) {
+        const d = snowSeed[i];
+        d.y -= d.vy * dt * (0.8 + a.wind * 0.2);
+        d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind) * dt;
+        d.z += Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 * dt;
+        if (d.y < 0.02) {
+          d.y = rng.range(15, 18.0);
+          d.x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
+          d.z = rng.range(-22, 13);
+        }
+        sPos.setXYZ(i, d.x, d.y, d.z);
+      }
+      sPos.needsUpdate = true;
+    }
+  }
+
+  return { group, motes, koiStates, update };
+}

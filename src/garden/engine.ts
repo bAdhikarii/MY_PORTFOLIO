@@ -1,0 +1,834 @@
+import * as THREE from "three";
+import {
+  PAVILION,
+  ISLAND,
+  ESTATE,
+  createAtmo,
+  evaluateAtmosphere,
+  targetWeather,
+  type WeatherName,
+  type QualityName,
+  type WeatherVec,
+  type Atmo,
+} from "./config";
+import { Rng, clamp, lerp, smoothstep, TAU } from "./utils";
+import { createSky } from "./sky";
+import { Water } from "./water";
+import { createTerrain } from "./terrain";
+import { createPavilion } from "./pavilion";
+import { createEstate } from "./estate";
+import { createFlora } from "./flora";
+import { createFauna } from "./fauna";
+import { createBirds } from "./birds";
+import { createRain } from "./rain";
+import { Foreground } from "./foreground";
+
+export interface GardenCallbacks {
+  onReady?: () => void;
+  onWater?: (strength: number) => void;
+  onStone?: () => void;
+  onHall?: () => void;
+  onTreeShort?: () => void;
+  onTreeLong?: () => void;
+}
+
+export interface GardenOptions {
+  fgCanvas: HTMLCanvasElement | null;
+  quality: QualityName;
+  hour: number;
+  weather: WeatherName;
+  season: number;
+  initialView?: "garden" | "pavilion" | "house";
+  coarse?: boolean;
+  reducedMotion?: boolean;
+  callbacks?: GardenCallbacks;
+}
+
+export interface GardenHandle {
+  setAtmosphere: (hour: number, weather: WeatherName, season: number) => void;
+  setQuality: (q: QualityName) => void;
+  resetView: () => void;
+  regrow: () => void;
+  dispose: () => void;
+}
+
+interface CamState {
+  yaw: number;
+  tilt: number;
+  zoom: number;
+  focus: number;
+  house: number;
+}
+
+const HOME: CamState = { yaw: 0, tilt: 0.304, zoom: 1, focus: 0, house: 0 };
+const CLOSE: CamState = { yaw: 0.132, tilt: 0.205, zoom: 0.423, focus: 1, house: 0 };
+const HOUSE_VIEW: CamState = { yaw: 0.07, tilt: 0.268, zoom: 0.92, focus: 0, house: 1 };
+
+function localHour() {
+  const d = new Date();
+  return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
+}
+
+function oneHot(season: number) {
+  const a = [0, 0, 0, 0];
+  a[clamp(Math.round(season), 0, 3)] = 1;
+  return a;
+}
+
+const _rayPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): GardenHandle {
+  const coarse = !!opts.coarse;
+  const reducedMotion = !!opts.reducedMotion;
+  const cbs = opts.callbacks ?? {};
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: !coarse,
+    alpha: false,
+    powerPreference: "high-performance",
+    stencil: false,
+  });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setClearColor("#c7dcec", 1);
+
+  const scene = new THREE.Scene();
+  const fog = new THREE.FogExp2("#c7dcec", 0.001);
+  scene.fog = fog;
+
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.35, 3600);
+
+  /* ------------------------------ lights ------------------------------ */
+  const hemi = new THREE.HemisphereLight("#bcd8f4", "#56654b", 0.8);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight("#ffffff", 2.0);
+  sun.castShadow = true;
+  sun.shadow.camera.left = -36;
+  sun.shadow.camera.right = 36;
+  sun.shadow.camera.top = 30;
+  sun.shadow.camera.bottom = -26;
+  sun.shadow.camera.near = 18;
+  sun.shadow.camera.far = 220;
+  sun.shadow.bias = -0.0007;
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.mapSize.set(2048, 2048);
+  scene.add(sun);
+  scene.add(sun.target);
+
+  /* ------------------------------ world ------------------------------- */
+  const detail = coarse ? 0.72 : 1;
+  const terrain = createTerrain();
+  scene.add(terrain.group);
+  const pavilion = createPavilion();
+  scene.add(pavilion.group);
+  pavilion.group.traverse((o: any) => {
+    if (o.isMesh) o.userData.pick = "hall";
+  });
+  const estate = createEstate(detail);
+  scene.add(estate.group);
+  estate.house.traverse((o: any) => {
+    if (o.isMesh) o.userData.pick = "house";
+  });
+
+  const flora = createFlora(detail);
+  scene.add(flora.group);
+  const fauna = createFauna({ sources: flora.sources });
+  scene.add(fauna.group);
+  const birds = createBirds();
+  scene.add(birds.group);
+  const rain = createRain(opts.quality === "ultra" ? 1.4 : opts.quality === "standard" ? 0.78 : 1.05);
+  scene.add(rain.group);
+
+  const sky = createSky();
+  scene.add(sky.mesh);
+
+  const water = new Water(sky.uniforms);
+  scene.add(water.mesh);
+
+  // invisible click target around the old tree's trunk
+  const treeProxy = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.95, 1.05, 4.8, 8),
+    new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false })
+  );
+  treeProxy.position.set(-2.75, terrain.heightAt(-2.35, -1.25) + 2.25, -1.1);
+  treeProxy.layers.set(1);
+  treeProxy.userData.pick = "tree";
+  treeProxy.frustumCulled = false;
+  scene.add(treeProxy);
+
+  const foreground = opts.fgCanvas ? new Foreground(opts.fgCanvas, coarse) : null;
+
+  /* --------------------------- atmosphere state ----------------------- */
+  const atmo: Atmo = createAtmo();
+  let hourGoal = opts.hour;
+  let hourCur = opts.hour;
+  let weatherName: WeatherName = opts.weather;
+  let seasonTarget = oneHot(opts.season);
+  const seasonW = oneHot(opts.season);
+  let weatherCur: WeatherVec = targetWeather(opts.weather, localHour());
+  let time = 0;
+  let growth = 1;
+  let regrowT = -1;
+  let quality: QualityName = opts.quality;
+  let viewW = 1;
+  let viewH = 1;
+  let pixelRatio = 1;
+  let lastLightKey = "";
+  let shadowDirty = true;
+  let wetness = 0;
+  let rainAcc = 0;
+  const rainRng = new Rng(9182);
+  const foamColor = new THREE.Color();
+  const focusTarget = new THREE.Vector3(0, 1.8, 0);
+
+  /* ------------------------------ camera ------------------------------ */
+  const initial: CamState =
+    opts.initialView === "pavilion"
+      ? { ...CLOSE }
+      : opts.initialView === "house"
+        ? { ...HOUSE_VIEW }
+        : { ...HOME };
+  const camGoal: CamState = { ...initial };
+  const camCur: CamState = { ...initial };
+  const camTargetV = new THREE.Vector3();
+
+  const shadowMapSizeFor = (q: QualityName) => (q === "standard" ? 1024 : q === "high" ? 2048 : 4096);
+  const pixelRatioFor = (w: number, h: number, q: QualityName) => {
+    const dev = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+    const cap = q === "standard" ? 1.25 : q === "high" ? 2 : 2.5;
+    const budget = (q === "standard" ? 2.1e6 : q === "high" ? 4.6e6 : 8.4e6) * (coarse ? 0.6 : 1);
+    let pr = Math.min(dev, cap, Math.sqrt(budget / Math.max(1, w * h)));
+    return Math.max(0.55, pr);
+  };
+
+  function resize() {
+    const w = Math.max(2, canvas.clientWidth || window.innerWidth || 2);
+    const h = Math.max(2, canvas.clientHeight || window.innerHeight || 2);
+    viewW = w;
+    viewH = h;
+    pixelRatio = pixelRatioFor(w, h, quality);
+    renderer.setPixelRatio(pixelRatio);
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    const rScale = quality === "standard" ? 0.38 : quality === "high" ? 0.55 : 0.8;
+    water.setSize(Math.round(w * pixelRatio), Math.round(h * pixelRatio), rScale);
+    foreground?.resize(w, h);
+  }
+
+  function ensureShadowQuality() {
+    const size = shadowMapSizeFor(quality);
+    if (sun.shadow.mapSize.x !== size) {
+      sun.shadow.mapSize.set(size, size);
+      if (sun.shadow.map) {
+        sun.shadow.map.dispose();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        (sun.shadow as any).map = null;
+      }
+    }
+    shadowDirty = true;
+  }
+  ensureShadowQuality();
+
+  /* ---------------------------- camera logic -------------------------- */
+  function clampZoom() {
+    const focused = camGoal.focus > 0.05 || camGoal.house > 0.05;
+    const minZ = focused ? 0.286 : 0.38;
+    camGoal.zoom = clamp(camGoal.zoom, minZ, 1.46);
+    if (camGoal.focus > 0.05 && camGoal.zoom > 0.92) camGoal.focus = 0;
+    if (camGoal.house > 0.05 && camGoal.zoom > 0.92) camGoal.house = 0;
+  }
+  function applyDrag(dx: number, dy: number) {
+    camGoal.yaw -= (dx * 4.85) / Math.max(520, viewW);
+    camGoal.tilt = clamp(camGoal.tilt + (dy * 1.62) / Math.max(1, viewH), 0.226, 1.25);
+  }
+  function setZoom(z: number) {
+    camGoal.zoom = z;
+    clampZoom();
+  }
+  function resetView() {
+    camGoal.focus = 0;
+    camGoal.house = 0;
+    camGoal.tilt = HOME.tilt;
+    camGoal.zoom = HOME.zoom;
+    camGoal.yaw = Math.round(camCur.yaw / TAU) * TAU;
+  }
+  function toggleFocus(force?: boolean) {
+    const want = force ?? camGoal.focus < 0.5;
+    if (want) {
+      camGoal.house = 0;
+      camGoal.focus = 1;
+      camGoal.tilt = CLOSE.tilt;
+      camGoal.zoom = CLOSE.zoom;
+      camGoal.yaw = Math.round(camCur.yaw / TAU) * TAU + CLOSE.yaw;
+    } else {
+      resetView();
+    }
+  }
+  function toggleHouseFocus(force?: boolean) {
+    const want = force ?? camGoal.house < 0.5;
+    if (want) {
+      camGoal.focus = 0;
+      camGoal.house = 1;
+      camGoal.tilt = HOUSE_VIEW.tilt;
+      camGoal.zoom = HOUSE_VIEW.zoom;
+      camGoal.yaw = Math.round(camCur.yaw / TAU) * TAU + HOUSE_VIEW.yaw;
+    } else {
+      resetView();
+    }
+  }
+  function regrow() {
+    if (regrowT >= 0) return;
+    regrowT = 0;
+    growth = 0;
+  }
+
+  function updateCamera(dt: number) {
+    if (!reducedMotion && camGoal.focus > 0.5) {
+      camGoal.yaw += dt * 0.035 * camGoal.focus;
+    }
+    clampZoom();
+    const focusMoving =
+      Math.abs(camGoal.focus - camCur.focus) > 0.002 || Math.abs(camGoal.house - camCur.house) > 0.002;
+    const kf = 1 - Math.exp(-dt * (reducedMotion ? 4.2 : 2.3));
+    camCur.focus += (camGoal.focus - camCur.focus) * kf;
+    camCur.house += (camGoal.house - camCur.house) * kf;
+    const k = 1 - Math.exp(-dt * (focusMoving ? 2.1 : 9.2));
+    camCur.yaw += (camGoal.yaw - camCur.yaw) * k;
+    camCur.tilt += (camGoal.tilt - camCur.tilt) * k;
+    camCur.zoom += (camGoal.zoom - camCur.zoom) * k;
+
+    const f = camCur.focus;
+    const hf = camCur.house;
+    const z = camCur.zoom;
+    const aspect = viewW / Math.max(1, viewH);
+    const c = Math.max(1, Math.min(2.82, lerp(1.18, 1.5, smoothstep(0.5, 1.3, aspect)) / aspect));
+    const u = Math.max(1, 0.92 / aspect);
+    const focusAny = Math.max(f, hf);
+    const homeWeight = 1 - focusAny;
+    const twinSpanDist = Math.max(66.5, Math.min(248.0, 117.5 / aspect));
+    const singleFocusDist = 40.6 * lerp(c, u, Math.max(f, hf * 0.65));
+    const dist = lerp(twinSpanDist, singleFocusDist, focusAny) * z;
+
+    // Responsive twin-island framing: both grand islands sit comfortably
+    // side-by-side with an open-water channel across desktop & mobile screens.
+    const homeX = aspect < 0.9 ? 15.6 : 15.0;
+    const homeZ = -3.8;
+    const homeYaw = -0.035;
+    let tx = lerp(homeX, PAVILION.x, f);
+    tx = lerp(tx, ESTATE.x - 0.3, hf);
+    let tz = lerp(homeZ, PAVILION.z, f);
+    tz = lerp(tz, ESTATE.z + 1.4, hf);
+    const tyHome = 2.28 + (1 - z) * 0.56;
+    let ty = lerp(tyHome, PAVILION.y + 1.62, f);
+    ty = lerp(ty, ESTATE.houseY + 1.35, hf);
+    camTargetV.set(tx, ty, tz);
+
+    const yaw = camCur.yaw + homeYaw * homeWeight;
+    const ct = Math.cos(camCur.tilt);
+    camera.position.set(
+      camTargetV.x + dist * Math.sin(yaw) * ct,
+      camTargetV.y + dist * Math.sin(camCur.tilt),
+      camTargetV.z + dist * Math.cos(yaw) * ct
+    );
+    camera.lookAt(camTargetV);
+    camera.updateMatrixWorld();
+  }
+
+  /* ---------------------------- pointer input ------------------------- */
+  const pointers = new Map<number, { x: number; y: number }>();
+  let down: { id: number; x: number; y: number; t: number } | null = null;
+  let dragged = false;
+  let pinch: { dist: number; zoom: number } | null = null;
+  let pointerNX = 0;
+  let pointerNY = 0;
+  let lastBrushT = -10;
+  let lastBrushX = 0;
+  let lastBrushY = 0;
+  const raycaster = new THREE.Raycaster();
+  raycaster.layers.enable(1);
+  const ndc = new THREE.Vector2();
+  const hitPoint = new THREE.Vector3();
+  const pickables: THREE.Object3D[] = [
+    pavilion.group,
+    estate.group,
+    terrain.mesh,
+    treeProxy,
+    ...terrain.rocks,
+    ...estate.rocks,
+  ];
+  treeProxy.layers.set(1);
+
+  function rayFromScreen(clientX: number, clientY: number) {
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+  }
+
+  function spawnRipple(x: number, z: number, strength: number, delay = 0) {
+    water.addRipple(x, z, strength, time, delay);
+  }
+
+  function handleClick(clientX: number, clientY: number, durationMs: number) {
+    rayFromScreen(clientX, clientY);
+    const wHit = raycaster.ray.intersectPlane(_rayPlane, hitPoint);
+    const wDist = wHit ? hitPoint.distanceTo(camera.position) : Infinity;
+    const hits = raycaster.intersectObjects(pickables, true);
+    let nearest: { obj: THREE.Object3D; point: THREE.Vector3; distance: number } | null = null;
+    for (const h of hits) {
+      if (h.distance > wDist) break;
+      if (!nearest) nearest = { obj: h.object, point: h.point.clone(), distance: h.distance };
+      break;
+    }
+    if (nearest) {
+      const kind = nearest.obj.userData.pick;
+      if (kind === "tree") {
+        if (durationMs > 1400) {
+          regrow();
+          cbs.onTreeLong?.();
+        } else {
+          cbs.onTreeShort?.();
+        }
+        return;
+      }
+      if (kind === "house") {
+        cbs.onHall?.();
+        toggleHouseFocus();
+        return;
+      }
+      if (kind === "hall") {
+        cbs.onHall?.();
+        toggleFocus();
+        return;
+      }
+      // stone / ground: a soft knock and a little ring around whichever shore was touched
+      const erMain = Math.hypot(nearest.point.x / ISLAND.rx, nearest.point.z / ISLAND.rz);
+      const erEst = Math.hypot((nearest.point.x - ESTATE.x) / ESTATE.rx, (nearest.point.z - ESTATE.z) / ESTATE.rz);
+      if (erMain < 1.05) {
+        spawnRipple(nearest.point.x * 1.03, nearest.point.z * 1.03, 0.3);
+      } else if (erEst < 1.05) {
+        const dx = nearest.point.x - ESTATE.x;
+        const dz = nearest.point.z - ESTATE.z;
+        spawnRipple(ESTATE.x + dx * 1.03, ESTATE.z + dz * 1.03, 0.3);
+      }
+      cbs.onStone?.();
+      return;
+    }
+    if (wHit) {
+      const strength = 0.95;
+      spawnRipple(hitPoint.x, hitPoint.z, strength);
+      spawnRipple(hitPoint.x, hitPoint.z, 0.36, 0.28);
+      cbs.onWater?.(strength);
+    }
+  }
+
+  function brush(clientX: number, clientY: number) {
+    if (time - lastBrushT < 0.16) return;
+    lastBrushT = time;
+    rayFromScreen(clientX, clientY);
+    const p = raycaster.ray.intersectPlane(_rayPlane, hitPoint);
+    if (!p) return;
+    const er = Math.min(
+      Math.hypot(p.x / ISLAND.rx, p.z / ISLAND.rz),
+      Math.hypot((p.x - ESTATE.x) / ESTATE.rx, (p.z - ESTATE.z) / ESTATE.rz)
+    );
+    const dist = p.distanceTo(camera.position);
+    if (er < 1.14 || dist > 120 || p.z < -5) {
+      lastBrushX = clientX;
+      lastBrushY = clientY;
+      return;
+    }
+    const speed = Math.hypot(clientX - lastBrushX, clientY - lastBrushY) / 0.16;
+    lastBrushX = clientX;
+    lastBrushY = clientY;
+    const strength = clamp(0.1 + speed * 0.006, 0.08, 0.5);
+    spawnRipple(p.x, p.z, strength);
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    if (pointers.size === 1) {
+      down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+      dragged = false;
+      pinch = null;
+    } else if (pointers.size === 2) {
+      const pts = Array.from(pointers.values());
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      pinch = { dist: Math.max(1, d), zoom: camGoal.zoom };
+      dragged = true;
+      down = null;
+    }
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    pointerNX = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+    pointerNY = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+    const p = pointers.get(e.pointerId);
+    if (!p) {
+      if (e.pointerType === "mouse") brush(e.clientX, e.clientY);
+      return;
+    }
+    const dx = e.clientX - p.x;
+    const dy = e.clientY - p.y;
+    p.x = e.clientX;
+    p.y = e.clientY;
+
+    if (pointers.size === 2 && pinch) {
+      const pts = Array.from(pointers.values());
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      setZoom(pinch.zoom * (pinch.dist / Math.max(1, d)));
+      return;
+    }
+    if (down) {
+      if (!dragged && Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 6) {
+        dragged = true;
+        canvas.classList.add("dragging");
+      }
+      if (dragged) {
+        applyDrag(dx, dy);
+      }
+    }
+  }
+
+  function endPointer(e: PointerEvent) {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    const wasSingle = pointers.size === 1;
+    const wasDown = down && down.id === e.pointerId ? down : null;
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 0) {
+      canvas.classList.remove("dragging");
+      if (wasSingle && !dragged && wasDown) {
+        handleClick(e.clientX, e.clientY, performance.now() - wasDown.t);
+      }
+      if (wasSingle) down = null;
+    }
+  }
+
+  function onPointerCancel(e: PointerEvent) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) {
+      down = null;
+      dragged = false;
+      pinch = null;
+      canvas.classList.remove("dragging");
+    }
+  }
+
+  function onWheel(e: WheelEvent) {
+    e.preventDefault();
+    const k = (e.deltaMode === 1 ? 18 : 1) * (e.ctrlKey ? 0.006 : 0.001);
+    setZoom(camGoal.zoom * Math.exp(e.deltaY * k));
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tgt = e.target as HTMLElement | null;
+    if (tgt && /^(INPUT|SELECT|TEXTAREA)$/.test(tgt.tagName)) return;
+    switch (e.key) {
+      case "ArrowLeft":
+        applyDrag(-54, 0);
+        break;
+      case "ArrowRight":
+        applyDrag(54, 0);
+        break;
+      case "ArrowUp":
+        applyDrag(0, 34);
+        break;
+      case "ArrowDown":
+        applyDrag(0, -34);
+        break;
+      case "=":
+      case "+":
+        setZoom(camGoal.zoom * 0.88);
+        break;
+      case "-":
+        setZoom(camGoal.zoom * 1.14);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+
+  function onContextMenu(e: Event) {
+    e.preventDefault();
+  }
+
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointermove", onPointerMove);
+  canvas.addEventListener("pointerup", endPointer);
+  canvas.addEventListener("pointercancel", onPointerCancel);
+  canvas.addEventListener("lostpointercapture", onPointerCancel as unknown as EventListener);
+  canvas.addEventListener("wheel", onWheel, { passive: false });
+  canvas.addEventListener("contextmenu", onContextMenu);
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("resize", resize);
+
+  /* ------------------------------ main loop --------------------------- */
+  let raf = 0;
+  let lastNow = performance.now() / 1000;
+  let firstFrame = true;
+  let disposed = false;
+
+  function applyAtmosphere() {
+    renderer.toneMappingExposure = atmo.exposure;
+    fog.color.copy(atmo.fogColor);
+    fog.density = atmo.fogDensity;
+    renderer.setClearColor(atmo.fogColor, 1);
+
+    hemi.color.copy(atmo.hemiSky);
+    hemi.groundColor.copy(atmo.hemiGround);
+    hemi.intensity = atmo.hemiIntensity;
+
+    sun.color.copy(atmo.lightColor);
+    sun.intensity = atmo.lightIntensity;
+    focusTarget.set(ESTATE.x * 0.48, 1.8, ESTATE.z * 0.48);
+    sun.target.position.copy(focusTarget);
+    sun.position.copy(atmo.lightDir).multiplyScalar(96).add(focusTarget);
+    sun.target.updateMatrixWorld();
+
+    sky.update(atmo, time);
+
+    foamColor.copy(atmo.fogColor).lerp(new THREE.Color("#ffffff"), 0.55);
+    water.update({
+      time,
+      deep: atmo.waterDeep,
+      shallow: atmo.waterShallow,
+      fogColor: atmo.fogColor,
+      fogDensity: atmo.fogDensity,
+      reflectivity: atmo.reflectivity,
+      sunDir: atmo.sunDir,
+      sunColor: atmo.sunColor,
+      sunPower: atmo.sunIntensity * lerp(0.35, 1.0, atmo.sunVis),
+      moonDir: atmo.moonDir,
+      moonColor: atmo.moonColor,
+      moonPower: atmo.moonIntensity * lerp(0.35, 1.0, atmo.moonVis),
+      lantern: atmo.lantern,
+      wind: atmo.wind,
+      rain: atmo.rain,
+      mist: atmo.mist,
+      foamColor,
+      koiStates: fauna.koiStates,
+    });
+
+    const lightKey = `${atmo.lightDir.x.toFixed(4)},${atmo.lightDir.y.toFixed(4)},${atmo.lightDir.z.toFixed(4)}`;
+    if (lightKey !== lastLightKey) {
+      lastLightKey = lightKey;
+      shadowDirty = true;
+    }
+  }
+
+  function update(dt: number) {
+    time += dt;
+
+    // smooth hour, season & weather
+    const hourSpeed = Math.abs(hourGoal - hourCur) > 0.04 ? 1.05 : 5.0;
+    hourCur += (hourGoal - hourCur) * (1 - Math.exp(-dt * hourSpeed));
+    for (let s = 0; s < 4; s++) seasonW[s] += (seasonTarget[s] - seasonW[s]) * (1 - Math.exp(-dt * 0.85));
+    const wt = targetWeather(weatherName, localHour());
+    const wk = 1 - Math.exp(-dt * 0.8);
+    weatherCur.mist += (wt.mist - weatherCur.mist) * wk;
+    weatherCur.drizzle += (wt.drizzle - weatherCur.drizzle) * wk;
+    weatherCur.rain += (wt.rain - weatherCur.rain) * wk;
+
+    evaluateAtmosphere(hourCur, weatherCur, seasonW[3], atmo);
+    applyAtmosphere();
+
+    if (regrowT >= 0) {
+      regrowT += dt;
+      const dur = reducedMotion ? 2.5 : 9.5;
+      growth = smoothstep(0, 1, regrowT / dur);
+      if (regrowT >= dur) {
+        regrowT = -1;
+        growth = 1;
+      }
+    }
+
+    updateCamera(dt);
+
+    pavilion.update(time, atmo.lantern, atmo.wind);
+    terrain.update(time, seasonW, seasonW[3]);
+    flora.update(time, seasonW, atmo.wind, growth);
+
+    const winter = seasonW[3];
+    const frozen = smoothstep(0.3, 0.9, winter);
+    const precip = weatherCur.drizzle * 0.38 + weatherCur.rain;
+    const snowAmt = precip * frozen;
+    const rainAmt = precip * (1 - frozen);
+    const night = clamp(1 - atmo.daylight, 0, 1);
+
+    // Physical wetness accumulates fast when raining and dries slowly afterwards
+    const wetTarget = rainAmt > 0.02 ? clamp(rainAmt * 1.15, 0, 1) : 0;
+    const wetRate = wetTarget > wetness ? 0.45 : 0.08;
+    wetness += (wetTarget - wetness) * (1 - Math.exp(-dt * wetRate));
+    const effectiveWet = wetness * (1 - frozen);
+    pavilion.setWetness(effectiveWet);
+    terrain.setWetness(effectiveWet);
+    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth);
+
+    fauna.update({
+      time,
+      dt,
+      seasonW,
+      wind: atmo.wind,
+      rain: rainAmt,
+      snow: snowAmt,
+      night,
+    });
+
+    birds.update({
+      time,
+      dt,
+      wind: atmo.wind,
+      rain: rainAmt,
+      night,
+      lightDir: atmo.lightDir,
+      lightColor: atmo.lightColor,
+      lightIntensity: atmo.lightIntensity,
+      skyTop: atmo.skyTop,
+      skyHorizon: atmo.skyHorizon,
+      hemiGround: atmo.hemiGround,
+      fogColor: atmo.fogColor,
+      fogDensity: atmo.fogDensity,
+    });
+
+    rain.update({
+      time,
+      dt,
+      rain: rainAmt,
+      mist: weatherCur.mist,
+      wind: atmo.wind,
+      daylight: atmo.daylight,
+      lantern: atmo.lantern,
+      lightColor: atmo.lightColor,
+      skyHorizon: atmo.skyHorizon,
+      fogColor: atmo.fogColor,
+      camera,
+      focusTarget: camTargetV,
+      eaveCorners: [...pavilion.eaveCorners, ...estate.eaveCorners],
+    });
+
+    // Occasional larger gust raindrops add dispersive waves on top of the
+    // dense procedural GPU raindrop ripple matrix inside water.ts.
+    if (rainAmt > 0.08) {
+      rainAcc += dt * (0.25 + rainAmt * 1.2);
+      while (rainAcc > 1) {
+        rainAcc -= 1;
+        const a = rainRng.range(0, TAU);
+        const r = rainRng.range(13.5, 27);
+        spawnRipple(Math.cos(a) * r * 1.2, Math.sin(a) * r * 0.8 + 1.5, rainRng.range(0.14, 0.28));
+      }
+    }
+
+    foreground?.update(time, pointerNX, pointerNY);
+  }
+
+  function render() {
+    if (shadowDirty) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowDirty = false;
+    }
+    // Hide sky dome (water evaluates procedural sky per reflected pixel), rain
+    // ribbons/mist, and sub-pixel firefly motes during the reflection pass so
+    // reflections remain silky smooth with zero magnified dot artifacts.
+    sky.mesh.visible = false;
+    rain.group.visible = false;
+    fauna.motes.visible = false;
+    water.renderReflection(renderer, scene, camera);
+    sky.mesh.visible = true;
+    rain.group.visible = true;
+    fauna.motes.visible = true;
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
+
+  function frame(nowMs: number) {
+    if (disposed) return;
+    raf = requestAnimationFrame(frame);
+    const now = nowMs / 1000;
+    const dt = clamp(now - lastNow, 0, 0.05);
+    lastNow = now;
+    if (dt <= 0) return;
+    update(dt);
+    render();
+    if (firstFrame) {
+      firstFrame = false;
+      cbs.onReady?.();
+    }
+  }
+
+  /* ------------------------------- start ------------------------------ */
+  resize();
+  updateCamera(0.016);
+  applyAtmosphere();
+  renderer.shadowMap.needsUpdate = true;
+  render();
+  raf = requestAnimationFrame(frame);
+
+  /* ------------------------------- API -------------------------------- */
+  const handle: GardenHandle = {
+    setAtmosphere(hour, weather, season) {
+      hourGoal = hour;
+      weatherName = weather;
+      seasonTarget = oneHot(season);
+    },
+    setQuality(q) {
+      if (q === quality) return;
+      quality = q;
+      ensureShadowQuality();
+      resize();
+      shadowDirty = true;
+    },
+    resetView() {
+      resetView();
+    },
+    regrow() {
+      regrow();
+    },
+    dispose() {
+      disposed = true;
+      cancelAnimationFrame(raf);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", endPointer);
+      canvas.removeEventListener("pointercancel", onPointerCancel);
+      canvas.removeEventListener("lostpointercapture", onPointerCancel as unknown as EventListener);
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", resize);
+      water.dispose();
+      sky.dispose();
+      birds.dispose();
+      rain.dispose();
+      scene.traverse((o: any) => {
+        if (o.geometry) o.geometry.dispose?.();
+        const m = o.material;
+        if (m) {
+          if (Array.isArray(m)) m.forEach((x: any) => x.dispose?.());
+          else {
+            if (m.map) m.map.dispose?.();
+            m.dispose?.();
+          }
+        }
+      });
+      renderer.dispose();
+    },
+  };
+  return handle;
+}
+
+export { CLOSE as CLOSE_VIEW, HOME as HOME_VIEW };

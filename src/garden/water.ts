@@ -1,0 +1,813 @@
+import * as THREE from "three";
+import { ESTATE, ISLAND, PAVILION } from "./config";
+import { clamp } from "./utils";
+import { SKY_DECLS, SKY_FN, type SkyUniforms } from "./sky";
+
+/**
+ * Lake water surface — inspired by the Ultra-Water reference renderer, adapted
+ * to a calm garden lake (no FFT cascade, no seabed texture, no post pipeline):
+ *
+ *  • Gravity-dispersion wave bands: a long swell, a cos-2s spread wind sea and a
+ *    capillary band that contributes ONLY slopes (never displacement), so the
+ *    surface never aliases into mesh-like ripples.
+ *  • Slope variance (LEAN-style) drives shading roughness; the Cox–Munk
+ *    unresolved remainder for the wind speed is added as distance grows, so
+ *    glitter sharpens near the camera and broadens toward the horizon.
+ *  • Roughness-aware Fresnel (Lagarde-style) instead of plain Schlick.
+ *  • Half-res MIPMAPPED planar reflection sampled by roughness-derived LOD and
+ *    composited PREMULTIPLIED over the procedural sky reflection, so the island
+ *    reflection blurs into the sky rather than into black.
+ *  • Pixel-cell facet glints: the GGX lobe resolved as a finite number of
+ *    sun-mirroring facets per cell, crossfading between draws so they twinkle.
+ *  • Area-ratio caustics: the wave Hessian refracted onto the bed plane gives a
+ *    focusing determinant with mean ≈ 1 — it only redistributes direct sun.
+ *  • Eikonal-inspired shore train: planar-beach travel time τ = 2√(d/gβ), fronts
+ *    that refract around both island contours, Green's-law shoaling, a 0.42×depth
+ *    breaking limit, per-set peeling, and foam that erodes from whitewater to
+ *    lace with shoreward advection — plus a thin, patchy waterline film so the
+ *    shore never reads as a white rim.
+ *  • Preserved physics: interactive click ripples, koi wakes, procedural rain
+ *    ripple matrix, Beer–Lambert absorption, crest subsurface scatter, lantern
+ *    shimmer, rain crown glints and aerial-perspective fog.
+ */
+
+const MAX_RIPPLES = 8;
+const MAX_KOI = 8;
+
+export interface WaterEnv {
+  time: number;
+  deep: THREE.Color;
+  shallow: THREE.Color;
+  fogColor: THREE.Color;
+  fogDensity: number;
+  reflectivity: number;
+  sunDir: THREE.Vector3;
+  sunColor: THREE.Color;
+  sunPower: number;
+  moonDir: THREE.Vector3;
+  moonColor: THREE.Color;
+  moonPower: number;
+  lantern: number;
+  wind: number;
+  rain: number;
+  mist: number;
+  foamColor: THREE.Color;
+  koiStates?: THREE.Vector4[]; // (x, z, headingSin, headingCos)
+}
+
+const vert = /* glsl */ `
+uniform mat4 uTextureMatrix;
+out vec4 vRefl;
+out vec3 vWorld;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  vRefl = uTextureMatrix * vec4(wp.x, 0.0, wp.z, 1.0);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const frag = /* glsl */ `
+precision highp float;
+layout(location = 0) out highp vec4 fragColor;
+#define gl_FragColor fragColor
+uniform sampler2D uReflection;
+uniform float uFogDensity;
+uniform float uReflectivity;
+uniform float uWind;
+uniform float uRain;
+uniform float uMist;
+uniform float uSunPower;
+uniform float uMoonPower;
+uniform float uLantern;
+uniform float uDaylight;
+uniform vec3 uDeep;
+uniform vec3 uShallow;
+uniform vec3 uFoamColor;
+uniform vec3 uPavLanternPos;
+uniform vec3 uStoneLanternPos;
+uniform vec3 uHouseLanternPos;
+uniform vec3 uDockLanternPos;
+uniform vec4 uRipples[8];
+uniform vec4 uKoi[8];
+uniform vec2 uReflTexel;
+${SKY_DECLS}
+${SKY_FN}
+
+in vec4 vRefl;
+in vec3 vWorld;
+
+const float PI = 3.14159265;
+const vec2 WIND_DIR = vec2(0.357, 0.934);
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.52);
+  return fract(p.x * p.y);
+}
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
+}
+vec2 rotv(vec2 v, float a) {
+  float cs = cos(a), sn = sin(a);
+  return vec2(cs * v.x - sn * v.y, sn * v.x + cs * v.y);
+}
+
+// Exact shoreline contours (terrain.ts / estate.ts)
+float islandEdge(float th) {
+  return 1.0
+    + 0.055 * sin(th * 3.0 + 0.7)
+    + 0.042 * sin(th * 5.0 - 1.2)
+    + 0.032 * sin(th * 8.0 + 2.4)
+    + 0.018 * sin(th * 13.0 + 0.3);
+}
+float estateEdge(float th) {
+  return 1.0
+    + 0.058 * sin(th * 3.0 + 1.4)
+    + 0.04 * sin(th * 5.0 - 0.8)
+    + 0.03 * sin(th * 8.0 + 2.1)
+    + 0.018 * sin(th * 13.0 - 0.6);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Wave band: one trochoid octave with analytic Hessian + slope MSS   */
+/* ------------------------------------------------------------------ */
+void waveOct(
+  vec2 p, vec2 dir, float freq, float amp, float spd, float t, float w, float hW,
+  inout float h, inout vec2 g, inout vec3 hs, inout float mss
+) {
+  float ph = dot(p, dir) * freq + t * spd;
+  float s = sin(ph);
+  float c = cos(ph);
+  float e = exp(s - 1.0);
+  float a = amp * w;
+  h += a * e * hW;
+  float d1 = a * freq * e * c;                        // dh/d(dir)
+  g += dir * d1;
+  float d2 = a * freq * freq * e * (c * c - s * c);   // d²h/d(dir)²
+  hs.x += d2 * dir.x * dir.x;
+  hs.y += d2 * dir.x * dir.y;
+  hs.z += d2 * dir.y * dir.y;
+  float af = a * freq;
+  mss += af * af * 0.5 * 0.108 * w;                   // LEAN-style slope variance
+}
+
+void evalWindWaves(
+  vec2 p, float t, float camDist, float chop, float windSpeed,
+  out vec2 g, out float h, out float mss, out vec3 hs
+) {
+  g = vec2(0.0);
+  h = 0.0;
+  mss = 0.0;
+  hs = vec3(0.0);
+
+  float aa1 = 1.0 / (1.0 + camDist * 0.02);
+  float aa2 = 1.0 / (1.0 + camDist * 0.055);
+  float aa3 = 1.0 / (1.0 + camDist * 0.11);
+  float aa4 = 1.0 / (1.0 + camDist * 0.24);
+
+  vec2 wd = normalize(WIND_DIR);
+  float wsp = clamp(windSpeed / 9.0, 0.18, 1.0);
+  float ampScale = 0.58 + 0.9 * wsp;
+
+  // long swell (own direction, weakly wind dependent)
+  float sw = 0.4 + 0.6 * wsp;
+  waveOct(p, rotv(vec2(0.28, 0.96), 0.4), 0.115, 0.055, 0.40, t, sw, 1.0, h, g, hs, mss);
+
+  // wind sea: cos-2s directional spreading about the wind
+  float w0 = 0.22 + 0.78 * pow(max(cos(0.0), 0.0), 4.0);
+  waveOct(p, wd, 0.30, 0.034 * ampScale, 0.61, t, w0, 1.0, h, g, hs, mss);
+  float w1 = 0.22 + 0.78 * pow(max(cos(0.55), 0.0), 4.0);
+  waveOct(p, rotv(wd, 0.55), 0.52, 0.023 * ampScale, 0.80, t, w1, 1.0, h, g, hs, mss);
+  float w2 = 0.22 + 0.78 * pow(max(cos(-0.5), 0.0), 4.0);
+  waveOct(p, rotv(wd, -0.5), 0.95, 0.011 * ampScale, 1.08, t, w2 * aa1, 1.0, h, g, hs, mss);
+  float w3 = 0.22 + 0.78 * pow(max(cos(1.0), 0.0), 4.0);
+  waveOct(p, rotv(wd, 1.0), 1.65, 0.0062 * ampScale, 1.42, t, w3 * aa2, 1.0, h, g, hs, mss);
+  float w4 = 0.22 + 0.78 * pow(max(cos(-1.3), 0.0), 4.0);
+  waveOct(p, rotv(wd, -1.3), 2.90, 0.0032 * ampScale, 1.88, t, w4 * aa2, 1.0, h, g, hs, mss);
+
+  // capillary band: slopes only (no displacement), capillary-gravity dispersion
+  float w5 = 0.3 + 0.7 * pow(max(cos(0.7), 0.0), 3.0);
+  waveOct(p, rotv(wd, 0.7), 4.6, 0.0018 * ampScale, 1.45, t, w5 * aa3, 0.0, h, g, hs, mss);
+  float w6 = 0.3 + 0.7 * pow(max(cos(-0.9), 0.0), 3.0);
+  waveOct(p, rotv(wd, -0.9), 8.2, 0.0009 * ampScale, 1.95, t, w6 * aa4, 0.0, h, g, hs, mss);
+  float w7 = 0.3 + 0.7 * pow(max(cos(0.2), 0.0), 3.0);
+  waveOct(p, rotv(wd, 0.2), 13.5, 0.00045 * ampScale, 2.35, t, w7 * aa4, 0.0, h, g, hs, mss);
+
+  g *= chop;
+  h *= chop;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Eikonal-inspired shore train (travel time, shoaling, breakers)     */
+/* ------------------------------------------------------------------ */
+vec3 shoreTrain(vec2 p, float d, float th, vec2 offDir, float t, float energy, out float billow) {
+  billow = 0.0;
+  float foam = 0.0;
+  vec2 grad = vec2(0.0);
+  if (d <= 0.006 || d > 1.25 || energy <= 0.02) return vec3(0.0);
+
+  float beta = 0.115;
+  float tau = 2.0 * sqrt(max(d, 1e-4) / (9.81 * beta));
+  // fronts refract around the irregular island contours
+  tau *= 1.0 + 0.07 * sin(th * 3.0 + 0.7) + 0.05 * sin(th * 5.0 - 1.2);
+  float T = mix(5.4, 3.3, clamp(energy, 0.0, 1.0));
+  float omega = 6.28318 / T;
+
+  float phA = omega * (tau + t);
+  float phB = omega * (tau * 1.16 + t * 1.045 + 2.17);
+
+  float depth = beta * d * 6.0;
+  float aCap = 0.21 * max(depth, 0.012);                  // H = 0.42 × depth
+  float grow = 0.062 * pow(max(d, 1e-4), -0.25);          // Green's law
+
+  // peeling: sections break early or late, a new layout every wave
+  float crestIdx = floor(phA / 6.28318);
+  float peel = 0.68 + 0.5 * sin(th * 2.3 + crestIdx * 1.71) * sin(crestIdx * 0.83 + 1.3);
+  float brkA = clamp(grow / max(aCap * max(peel, 0.2), 1e-3), 0.0, 1.5);
+  float brkB = clamp(grow / max(aCap * max(1.15 - peel * 0.4, 0.2), 1e-3), 0.0, 1.5);
+
+  float crestA = sin(phA);
+  float crestB = sin(phB);
+  float pinchA = 1.0 + 1.7 * brkA * brkA * pow(max(crestA, 0.0), 3.0);
+  float pinchB = 1.0 + 1.7 * brkB * brkB * pow(max(crestB, 0.0), 3.0);
+
+  // Breakers live within ~4 m of the shore; beyond that open water stays clear.
+  float gate = smoothstep(0.008, 0.05, d) * (1.0 - smoothstep(0.13, 0.30, d));
+  float azw = 0.62 + 0.38 * sin(th * 3.0 + 1.9);
+
+  // crest slope along the offshore normal (shared budget, never folds)
+  float cSpeed = max(sqrt(9.81 * max(depth, 0.02)), 0.22);
+  float slope =
+      (aCap * min(brkA, 1.15) * omega / cSpeed) * cos(phA) * (1.0 + 2.6 * brkA * brkA * pow(max(crestA, 0.0), 2.0))
+    + (aCap * 0.62 * min(brkB, 1.15) * omega / cSpeed) * cos(phB) * (1.0 + 2.6 * brkB * brkB * pow(max(crestB, 0.0), 2.0));
+  grad = offDir * slope * gate * azw * energy * 0.35;
+
+  // foam: whitewater eroding to lace, advected shoreward at the phase speed
+  float foamRaw = smoothstep(0.55, 0.95, max(brkA * max(peel, 0.25), brkB * max(1.15 - peel * 0.4, 0.25)));
+  float age = clamp((phA / 6.28318) - 0.52, 0.0, 1.8);
+  vec2 fp = p - offDir * (age * 1.35);
+  float churn = 0.5 + 0.5 * sin(t * 2.1 + fp.x * 0.9 + fp.y * 0.7);
+  float lace = vnoise(fp * 2.3 + 11.7) * 0.58 + vnoise(fp * 5.6 - 4.1) * 0.42;
+  lace = mix(lace, lace * (0.55 + 0.45 * churn), 0.5);
+  foam = foamRaw * smoothstep(0.30, 0.68, lace) * (1.0 - smoothstep(0.85, 1.7, age)) * gate * azw * energy;
+
+  // thin, patchy waterline film — never a solid white rim
+  float film = smoothstep(0.045, 0.008, d) * (0.45 + 0.55 * sin(t * 1.15 + th * 3.7));
+  float patches = smoothstep(0.46, 0.86, vnoise(p * 2.1 + vec2(t * 0.22, -t * 0.15)) * 0.75 + 0.25 * film);
+  foam = clamp(foam + patches * film * energy * 0.85, 0.0, 1.0);
+
+  billow = foam * (0.5 + 0.5 * lace);
+  return vec3(grad, foam);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Area-ratio caustics: refraction focusing with mean ≈ 1             */
+/* ------------------------------------------------------------------ */
+float causticField(vec3 hs, float depth, float refr) {
+  float k = refr * depth;
+  float j00 = 1.0 + k * hs.x;
+  float j01 = k * hs.y;
+  float j11 = 1.0 + k * hs.z;
+  float det = j00 * j11 - j01 * j01;
+  return clamp(1.0 / max(abs(det), 0.22), 0.0, 3.2);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Procedural raindrop ripple matrix (3 layers, GPU, no CPU limit)    */
+/* ------------------------------------------------------------------ */
+vec3 rainLayer(vec2 p, float t, float scale, float speed, float seedShift) {
+  vec2 sp = p * scale;
+  vec2 cell = floor(sp);
+  vec2 f = fract(sp) - 0.5;
+
+  vec2 g = vec2(0.0);
+  float crown = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 nb = vec2(float(x), float(y));
+      vec2 id = cell + nb + seedShift;
+      vec2 h = hash22(id);
+      float life = fract(t * speed * (0.72 + 0.56 * h.x) + h.y);
+      float age = life * 1.45;
+      if (age > 1.0) continue;
+      vec2 center = nb + (hash22(id + 17.3) - 0.5) * 0.78;
+      vec2 d = f - center;
+      float dist = length(d) + 1e-4;
+      float radius = age * 0.44;
+      float delta = dist - radius;
+      float w = 0.036 + age * 0.045;
+      float env = exp(-(delta * delta) / (w * w)) * (1.0 - age) * (1.0 - age);
+      float osc = sin(delta * 54.0);
+      g += (d / dist) * (osc * env * (0.68 + 0.5 * h.x));
+      if (age < 0.12) {
+        float cAge = age / 0.12;
+        crown += exp(-dist * dist * 210.0) * (1.0 - cAge) * (0.5 + 0.5 * h.y);
+      }
+    }
+  }
+  return vec3(g, crown);
+}
+
+vec3 evalRainRipples(vec2 p, float t, float rainAmt, float camDist, float shoreMask) {
+  if (rainAmt < 0.005 || shoreMask < 0.01) return vec3(0.0);
+  float distFade = (1.0 - smoothstep(26.0, 74.0, camDist)) * shoreMask;
+  if (distFade < 0.01) return vec3(0.0);
+  vec3 r1 = rainLayer(p, t, 0.66, 0.88, 0.0);
+  vec3 r2 = rainLayer(p + vec2(3.7, 9.1), t, 0.96, 1.12, 41.7) * smoothstep(0.08, 0.45, rainAmt);
+  vec3 r3 = rainLayer(p + vec2(-6.4, 2.3), t, 1.38, 1.3, 97.3) * smoothstep(0.32, 0.85, rainAmt);
+  vec2 g = (r1.xy * 0.15 + r2.xy * 0.12 + r3.xy * 0.09) * rainAmt * distFade;
+  float crown = (r1.z + r2.z * 0.72 + r3.z * 0.52) * rainAmt * distFade;
+  return vec3(g, crown);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Interactive dispersive click ripples (unchanged physics)           */
+/* ------------------------------------------------------------------ */
+vec2 evalInteractiveRipples(vec2 p, float t, out float glintOut) {
+  vec2 g = vec2(0.0);
+  glintOut = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 r = uRipples[i];
+    float age = t - r.z;
+    if (age <= 0.0 || age > 7.5 || r.w <= 0.001) continue;
+    vec2 d = p - r.xy;
+    float dist = length(d) + 1e-4;
+    float front = age * 1.65;
+    float width = 0.36 + age * 0.19;
+    float x = (dist - front) / width;
+    float env = exp(-x * x) * exp(-age * 0.52) * r.w;
+    float wave = (sin(x * 4.4) * 0.72 + sin(x * 8.6 + 0.8) * 0.28) * env;
+    g += (d / dist) * wave;
+    glintOut += max(0.0, cos(x * 4.4)) * env * 0.55;
+  }
+  return g;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Koi wakes (unchanged physics)                                      */
+/* ------------------------------------------------------------------ */
+vec2 evalKoiWakes(vec2 p, float t) {
+  vec2 g = vec2(0.0);
+  for (int i = 0; i < 8; i++) {
+    vec4 k = uKoi[i];
+    vec2 rel = p - k.xy;
+    float d2 = dot(rel, rel);
+    if (d2 > 8.5) continue;
+    vec2 fwd = vec2(k.z, k.w);
+    vec2 right = vec2(k.w, -k.z);
+    float along = -dot(rel, fwd);
+    if (along < -0.35 || along > 2.2) continue;
+    float side = dot(rel, right);
+    float target = 0.16 + along * 0.26;
+    float band = abs(side) - target;
+    float fade = smoothstep(-0.35, 0.18, along) * pow(1.0 - clamp(along / 2.2, 0.0, 1.0), 1.7);
+    float env = exp(-band * band * 12.0) * fade;
+    float sgn = side >= 0.0 ? 1.0 : -1.0;
+    float osc = sin(along * 7.8 - t * 4.2 + float(i) * 1.3) * 0.55 + sin(band * 11.0) * 0.45;
+    g += (right * sgn * 0.65 - fwd * 0.45) * (osc * env * 0.024);
+  }
+  return g;
+}
+
+/* ------------------------------------------------------------------ */
+/*  GGX specular + roughness-aware Fresnel (Lagarde-style)             */
+/* ------------------------------------------------------------------ */
+float ggxSpec(vec3 N, vec3 V, vec3 L, float rough) {
+  vec3 H = normalize(V + L);
+  float ndh = max(dot(N, H), 0.0);
+  float ndv = max(dot(N, V), 0.001);
+  float ndl = max(dot(N, L), 0.0);
+  float a = rough * rough;
+  float a2 = a * a;
+  float denom = ndh * ndh * (a2 - 1.0) + 1.0;
+  float D = a2 / max(PI * denom * denom, 1e-5);
+  float k = (rough + 1.0) * (rough + 1.0) * 0.125;
+  float G = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+  return D * G * ndl / max(4.0 * ndv * ndl, 0.001);
+}
+
+float fresnelRough(float vdh, float f0, float rough) {
+  float f = pow(1.0 - vdh, 5.0);
+  float f90 = clamp(f0 + rough * (1.0 - f0), 0.0, 1.0);
+  return f0 + (f90 - f0) * f;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Pixel-cell facet glints (crossfading sun-mirroring facets)         */
+/* ------------------------------------------------------------------ */
+float facetGlints(vec3 N, vec3 V, vec3 L, vec2 p, float t, float variance, float camDist) {
+  if (variance < 4e-5 || camDist > 150.0) return 0.0;
+  vec2 cell = floor(p * 3.1);
+  float h1 = hash21(cell);
+  float h2 = hash21(cell + 17.31);
+  float ph = fract(t * (2.2 + 1.8 * h2) + h1);
+  float fade = smoothstep(0.0, 0.35, ph) * smoothstep(1.0, 0.65, ph);
+  vec2 jitter = (vec2(hash21(cell + 3.7), hash21(cell + 9.1)) - 0.5) * 2.6 * sqrt(variance);
+  vec3 Ng = normalize(N + vec3(jitter.x, 0.0, jitter.y) * 0.4);
+  vec3 R = reflect(-V, Ng);
+  float present = step(1.0 - clamp(variance * 34.0, 0.02, 0.44), h1);
+  float gate = smoothstep(30.0, 120.0, camDist) * 0.8 + 0.2;
+  return pow(max(dot(R, L), 0.0), 620.0) * present * fade * gate;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Mipmapped planar reflection, sampled by roughness-derived LOD      */
+/*  Returns PREMULTIPLIED island colour over the (transparent) bed.    */
+/* ------------------------------------------------------------------ */
+vec3 sampleReflectionPM(vec2 ruv, float lod, out float aOut) {
+  vec4 s = textureLod(uReflection, clamp(ruv, vec2(0.002), vec2(0.998)), lod);
+  vec2 edge = smoothstep(vec2(0.0), vec2(0.045), ruv) * smoothstep(vec2(1.0), vec2(0.955), ruv);
+  aOut = s.a * edge.x * edge.y;
+  return s.rgb;
+}
+
+void main() {
+  vec3 V = normalize(cameraPosition - vWorld);
+  float camDist = length(cameraPosition - vWorld);
+  float t = uTime;
+
+  /* ---- shoreline contours & shallow depth for both islands ---- */
+  vec2 epA = vWorld.xz / vec2(${ISLAND.rx.toFixed(1)}, ${ISLAND.rz.toFixed(1)});
+  float erA = length(epA);
+  float thA = atan(epA.y, epA.x);
+  float shoreA = erA - islandEdge(thA);
+
+  vec2 epB = (vWorld.xz - vec2(${ESTATE.x.toFixed(1)}, ${ESTATE.z.toFixed(1)})) / vec2(${ESTATE.rx.toFixed(1)}, ${ESTATE.rz.toFixed(1)});
+  float erB = length(epB);
+  float thB = atan(epB.y, epB.x);
+  float shoreB = erB - estateEdge(thB);
+
+  float shoreDist = min(shoreA, shoreB);
+  float th = shoreB < shoreA ? thB : thA;
+  vec2 islandCenter = shoreB < shoreA ? vec2(${ESTATE.x.toFixed(1)}, ${ESTATE.z.toFixed(1)}) : vec2(0.0, 0.0);
+  vec2 offDir = (length(vWorld.xz - islandCenter) > 1e-4) ? normalize(vWorld.xz - islandCenter) : vec2(0.0, 1.0);
+  float shoreMask = smoothstep(-0.02, 0.06, shoreDist);
+  float shallowFactor = 1.0 - smoothstep(0.0, 0.42, max(0.0, shoreDist));
+  float depthM = clamp(max(0.0, shoreDist) * 4.8, 0.0, 3.2);
+
+  /* ---- wind waves with Hessian & slope variance ---- */
+  float windSpeed = 2.4 + 6.0 * (uWind - 1.0) + uRain * 4.0;
+  float chop = (0.58 + 0.55 * uRain) * (0.72 + 0.34 * uWind);
+  vec2 wg; float wh; float mss; vec3 hs;
+  evalWindWaves(vWorld.xz, t, camDist, chop, windSpeed, wg, wh, mss, hs);
+  wg *= mix(0.62, 1.0, smoothstep(0.0, 0.25, shoreDist)); // calmer in the shallows
+
+  /* ---- eikonal-inspired shore train ---- */
+  float shoreEnergy = clamp(0.18 + 0.34 * (uWind - 1.0) + 0.3 * uRain + 0.1 * uMist, 0.08, 0.82);
+  float billow = 0.0;
+  vec3 shore = shoreTrain(vWorld.xz, max(shoreDist, 0.0), th, offDir, t, shoreEnergy, billow);
+  vec2 sg = shore.xy;
+  sg += offDir * billow * 1.15;
+  float shoreFoam = shore.z;
+
+  vec3 rainData = evalRainRipples(vWorld.xz, t, uRain, camDist, shoreMask);
+  float intGlint = 0.0;
+  vec2 rg = evalInteractiveRipples(vWorld.xz, t, intGlint);
+  vec2 kg = evalKoiWakes(vWorld.xz, t);
+
+  vec2 grad = wg + sg * shoreMask + rainData.xy + rg * 0.62 + kg;
+  vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
+  float ndv = max(dot(N, V), 0.0);
+
+  /* ---- slope-variance roughness (LEAN + Cox–Munk remainder) ---- */
+  float cm = 0.003 + 5.12e-3 * windSpeed;
+  float unresolved = cm * smoothstep(4.0, 70.0, camDist);
+  float specRough = clamp(sqrt(2.0 * max(mss + unresolved, 1e-5)), 0.05, 0.5);
+  float geoAA = clamp(1.0 - camDist * 0.0045, 0.4, 1.0);
+
+  /* ---- roughness-aware Fresnel ---- */
+  float fresnel = fresnelRough(ndv, 0.02, specRough);
+  float reflMix = clamp(mix(fresnel * 1.12, 1.0, 0.06) * mix(0.66, 1.0, uReflectivity * 2.0), 0.0, 0.985);
+  reflMix *= (1.0 - uRain * 0.14 - uMist * 0.08);
+
+  /* ---- procedural sky reflection on the mirrored ray ---- */
+  vec3 R = reflect(-V, N);
+  vec3 skyRefl = skyColor(normalize(vec3(R.x, max(R.y, 0.001), R.z)), 0.0);
+
+  /* ---- mipmapped planar reflection, blurred by roughness ---- */
+  vec2 uv = vRefl.xy / max(vRefl.w, 1e-4);
+  float contactDist = smoothstep(0.0, 0.35, max(0.0, shoreDist));
+  vec2 distort = vec2(grad.x * 0.032, grad.y * 0.052) * (0.45 + 0.85 * contactDist);
+  vec2 ruv = uv + distort;
+  float blurPx = mix(0.5, 2.4, contactDist) + uRain * 1.6 + (uWind - 1.0) * 1.1 + specRough * 22.0;
+  float reflLod = clamp(log2(max(1.0, blurPx * 0.55)), 0.0, 5.5);
+  float rtA = 0.0;
+  vec3 rtRGB = sampleReflectionPM(ruv, reflLod, rtA);
+
+  /* ---- Beer–Lambert body colour ---- */
+  vec3 absorption = exp(-vec3(1.15, 0.72, 0.56) * depthM * 1.05);
+  vec3 body = mix(uDeep, uShallow, clamp(absorption.g * 0.78 + 0.06, 0.0, 1.0));
+  body *= 0.92 + 0.12 * vnoise(vWorld.xz * 0.32 + t * 0.03);
+
+  /* ---- area-ratio caustics (mean ≈ 1, redistributes direct sun) ---- */
+  if (shallowFactor > 0.01 && uSunPower > 0.02) {
+    float caust = causticField(hs, depthM, 0.85);
+    float cMask = pow(shallowFactor, 2.7) * smoothstep(-0.01, 0.04, shoreDist) * (1.0 - uRain * 0.65);
+    vec3 cTint = mix(uShallow, uSunColor, 0.45);
+    body += cTint * caust * cMask * min(uSunPower * 0.11, 0.2);
+  }
+
+  /* ---- crest subsurface scatter (Atlas-style, tinted by depth) ---- */
+  float sssDot = pow(clamp(dot(V, -uSunDir + N * 0.35), 0.0, 1.0), 3.0);
+  float crest = smoothstep(0.012, 0.08, wh + billow * 6.0);
+  vec3 scatterTint = mix(uShallow, vec3(0.16, 0.46, 0.42), 0.4);
+  body += scatterTint * sssDot * crest * uSunPower * (0.12 + 0.1 * shallowFactor);
+
+  /* ---- composite: body -> sky -> planar island (premultiplied) ---- */
+  vec3 col = mix(body, skyRefl, reflMix);
+  float aEff = clamp(rtA * mix(0.5, 0.95, reflMix), 0.0, 1.0);
+  col = col * (1.0 - aEff) + rtRGB * aEff;
+
+  /* ---- GGX sun & moon glitter + facet glints ---- */
+  float sunGlint = ggxSpec(N, V, uSunDir, specRough) * geoAA;
+  float sunBroad = ggxSpec(N, V, uSunDir, specRough * 2.4);
+  col += uSunColor * (sunGlint * 0.2 + sunBroad * 0.05) * uSunPower * (1.0 - uMist * 0.45);
+  col += uSunColor * facetGlints(N, V, uSunDir, vWorld.xz, t, mss + unresolved * 0.3, camDist) * uSunPower * 1.7 * (1.0 - uMist * 0.5);
+
+  float moonGlint = ggxSpec(N, V, uMoonDir, specRough * 1.15) * geoAA;
+  col += uMoonColor * moonGlint * 0.18 * uMoonPower * (1.0 - uMist * 0.4);
+
+  /* ---- lantern shimmer columns ---- */
+  if (uLantern > 0.01) {
+    float rippleBreak = 0.55 + 0.45 * vnoise(vWorld.xz * 2.8 + vec2(0.0, t * 0.8));
+    vec3 toPav = uPavLanternPos - vWorld;
+    float dPav = length(toPav.xz);
+    float sPav = ggxSpec(N, V, normalize(toPav), 0.095 + uRain * 0.09);
+    col += vec3(1.0, 0.56, 0.22) * sPav * exp(-dPav * dPav * 0.017) * shoreMask * rippleBreak * uLantern * 0.95;
+
+    vec3 toStone = uStoneLanternPos - vWorld;
+    float dStone = length(toStone.xz);
+    float sStone = ggxSpec(N, V, normalize(toStone), 0.11 + uRain * 0.09);
+    col += vec3(1.0, 0.62, 0.26) * sStone * exp(-dStone * dStone * 0.032) * shoreMask * rippleBreak * uLantern * 0.58;
+
+    vec3 toHouse = uHouseLanternPos - vWorld;
+    float dHouse = length(toHouse.xz);
+    float sHouse = ggxSpec(N, V, normalize(toHouse), 0.1 + uRain * 0.09);
+    col += vec3(1.0, 0.6, 0.26) * sHouse * exp(-dHouse * dHouse * 0.012) * shoreMask * rippleBreak * uLantern * 0.95;
+
+    vec3 toDock = uDockLanternPos - vWorld;
+    float dDock = length(toDock.xz);
+    float sDock = ggxSpec(N, V, normalize(toDock), 0.11 + uRain * 0.09);
+    col += vec3(1.0, 0.64, 0.28) * sDock * exp(-dDock * dDock * 0.04) * shoreMask * rippleBreak * uLantern * 0.65;
+  }
+
+  /* ---- rain crown glints & click-ripple highlights ---- */
+  vec3 glintTint = mix(uFogColor, vec3(1.0), 0.52) * mix(0.28, 0.85, uDaylight);
+  col += glintTint * rainData.z * 0.28;
+  col += glintTint * clamp(intGlint, 0.0, 1.0) * 0.11;
+
+  /* ---- shore whitewater, lace & waterline film ---- */
+  if (shoreFoam > 0.004) {
+    vec3 underFoam = mix(body, skyRefl, reflMix * 0.4);
+    vec3 foamCol = mix(uFoamColor, underFoam, 0.35);
+    float backlit = pow(clamp(dot(V, -uSunDir), 0.0, 1.0), 2.0) * uSunPower;
+    col = mix(col, foamCol, clamp(shoreFoam * 0.46, 0.0, 0.68));
+    col += foamCol * backlit * shoreFoam * 0.18;
+    col += foamCol * shoreFoam * 0.045 * uDaylight;
+  }
+
+  /* ---- wet meniscus contact AO ---- */
+  float contactAO = 1.0 - (1.0 - smoothstep(-0.01, 0.055, shoreDist)) * 0.32;
+  col *= contactAO;
+
+  /* ---- aerial-perspective fog ---- */
+  float fogF = 1.0 - exp(-pow(uFogDensity * camDist, 2.0));
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.94));
+
+  float alpha = mix(0.48, 0.995, smoothstep(0.05, 0.5, max(0.0, shoreDist)));
+  alpha = mix(alpha, 1.0, max(fresnel * 0.35, fogF));
+
+  gl_FragColor = vec4(max(col, vec3(0.0)), clamp(alpha, 0.0, 1.0));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+export class Water {
+  readonly mesh: THREE.Mesh;
+  readonly material: THREE.ShaderMaterial;
+  readonly mirrorCamera = new THREE.PerspectiveCamera();
+  private rt: THREE.WebGLRenderTarget | null = null;
+  private rtW = 0;
+  private rtH = 0;
+  private textureMatrix = new THREE.Matrix4();
+  private normal = new THREE.Vector3(0, 1, 0);
+  private mirrorPos = new THREE.Vector3(0, 0, 0);
+  private ripples: THREE.Vector4[] = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
+  private koiStates: THREE.Vector4[] = Array.from({ length: MAX_KOI }, () => new THREE.Vector4(999, 999, 0, 1));
+  private rippleIdx = 0;
+  private texel = new THREE.Vector2(1 / 512, 1 / 512);
+
+  private _view = new THREE.Vector3();
+  private _look = new THREE.Vector3();
+  private _target = new THREE.Vector3();
+  private _rot = new THREE.Matrix4();
+  private _plane = new THREE.Plane();
+  private _clip = new THREE.Vector4();
+  private _q = new THREE.Vector4();
+  private _prevClearColor = new THREE.Color();
+
+  private fallbackTex: THREE.DataTexture;
+
+  constructor(skyUniforms: SkyUniforms) {
+    const geometry = new THREE.PlaneGeometry(4400, 4400, 1, 1);
+    geometry.rotateX(-Math.PI / 2);
+    const data = new Uint8Array([0, 0, 0, 0]);
+    this.fallbackTex = new THREE.DataTexture(data, 1, 1);
+    this.fallbackTex.needsUpdate = true;
+
+    this.material = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: {
+        ...skyUniforms,
+        uReflection: { value: this.fallbackTex as THREE.Texture },
+        uTextureMatrix: { value: this.textureMatrix },
+        uReflTexel: { value: this.texel },
+        uFogDensity: { value: 0.001 },
+        uReflectivity: { value: 0.5 },
+        uWind: { value: 1 },
+        uRain: { value: 0 },
+        uMist: { value: 0 },
+        uSunPower: { value: 1 },
+        uMoonPower: { value: 0 },
+        uLantern: { value: 0 },
+        uDaylight: { value: 1 },
+        uDeep: { value: new THREE.Color("#16405f") },
+        uShallow: { value: new THREE.Color("#3f7fa6") },
+        uFoamColor: { value: new THREE.Color("#f2f5f6") },
+        uPavLanternPos: { value: new THREE.Vector3(PAVILION.x, PAVILION.y + 1.62, PAVILION.z + 0.05) },
+        uStoneLanternPos: { value: new THREE.Vector3(-2.45, 2.38, 1.95) },
+        uHouseLanternPos: { value: new THREE.Vector3(ESTATE.x + 0.5, ESTATE.houseY + 2.1, ESTATE.z + ESTATE.houseZ + 2.0) },
+        uDockLanternPos: { value: new THREE.Vector3(ESTATE.x - 8.8, 1.1, ESTATE.z + 12.3) },
+        uRipples: { value: this.ripples },
+        uKoi: { value: this.koiStates },
+      },
+      vertexShader: vert,
+      fragmentShader: frag,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.FrontSide,
+    });
+
+    this.mesh = new THREE.Mesh(geometry, this.material);
+    this.mesh.position.y = 0;
+    this.mesh.renderOrder = 1;
+    this.mesh.frustumCulled = false;
+    this.mesh.name = "lake";
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
+    this.mesh.updateMatrixWorld(true);
+
+    this.mirrorCamera.matrixAutoUpdate = true;
+  }
+
+  /** pixel dimensions of the main canvas drawing buffer */
+  setSize(w: number, h: number, scale: number) {
+    const nw = Math.max(96, Math.floor(w * scale));
+    const nh = Math.max(64, Math.floor(h * scale));
+    if (!this.rt || nw !== this.rtW || nh !== this.rtH) {
+      this.rt?.dispose();
+      this.rt = new THREE.WebGLRenderTarget(nw, nh, {
+        minFilter: THREE.LinearMipmapLinearFilter,
+        magFilter: THREE.LinearFilter,
+        generateMipmaps: true,
+        depthBuffer: true,
+        stencilBuffer: false,
+        samples: 0,
+      });
+      this.rt.texture.colorSpace = THREE.NoColorSpace;
+      this.rtW = nw;
+      this.rtH = nh;
+      this.texel.set(1 / nw, 1 / nh);
+      this.material.uniforms.uReflection.value = this.rt.texture;
+    }
+  }
+
+  addRipple(x: number, z: number, strength: number, time: number, delay = 0) {
+    const r = this.ripples[this.rippleIdx % MAX_RIPPLES];
+    r.set(x, z, time + delay, strength);
+    this.rippleIdx++;
+    this.material.uniforms.uRipples.value = this.ripples;
+  }
+
+  clearRipples() {
+    for (const r of this.ripples) r.set(0, 0, -100, 0);
+  }
+
+  update(env: WaterEnv) {
+    const u = this.material.uniforms;
+    u.uDeep.value.copy(env.deep);
+    u.uShallow.value.copy(env.shallow);
+    u.uFogDensity.value = env.fogDensity;
+    u.uReflectivity.value = env.reflectivity;
+    u.uSunPower.value = env.sunPower;
+    u.uMoonPower.value = env.moonPower;
+    u.uLantern.value = env.lantern;
+    u.uWind.value = env.wind;
+    u.uRain.value = env.rain;
+    u.uMist.value = env.mist;
+    u.uDaylight.value = clamp(env.sunDir.y * 3.0 + 0.45, 0.35, 1.0);
+    u.uFoamColor.value.copy(env.foamColor);
+
+    if (env.koiStates) {
+      for (let i = 0; i < MAX_KOI; i++) {
+        if (env.koiStates[i]) this.koiStates[i].copy(env.koiStates[i]);
+      }
+    }
+  }
+
+  /** Renders the mirrored scene into the reflection target. */
+  renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
+    if (!this.rt) return;
+    const vc = this.mirrorCamera;
+    const camPos = camera.position;
+
+    this._view
+      .set(this.mirrorPos.x - camPos.x, this.mirrorPos.y - camPos.y, this.mirrorPos.z - camPos.z)
+      .reflect(this.normal)
+      .negate()
+      .add(this.mirrorPos);
+    this._rot.extractRotation(camera.matrixWorld);
+    this._look.set(0, 0, -1).applyMatrix4(this._rot).add(camPos);
+    this._target
+      .subVectors(this.mirrorPos, this._look)
+      .reflect(this.normal)
+      .negate()
+      .add(this.mirrorPos);
+
+    vc.position.copy(this._view);
+    vc.up.set(0, 1, 0).applyMatrix4(this._rot).reflect(this.normal);
+    vc.lookAt(this._target);
+    vc.near = camera.near;
+    vc.far = camera.far;
+    vc.updateMatrixWorld();
+    vc.matrixWorldInverse.copy(vc.matrixWorld).invert();
+    vc.projectionMatrix.copy(camera.projectionMatrix);
+
+    const plane = this._plane.setFromNormalAndCoplanarPoint(this.normal, this.mirrorPos);
+    plane.applyMatrix4(vc.matrixWorldInverse);
+    const clip = this._clip.set(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    const e = vc.projectionMatrix.elements;
+    const q = this._q;
+    q.x = (Math.sign(clip.x) + e[8]) / e[0];
+    q.y = (Math.sign(clip.y) + e[9]) / e[5];
+    q.z = -1.0;
+    q.w = (1.0 + e[10]) / e[14];
+    clip.multiplyScalar(2.0 / clip.dot(q));
+    e[2] = clip.x;
+    e[6] = clip.y;
+    e[10] = clip.z + 1.0 - 0.003;
+    e[14] = clip.w;
+    vc.projectionMatrixInverse.copy(vc.projectionMatrix).invert();
+
+    const tm = this.textureMatrix;
+    tm.set(
+      0.5, 0, 0, 0.5,
+      0, 0.5, 0, 0.5,
+      0, 0, 0.5, 0.5,
+      0, 0, 0, 1
+    );
+    tm.multiply(vc.projectionMatrix);
+    tm.multiply(vc.matrixWorldInverse);
+
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(this._prevClearColor);
+    this.mesh.visible = false;
+    renderer.autoClear = true;
+    renderer.setClearColor(0x000000, 0);
+    renderer.setRenderTarget(this.rt);
+    renderer.clear();
+    renderer.render(scene, vc);
+    renderer.setRenderTarget(prevTarget);
+    renderer.setClearColor(this._prevClearColor, prevAlpha);
+    renderer.autoClear = prevAutoClear;
+    this.mesh.visible = true;
+  }
+
+  get reflectionTarget() {
+    return this.rt;
+  }
+
+  dispose() {
+    this.rt?.dispose();
+    this.fallbackTex.dispose();
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+  }
+}
