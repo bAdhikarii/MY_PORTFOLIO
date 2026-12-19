@@ -469,7 +469,6 @@ export function createTerrain(): TerrainApi {
     const x = Math.cos(th) * RX * e * er;
     const z = Math.sin(th) * RZ * e * er;
     // keep the pads off the stair landing
-    const st = stairLocal(x, z);
     const nearStair = Math.hypot(x - STAIR.bx, z - STAIR.bz) < 2.0;
     padData.push({ x, z: nearStair ? z - 1.4 : z, s: rng.range(0.2, 0.48), ph: rng.range(0, TAU), rot: rng.range(0, TAU) });
   }

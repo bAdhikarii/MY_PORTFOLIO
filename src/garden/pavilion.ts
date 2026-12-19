@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { PAVILION, STAIR, stairAt } from "./config";
-import { Rng, clamp, lerp, smoothstep, TAU } from "./utils";
+import { Rng, clamp, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 
 /**
- * A square hillside pavilion (四角亭) with a dramatically upturned, concave
+ * A square hillside pavilion with a dramatically upturned, concave
  * tiled roof, vermilion timber, a hanging paper lantern and bells under the
  * eaves. A stone stair descends from the plinth into the garden.
  */
@@ -118,7 +118,6 @@ export function createPavilion(): PavilionApi {
   }
 
   // railings on three sides (front stays open)
-  const railMats: THREE.Material[] = [woodDeep, woodRed];
   function makeRail(len: number) {
     const rail = new THREE.Group();
     const addB = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {

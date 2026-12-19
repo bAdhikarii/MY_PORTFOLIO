@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ISLAND, PAVILION, LEAF_PALETTES, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
+import { ISLAND, LEAF_PALETTES, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, TAU, leafTexture, bladeTexture, bladeGeometry } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
 
@@ -522,7 +522,6 @@ export function createFlora(detail = 1): FloraApi {
   /* ------------------------------------------------------------------ */
   const _m4 = new THREE.Matrix4();
   const _sc = new THREE.Vector3();
-  const _zero = new THREE.Vector3(0, 0, 0);
   const _col = new THREE.Color();
   const _pos = new THREE.Vector3();
   const blendPalette = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
@@ -530,7 +529,6 @@ export function createFlora(detail = 1): FloraApi {
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastFrost = -1;
-  let lastDensity = -1;
   const growthCurve = (g: number, order: number) => smoothstep(0, 1, clamp((g * 1.7 - order) / 0.55, 0, 1));
   const _qTmp = new THREE.Quaternion();
 

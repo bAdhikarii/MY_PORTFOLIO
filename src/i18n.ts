@@ -1,6 +1,4 @@
-export type Lang = "zh" | "en";
-
-/** Thin-line icon paths (the visual language of the original garden). */
+/** Thin-line icon paths (the visual language of the garden). */
 export const ICON_PATHS: Record<string, string> = {
   sky: "M3 14h18M5.5 17.5h13M9 21h6M7 14a5 5 0 1 1 10 0M12 3v2M4.3 6.3l1.4 1.4M19.7 6.3l-1.4 1.4",
   quiet: "M3 10v4m4.5-7v10m4.5-13v16m4.5-13v10m4.5-7v4M3 21 21 3",
@@ -17,17 +15,12 @@ export const ICON_PATHS: Record<string, string> = {
   flurry: "M6 14a4 4 0 0 1-.2-8 6.2 6.2 0 0 1 11.8 1.6A3.3 3.3 0 0 1 18 14M12 14v7m-3-5.3 6 3.6m-6 0 6-3.6",
   snow: "M12 2v20M3.34 7l17.32 10m-17.32 0L20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.6 10.6l4.1-1.1-1.1-4.1m10.8 13.2-1.1-4.1 4.1-1.1m-16.8 0 4.1 1.1-1.1 4.1M17.4 5.4l-1.1 4.1 4.1 1.1",
   close: "M6 6l12 12M6 18 18 6",
-  download: "M12 3v12m-5-5 5 5 5-5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3",
 };
 
 export interface Strings {
   docTitle: string;
   canvasLabel: string;
   notice: string;
-  authorAria: string;
-  wallpaperLabel: string;
-  wallpaperHtml: string;
-  windowsSoon: string;
   timeTitle: string;
   seasonTitle: string;
   weatherTitle: string;
@@ -48,42 +41,10 @@ export interface Strings {
   close: string;
 }
 
-const ZH: Strings = {
-  docTitle: "浮生一隅",
-  canvasLabel: "两座可以游赏的湖心庭园与湖畔人家",
-  notice: "请在支持 WebGL 2 的浏览器中开启硬件加速。",
-  authorAria: "歸藏 · X",
-  wallpaperLabel: "下载为桌面壁纸",
-  wallpaperHtml: "下载为桌面壁纸",
-  windowsSoon: "Windows · 即将上线",
-  timeTitle: "时间",
-  seasonTitle: "季节",
-  weatherTitle: "天气",
-  qualityTitle: "画质",
-  times: { local: "同步", dawn: "清晨", noon: "正午", dusk: "黄昏", night: "夜晚" },
-  seasons: ["春", "夏", "秋", "冬"],
-  weather: { auto: "自动", clear: "晴", mist: "雾", drizzle: "小雨", rain: "大雨" },
-  winterWeather: { drizzle: "小雪", rain: "大雪" },
-  quality: { standard: "标准", high: "高清", ultra: "极致" },
-  volume: "音量",
-  notes: "琴音",
-  soundOn: "静音",
-  soundOff: "开启声音",
-  settings: "庭园设置",
-  reset: "回到初始视角",
-  fullscreen: "全屏",
-  exitFullscreen: "退出全屏",
-  close: "关闭",
-};
-
-const EN: Strings = {
+export const STRINGS: Strings = {
   docTitle: "Isle of Reverie",
   canvasLabel: "Two interactive garden islands and a lakeside house",
   notice: "To visit the garden, enable hardware acceleration in a WebGL 2 browser.",
-  authorAria: "歸藏 · X",
-  wallpaperLabel: "Download as desktop wallpaper",
-  wallpaperHtml: 'Download<span class="wide"> as desktop</span> wallpaper',
-  windowsSoon: "Windows · Coming soon",
   timeTitle: "Time",
   seasonTitle: "Season",
   weatherTitle: "Weather",
@@ -103,5 +64,3 @@ const EN: Strings = {
   exitFullscreen: "Exit full screen",
   close: "Close",
 };
-
-export const STRINGS: Record<Lang, Strings> = { zh: ZH, en: EN };
