@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
+import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
 
 /**
  * The island: one analytic height field shared by the mesh, object placement
@@ -72,6 +73,79 @@ const rockMaterial = new THREE.MeshStandardMaterial({
   vertexColors: true,
   roughness: 0.94,
   metalness: 0.0,
+  flatShading: true,
+});
+
+/** Pale limestone with dark hollows — the reference scene's perforated
+ *  taihu scholar stone on the left shore. */
+function scholarRockTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = 256;
+  cv.height = 256;
+  const ctx = cv.getContext("2d")!;
+  ctx.fillStyle = "#dcd6c8";
+  ctx.fillRect(0, 0, 256, 256);
+  const rng = new Rng(4242);
+  // weathered speckle
+  for (let i = 0; i < 900; i++) {
+    const v = rng.range(150, 235) | 0;
+    ctx.fillStyle = `rgba(${v},${v - 6},${v - 16},${rng.range(0.1, 0.3).toFixed(2)})`;
+    ctx.fillRect(rng.range(0, 256), rng.range(0, 256), rng.range(1, 3), rng.range(1, 3));
+  }
+  // faint vertical weathering streaks
+  ctx.strokeStyle = "rgba(120,114,100,0.16)";
+  for (let i = 0; i < 9; i++) {
+    ctx.lineWidth = rng.range(2, 7);
+    const x = rng.range(0, 256);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.bezierCurveTo(x + rng.range(-12, 12), 84, x + rng.range(-12, 12), 170, x + rng.range(-8, 8), 256);
+    ctx.stroke();
+  }
+  // the perforations: dark hollows with a lit lower lip
+  const holes = 16;
+  for (let i = 0; i < holes; i++) {
+    const x = rng.range(14, 242);
+    const y = rng.range(16, 240);
+    const rx = rng.range(7, 22);
+    const ry = rng.range(9, 30);
+    const rot = rng.range(-0.7, 0.7);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    // soft dark halo
+    ctx.fillStyle = "rgba(90,86,76,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx + 3.5, ry + 3.5, 0, 0, TAU);
+    ctx.fill();
+    // hollow core
+    const g = ctx.createLinearGradient(0, -ry, 0, ry);
+    g.addColorStop(0, "#39352e");
+    g.addColorStop(0.7, "#4a463e");
+    g.addColorStop(1, "#6b665b");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
+    ctx.fill();
+    // lit lower lip
+    ctx.strokeStyle = "rgba(236,231,218,0.75)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 1.5, rx - 1, ry - 1, 0, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.6, 1.2);
+  return tex;
+}
+
+const scholarMaterial = new THREE.MeshStandardMaterial({
+  map: scholarRockTexture(),
+  vertexColors: false,
+  roughness: 0.9,
   flatShading: true,
 });
 
@@ -414,14 +488,15 @@ export function createTerrain(): TerrainApi {
     group.add(m);
   }
 
-  // the tall, twisted scholar rock on the left
+  // the tall, twisted, perforated scholar rock on the left shore
   const sr = { x: -9.35, z: -0.35 };
   const srBase = islandHeight(sr.x, sr.z);
-  addRock({ x: sr.x, z: sr.z, sx: 1.6, sy: 0.74, sz: 1.15, y: srBase + 0.55, rot: 0.6, detail: 2, rough: 1.25, tilt: 0.12 }, 911);
-  const sr2 = addRock({ x: sr.x - 0.16, z: sr.z + 0.05, sx: 0.86, sy: 0.8, sz: 0.72, y: srBase + 1.5, rot: 2.1, detail: 2, rough: 1.35, tilt: 0.2 }, 912);
-  sr2.rotation.z += 0.12;
-  const sr3 = addRock({ x: sr.x + 0.02, z: sr.z - 0.06, sx: 0.45, sy: 0.5, sz: 0.4, y: srBase + 2.28, rot: 0.9, detail: 1, rough: 1.4, tilt: 0.25 }, 913);
-  sr3.rotation.z -= 0.2;
+  const sr1 = addRock({ x: sr.x, z: sr.z, sx: 1.7, sy: 0.98, sz: 1.25, y: srBase + 0.62, rot: 0.6, detail: 2, rough: 1.3, tilt: 0.1 }, 911);
+  const sr2 = addRock({ x: sr.x - 0.18, z: sr.z + 0.06, sx: 0.92, sy: 1.08, sz: 0.78, y: srBase + 1.9, rot: 2.1, detail: 2, rough: 1.4, tilt: 0.22 }, 912);
+  sr2.rotation.z += 0.14;
+  const sr3 = addRock({ x: sr.x + 0.03, z: sr.z - 0.07, sx: 0.5, sy: 0.72, sz: 0.44, y: srBase + 3.2, rot: 0.9, detail: 2, rough: 1.45, tilt: 0.28 }, 913);
+  sr3.rotation.z -= 0.24;
+  for (const m of [sr1, sr2, sr3]) m.material = scholarMaterial;
   addRock({ x: sr.x - 1.25, z: sr.z + 0.75, sx: 0.6, sy: 0.42, sz: 0.55, sink: 0.42, detail: 1, rough: 1.2 }, 914);
   addRock({ x: sr.x + 1.2, z: sr.z + 0.55, sx: 0.55, sy: 0.36, sz: 0.5, sink: 0.44, detail: 1, rough: 1.2 }, 915);
 
@@ -472,24 +547,23 @@ export function createTerrain(): TerrainApi {
     const nearStair = Math.hypot(x - STAIR.bx, z - STAIR.bz) < 2.0;
     padData.push({ x, z: nearStair ? z - 1.4 : z, s: rng.range(0.2, 0.48), ph: rng.range(0, TAU), rot: rng.range(0, TAU) });
   }
-  const lotusMat = new THREE.MeshStandardMaterial({ color: "#f3b5c8", roughness: 0.6, emissive: "#7a3a50", emissiveIntensity: 0.12 });
-  const lotusCore = new THREE.MeshStandardMaterial({ color: "#ffd36e", roughness: 0.6 });
-  const lotuses: THREE.Group[] = [];
-  for (let i = 0; i < 5; i++) {
-    const d = padData[i * 3 % padCount];
-    const g = new THREE.Group();
-    const petals = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.11, 7, 1, true), lotusMat);
-    petals.scale.set(1, 0.9, 1);
-    petals.position.y = 0.06;
-    g.add(petals);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), lotusCore);
-    core.position.y = 0.11;
-    g.add(core);
-    g.position.set(d.x + 0.05, 0.07, d.z + 0.05);
-    g.scale.setScalar(d.s * 1.8);
-    group.add(g);
-    lotuses.push(g);
+  // detailed star lotus blossoms on the outer pad ring (shared builder)
+  const lotusInsts: LotusInst[] = [];
+  for (let i = 0; i < 12; i++) {
+    const d = padData[(i + 2) % padCount];
+    buildLotus(lotusInsts, i, {
+      x: d.x + 0.05,
+      z: d.z + 0.05,
+      s: d.s * 1.9,
+      ph: d.ph,
+      white: i % 5 === 1 || i % 5 === 4,
+      bud: i % 7 === 3,
+      y: 0.062,
+    }, rng);
   }
+  const lotusMesh = makeLotusMesh(lotusInsts);
+  group.add(lotusMesh);
+  let lotusWinter = -1;
 
   /* ---------- update ---------- */
   function update(time: number, seasonW: number[], winter: number) {
@@ -509,10 +583,9 @@ export function createTerrain(): TerrainApi {
       pads.setMatrixAt(i, dummy.matrix);
     }
     pads.instanceMatrix.needsUpdate = true;
-    for (let i = 0; i < lotuses.length; i++) {
-      const g = lotuses[i];
-      g.position.y = 0.075 + Math.sin(time * 0.7 + i * 1.9) * 0.011;
-      g.rotation.y = Math.sin(time * 0.25 + i) * 0.08;
+    if (Math.abs(winter - lotusWinter) > 0.01) {
+      lotusWinter = winter;
+      recolorLotus(lotusMesh, lotusInsts, winter);
     }
   }
   update(0, wCur, 0);

@@ -162,7 +162,7 @@ export function createBlooms(detail = 1): BloomsApi {
   }
 
   const daisies: DaisyRec[] = [];
-  const daisyTarget = Math.round(230 * detail);
+  const daisyTarget = Math.round(300 * detail);
   let tries = 0;
   while (daisies.length < daisyTarget && tries < 6000) {
     tries++;
@@ -277,7 +277,7 @@ export function createBlooms(detail = 1): BloomsApi {
 
   const FERN_LEAVES = 5;
   const ferns: FernRec[] = [];
-  const fernTarget = Math.round(36 * detail);
+  const fernTarget = Math.round(46 * detail);
   tries = 0;
   while (ferns.length < fernTarget && tries < 4000) {
     tries++;

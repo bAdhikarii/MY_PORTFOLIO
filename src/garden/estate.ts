@@ -14,6 +14,7 @@ import {
   smoothstep,
   softCircleTexture,
 } from "./utils";
+import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
 
 /**
  * The companion estate island: a full-scale sculpted garden island (13.4m × 9.2m)
@@ -589,22 +590,23 @@ export function createEstate(detail = 1): EstateApi {
     if (Math.hypot(x - EST_STAIR.bx, z - EST_STAIR.bz) < 2.4) z += 2.2;
     padData.push({ x, z, s: rng.range(0.22, 0.48), ph: rng.range(0, TAU), rot: rng.range(0, TAU) });
   }
-  const lotusMat = new THREE.MeshStandardMaterial({ color: "#f3b5c8", roughness: 0.6, emissive: "#7a3a50", emissiveIntensity: 0.12 });
-  const lotusCore = new THREE.MeshStandardMaterial({ color: "#ffd36e", roughness: 0.6 });
-  const lotuses: THREE.Group[] = [];
-  for (let i = 0; i < 4; i++) {
-    const d = padData[(i * 4) % padCount];
-    const lg = new THREE.Group();
-    const petals = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.11, 7, 1, true), lotusMat);
-    petals.position.y = 0.06;
-    const core = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), lotusCore);
-    core.position.y = 0.11;
-    lg.add(petals, core);
-    lg.position.set(d.x + 0.05, 0.07, d.z + 0.05);
-    lg.scale.setScalar(d.s * 1.8);
-    root.add(lg);
-    lotuses.push(lg);
+  // detailed star lotus blossoms in the cove (shared builder)
+  const lotusInsts: LotusInst[] = [];
+  for (let i = 0; i < 10; i++) {
+    const d = padData[(i + 3) % padCount];
+    buildLotus(lotusInsts, i, {
+      x: d.x + 0.05,
+      z: d.z + 0.05,
+      s: d.s * 1.9,
+      ph: d.ph,
+      white: i % 4 === 1,
+      bud: i % 5 === 3,
+      y: 0.062,
+    }, rng);
   }
+  const lotusMesh = makeLotusMesh(lotusInsts);
+  root.add(lotusMesh);
+  let lotusWinter = -1;
 
   /* ------------------------------ grand lakeside villa & tea wing ------------------------------ */
   const house = new THREE.Group();
@@ -1368,9 +1370,10 @@ export function createEstate(detail = 1): EstateApi {
       pads.setMatrixAt(i, snowDummy.matrix);
     }
     pads.instanceMatrix.needsUpdate = true;
-    for (let i = 0; i < lotuses.length; i++) {
-      lotuses[i].position.y = 0.075 + Math.sin(time * 0.7 + i * 1.9) * 0.011;
-      lotuses[i].rotation.y = Math.sin(time * 0.25 + i) * 0.08;
+    const lotusW = seasonW[3];
+    if (Math.abs(lotusW - lotusWinter) > 0.01) {
+      lotusWinter = lotusW;
+      recolorLotus(lotusMesh, lotusInsts, lotusW);
     }
 
     // Drifting chimney smoke

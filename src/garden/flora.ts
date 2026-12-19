@@ -43,6 +43,48 @@ interface LeafRec {
 
 const SNOW_LEAF = new THREE.Color("#e6edf2");
 
+/** Seasonal needle palettes for the hero pine (stays green longer than broadleaf). */
+const PINE_PALETTES: THREE.Color[][] = [
+  ["#5f8f63", "#74a574", "#4e7c52", "#87b585", "#57876a"].map((h) => new THREE.Color(h)),
+  ["#4b7a55", "#5c8d63", "#3d6947", "#6f9f6f", "#456f52"].map((h) => new THREE.Color(h)),
+  ["#68805a", "#798f66", "#56704c", "#8a9a72", "#5f7856"].map((h) => new THREE.Color(h)),
+  ["#58705f", "#688070", "#496052", "#7a8f80", "#8b9c90"].map((h) => new THREE.Color(h)),
+];
+
+/** White pine-needle spray, drawn for instance tinting (the hero tree). */
+function needleTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = 128;
+  cv.height = 128;
+  const ctx = cv.getContext("2d")!;
+  ctx.clearRect(0, 0, 128, 128);
+  const g = ctx.createLinearGradient(0, 128, 0, 0);
+  g.addColorStop(0, "#cfd8c8");
+  g.addColorStop(0.55, "#eef3ea");
+  g.addColorStop(1, "#ffffff");
+  ctx.strokeStyle = g;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 46; i++) {
+    const t = i / 45;
+    const ang = -Math.PI / 2 + (t - 0.5) * 2.5 + (Math.sin(i * 12.9898) * 0.14);
+    const len = 52 + 46 * Math.abs(Math.sin(i * 7.13)) + 26 * Math.sin(i * 3.7);
+    const x0 = 64 + Math.sin(i * 4.7) * 6;
+    const y0 = 126;
+    ctx.lineWidth = 2.6 + 1.7 * Math.abs(Math.sin(i * 2.3));
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    const mx = x0 + Math.cos(ang) * len * 0.55;
+    const my = y0 + Math.sin(ang) * len * 0.55;
+    ctx.quadraticCurveTo(mx + Math.sin(i) * 5, my, x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createFlora(detail = 1): FloraApi {
   const group = new THREE.Group();
   group.name = "flora";
@@ -98,15 +140,16 @@ export function createFlora(detail = 1): FloraApi {
   /* ------------------------------------------------------------------ */
 
   const leaves: LeafRec[] = [];
+  const pineLeaves: LeafRec[] = [];
   const sources: Pad[] = [];
   const _dir = new THREE.Vector3();
   const _off = new THREE.Vector3();
   const _q = new THREE.Quaternion();
   const _q2 = new THREE.Quaternion();
 
-  function addPad(pad: Pad, count: number, sMin: number, sMax: number, frostBias = 0.4) {
+  function addPad(pad: Pad, count: number, sMin: number, sMax: number, frostBias = 0.4, pine = false) {
     sources.push(pad);
-    const n = Math.round(count * detail * 1.6);
+    const n = Math.round(count * detail * 1.75);
     for (let i = 0; i < n; i++) {
       leafRng.unit(_dir);
       _dir.y = _dir.y * 0.86 + 0.12;
@@ -117,7 +160,7 @@ export function createFlora(detail = 1): FloraApi {
       _off.normalize();
       _q.setFromUnitVectors(UP, _off);
       _q.multiply(_q2.setFromAxisAngle(Y_AXIS, leafRng.range(0, TAU)));
-      leaves.push({
+      (pine ? pineLeaves : leaves).push({
         x: pad.x + _dir.x * pad.rx * rad,
         y: pad.y + _dir.y * pad.ry * rad,
         z: pad.z + _dir.z * pad.rz * rad,
@@ -166,7 +209,8 @@ export function createFlora(detail = 1): FloraApi {
       [-5.3, 6.7, -1.8, 1.2, 0.8, 1.05, 330],
     ];
     for (const c of canopy) {
-      addPad({ x: c[0], y: c[1], z: c[2], rx: c[3], ry: c[4], rz: c[5] }, c[6], 0.44, 0.74, 0.4);
+      // the ancient pine over the pavilion: broad, flat needle-cloud pads
+      addPad({ x: c[0], y: c[1], z: c[2], rx: c[3] * 1.16, ry: c[4] * 0.5, rz: c[5] * 1.16 }, c[6], 0.46, 0.8, 0.32, true);
     }
   }
 
@@ -342,6 +386,25 @@ export function createFlora(detail = 1): FloraApi {
     [2.6, -4.6, 1.15, 0.78, 1.05, 180],
     [-1.4, 4.6, 0.95, 0.62, 0.85, 150],
     [4.0, 5.4, 0.95, 0.62, 0.85, 150],
+    // dense shoreline band (reference scene's continuous shrub ring)
+    [-11.0, 0.6, 1.1, 0.7, 1.0, 230],
+    [-9.8, 3.2, 1.15, 0.72, 1.05, 240],
+    [-7.2, 5.5, 1.1, 0.7, 1.0, 230],
+    [-4.2, 6.7, 1.05, 0.68, 0.95, 220],
+    [-0.8, 7.1, 1.0, 0.66, 0.9, 210],
+    [3.0, 6.9, 1.05, 0.68, 0.95, 220],
+    [6.2, 5.7, 1.1, 0.7, 1.0, 230],
+    [9.2, 4.4, 1.1, 0.7, 1.0, 230],
+    [11.0, 2.2, 1.05, 0.68, 0.95, 220],
+    [11.3, -0.8, 1.05, 0.68, 0.95, 220],
+    [10.0, -3.4, 1.1, 0.7, 1.0, 230],
+    [7.8, -5.4, 1.1, 0.7, 1.0, 230],
+    [4.4, -6.6, 1.05, 0.68, 0.95, 220],
+    [0.6, -7.1, 1.0, 0.66, 0.9, 210],
+    [-3.4, -6.9, 1.05, 0.68, 0.95, 220],
+    [-6.8, -5.7, 1.1, 0.7, 1.0, 230],
+    [-9.4, -3.9, 1.1, 0.7, 1.0, 230],
+    [-10.9, -1.6, 1.05, 0.68, 0.95, 220],
   ];
   for (const s of shrubSpots) {
     const [x, z, rx, ry, rz, cnt] = s;
@@ -388,6 +451,23 @@ export function createFlora(detail = 1): FloraApi {
   leafMesh.name = "leaves";
   group.add(leafMesh);
 
+  /* pine needle cloud for the hero tree (own texture + palette) */
+  const pineMat = new THREE.MeshLambertMaterial({
+    map: needleTexture(),
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+  });
+  pineMat.onBeforeCompile = leafMat.onBeforeCompile;
+  pineMat.customProgramCacheKey = () => "isle-pine-v1";
+  const pineMesh = new THREE.InstancedMesh(leafGeo, pineMat, Math.max(1, pineLeaves.length));
+  pineMesh.count = pineLeaves.length;
+  pineMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pineMesh.frustumCulled = false;
+  pineMesh.castShadow = false;
+  pineMesh.receiveShadow = false;
+  pineMesh.name = "pine-needles";
+  group.add(pineMesh);
+
   /* ------------------------------------------------------------------ */
   /*  Grass                                                              */
   /* ------------------------------------------------------------------ */
@@ -403,7 +483,7 @@ export function createFlora(detail = 1): FloraApi {
     order: number;
   }
   const blades: BladeRec[] = [];
-  const bladeTarget = Math.round(2900 * detail);
+  const bladeTarget = Math.round(3900 * detail);
   let tries = 0;
   while (blades.length < bladeTarget && tries < 16000) {
     tries++;
@@ -481,7 +561,7 @@ export function createFlora(detail = 1): FloraApi {
   }
   const flowers: FlowerRec[] = [];
   const flowerCols = ["#f4a7be", "#fff0e8", "#ffdc7a", "#e7c8f1", "#f27d9c", "#ffe2c2"].map((h) => new THREE.Color(h));
-  const flowerTarget = Math.round(420 * detail);
+  const flowerTarget = Math.round(560 * detail);
   tries = 0;
   while (flowers.length < flowerTarget && tries < 8000) {
     tries++;
@@ -526,6 +606,7 @@ export function createFlora(detail = 1): FloraApi {
   const _pos = new THREE.Vector3();
   const blendPalette = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
   const blendGrass = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
+  const blendPine = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastFrost = -1;
@@ -541,6 +622,7 @@ export function createFlora(detail = 1): FloraApi {
     for (let k = 0; k < 5; k++) {
       blendPalette[k].setRGB(0, 0, 0);
       blendGrass[k].setRGB(0, 0, 0);
+      blendPine[k].setRGB(0, 0, 0);
     }
     for (let s = 0; s < 4; s++) {
       const w = seasonW[s];
@@ -558,6 +640,9 @@ export function createFlora(detail = 1): FloraApi {
         blendGrass[k].r += GRASS_PALETTES[s][k].r * w;
         blendGrass[k].g += GRASS_PALETTES[s][k].g * w;
         blendGrass[k].b += GRASS_PALETTES[s][k].b * w;
+        blendPine[k].r += PINE_PALETTES[s][k].r * w;
+        blendPine[k].g += PINE_PALETTES[s][k].g * w;
+        blendPine[k].b += PINE_PALETTES[s][k].b * w;
       }
     }
     flowerAmt = (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth);
@@ -580,6 +665,25 @@ export function createFlora(detail = 1): FloraApi {
     }
     leafMesh.instanceMatrix.needsUpdate = true;
     if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
+
+    /* pine needles */
+    for (let i = 0; i < pineLeaves.length; i++) {
+      const l = pineLeaves[i];
+      const fade = smoothstep(l.retain - 0.06, l.retain + 0.002, density);
+      const gf = growthCurve(growth, l.order);
+      let sc = l.size * sizeF * fade * gf;
+      _pos.set(l.x, l.y, l.z);
+      if (sc < 0.0015) sc = 0;
+      _sc.set(sc, sc, sc);
+      _m4.compose(_pos, l.q, _sc);
+      pineMesh.setMatrixAt(i, _m4);
+      _col.copy(blendPine[l.colorIdx]);
+      _col.multiplyScalar(1.06 + 0.2 * (l.frost - 0.2));
+      if (winter > 0.01) _col.lerp(SNOW_LEAF, winter * smoothstep(0.5, 0.98, l.frost) * 0.55);
+      pineMesh.setColorAt(i, _col);
+    }
+    pineMesh.instanceMatrix.needsUpdate = true;
+    if (pineMesh.instanceColor) pineMesh.instanceColor.needsUpdate = true;
 
     /* grass */
     for (let i = 0; i < blades.length; i++) {

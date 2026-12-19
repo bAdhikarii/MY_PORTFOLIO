@@ -483,6 +483,22 @@ export default function App() {
           <div className="panel-head">
             <b>{t.timeTitle}</b>
             <time dateTime={formatHour(hour)}>{formatHour(hour)}</time>
+            <button
+              type="button"
+              data-wallpaper="true"
+              aria-label={t.wallpaper}
+              title={t.wallpaper}
+              onClick={() => {
+                const url = handleRef.current?.capture();
+                if (!url) return;
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "isle-of-reverie.png";
+                a.click();
+              }}
+            >
+              <Icon name="download" />
+            </button>
             <button type="button" data-reset="true" aria-label={t.reset} title={t.reset} onClick={resetView}>
               <Icon name="reset" />
             </button>
