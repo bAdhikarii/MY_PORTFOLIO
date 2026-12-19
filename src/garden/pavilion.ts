@@ -4,9 +4,10 @@ import { Rng, clamp, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 
 /**
- * A square hillside pavilion with a dramatically upturned, concave
- * tiled roof, vermilion timber, a hanging paper lantern and bells under the
- * eaves. A stone stair descends from the plinth into the garden.
+ * An octagonal hillside pavilion with a dramatically upturned, concave
+ * charcoal tiled roof — eight sweeping corner horns, vermilion timber,
+ * a hanging paper lantern and bells under the eaves. A stone stair
+ * descends from the plinth into the garden.
  */
 
 export interface PavilionApi {
@@ -27,16 +28,16 @@ export function createPavilion(): PavilionApi {
   const rng = new Rng(8888);
 
   /* ---------------- materials ---------------- */
-  const stonePlain = new THREE.MeshStandardMaterial({ color: "#8b8d8a", roughness: 0.93, metalness: 0, flatShading: true });
-  const stoneDark = new THREE.MeshStandardMaterial({ color: "#6d7074", roughness: 0.95, metalness: 0, flatShading: true });
-  const stoneWarm = new THREE.MeshStandardMaterial({ color: "#9a9384", roughness: 0.93, metalness: 0, flatShading: true });
-  const woodRed = new THREE.MeshStandardMaterial({ color: "#c4532f", roughness: 0.6, metalness: 0.0 });
+  const stonePlain = new THREE.MeshStandardMaterial({ color: "#b6b2a5", roughness: 0.93, metalness: 0, flatShading: true });
+  const stoneDark = new THREE.MeshStandardMaterial({ color: "#8a8880", roughness: 0.95, metalness: 0, flatShading: true });
+  const stoneWarm = new THREE.MeshStandardMaterial({ color: "#c4bda9", roughness: 0.93, metalness: 0, flatShading: true });
+  const woodRed = new THREE.MeshStandardMaterial({ color: "#b8402a", roughness: 0.6, metalness: 0.0 });
   const woodDeep = new THREE.MeshStandardMaterial({ color: "#8c3a22", roughness: 0.64, metalness: 0.0 });
   const woodBeam = new THREE.MeshStandardMaterial({ color: "#6e2f1e", roughness: 0.7, metalness: 0.0 });
-  const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.12, side: THREE.DoubleSide, emissive: new THREE.Color("#0d1728"), emissiveIntensity: 0.9 });
-  const roofTrim = new THREE.MeshStandardMaterial({ color: "#3d4c63", roughness: 0.45, metalness: 0.3 });
+  const roofMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.12, side: THREE.DoubleSide, emissive: new THREE.Color("#05070d"), emissiveIntensity: 0.5 });
+  const roofTrim = new THREE.MeshStandardMaterial({ color: "#232a38", roughness: 0.45, metalness: 0.3 });
   const hornMat = new THREE.MeshStandardMaterial({ color: "#1b2434", roughness: 0.48, metalness: 0.25 });
-  const metalMat = new THREE.MeshStandardMaterial({ color: "#353844", roughness: 0.4, metalness: 0.65 });
+  const metalMat = new THREE.MeshStandardMaterial({ color: "#23262e", roughness: 0.4, metalness: 0.65 });
   const goldMat = new THREE.MeshStandardMaterial({ color: "#b39255", roughness: 0.35, metalness: 0.72 });
   const lanternMat = new THREE.MeshStandardMaterial({
     color: "#ffe6b8",
@@ -86,35 +87,44 @@ export function createPavilion(): PavilionApi {
 
   /* ---------------- timber frame ---------------- */
   const colH = 2.04;
-  const half = 1.0;
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.175, 0.1, 10), stoneWarm);
-      base.position.set(sx * half, 0.05, sz * half);
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.092, colH, 12), woodRed);
-      col.position.set(sx * half, colH / 2 + 0.08, sz * half);
-      col.castShadow = true;
-      col.receiveShadow = true;
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.06, 12), woodDeep);
-      collar.position.set(sx * half, 0.34, sz * half);
-      g.add(base, col, collar);
-    }
+  const RC = 1.28; // octagon column ring radius
+  const CHORD = 2 * RC * Math.sin(Math.PI / 8); // column-to-column span
+  const BEAM_R = RC * Math.cos(Math.PI / 8); // flat distance of the ring
+  for (let k = 0; k < 8; k++) {
+    const a = Math.PI / 8 + (k * Math.PI) / 4;
+    const cx = Math.cos(a) * RC;
+    const cz = Math.sin(a) * RC;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.175, 0.1, 10), stoneWarm);
+    base.position.set(cx, 0.05, cz);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.092, colH, 12), woodRed);
+    col.position.set(cx, colH / 2 + 0.08, cz);
+    col.castShadow = true;
+    col.receiveShadow = true;
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.06, 12), woodDeep);
+    collar.position.set(cx, 0.34, cz);
+    g.add(base, col, collar);
   }
-  const mkBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+  const mkBox = (w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material, rotY = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
+    m.rotation.y = rotY;
     m.castShadow = true;
     m.receiveShadow = true;
     g.add(m);
     return m;
   };
-  // lintels (two levels) and little corner brackets
-  for (const s of [-1, 1]) {
-    mkBox(2.34, 0.17, 0.15, 0, 2.04, s * half, woodBeam);
-    mkBox(0.15, 0.17, 2.34, s * half, 2.04, 0, woodBeam);
-    mkBox(2.14, 0.075, 0.11, 0, 1.86, s * half, woodDeep);
-    mkBox(0.11, 0.075, 2.14, s * half, 1.86, 0, woodDeep);
-    mkBox(0.24, 0.1, 0.1, s * half, 2.2, s * half, woodDeep);
+  // lintel ring (two levels) along every flat + little brackets at the columns
+  for (let k = 0; k < 8; k++) {
+    const a = Math.PI / 4 + (k * Math.PI) / 4; // flat normals
+    const bx = Math.cos(a) * BEAM_R;
+    const bz = Math.sin(a) * BEAM_R;
+    const rot = a - Math.PI / 2;
+    mkBox(CHORD + 0.18, 0.17, 0.15, bx, 2.04, bz, woodBeam, rot);
+    mkBox(CHORD + 0.08, 0.075, 0.11, bx, 1.86, bz, woodDeep, rot);
+  }
+  for (let k = 0; k < 8; k++) {
+    const a = Math.PI / 8 + (k * Math.PI) / 4;
+    mkBox(0.26, 0.1, 0.1, Math.cos(a) * RC, 2.2, Math.sin(a) * RC, woodDeep, a - Math.PI / 2);
   }
 
   // railings on three sides (front stays open)
@@ -142,20 +152,18 @@ export function createPavilion(): PavilionApi {
     }
     return rail;
   }
-  const backRail = makeRail(2.0);
-  backRail.position.set(0, 0, -half);
-  g.add(backRail);
-  const leftRail = makeRail(2.0);
-  leftRail.rotation.y = Math.PI / 2;
-  leftRail.position.set(-half, 0, 0);
-  g.add(leftRail);
-  const rightRail = makeRail(2.0);
-  rightRail.rotation.y = Math.PI / 2;
-  rightRail.position.set(half, 0, 0);
-  g.add(rightRail);
+  const RAIL_R = BEAM_R;
+  for (let k = 0; k < 8; k++) {
+    if (k === 0) continue; // the π/4 flat stays open toward the stair
+    const a = Math.PI / 4 + (k * Math.PI) / 4;
+    const rail = makeRail(CHORD * 0.98);
+    rail.position.set(Math.cos(a) * RAIL_R, 0, Math.sin(a) * RAIL_R);
+    rail.rotation.y = a - Math.PI / 2;
+    g.add(rail);
+  }
 
   // low bench-like inner platform under the pavilion
-  const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.03, 8), stoneWarm);
+  const deck = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.42, 0.03, 8), stoneWarm);
   deck.position.y = 0.016;
   deck.rotation.y = Math.PI / 8;
   deck.receiveShadow = true;
@@ -163,12 +171,18 @@ export function createPavilion(): PavilionApi {
 
   /* ---------------- roof ---------------- */
   const E = 2.44;
-  const EAVE_Y = 2.14;
-  const APEX_Y = 3.38;
-  const LIFT = 0.66;
+  const EAVE_Y = 2.16;
+  const APEX_Y = 3.72;
+  const LIFT = 0.85;
 
-  const cornerWeight = (phi: number) => Math.pow(Math.abs(Math.sin(2 * phi)), 2.4);
-  const squareRadius = (phi: number) => E / Math.max(Math.abs(Math.cos(phi)), Math.abs(Math.sin(phi)));
+  // octagon: corners at π/8 + k·π/4, flats facing k·π/4 (one flat faces the stair)
+  const cornerWeight = (phi: number) => Math.pow(Math.abs(Math.sin(4 * phi)), 2.3);
+  const octRadius = (phi: number) => {
+    let m = phi % (Math.PI / 4);
+    if (m < 0) m += Math.PI / 4;
+    const d = m > Math.PI / 8 ? m - Math.PI / 4 : m;
+    return E / Math.cos(d);
+  };
 
   const NT = 18;
   const NA = 144;
@@ -177,13 +191,13 @@ export function createPavilion(): PavilionApi {
   const vCount = (NT + 1) * NA;
   const pos = new Float32Array(vCount * 3);
   const col = new Float32Array(vCount * 3);
-  const cRoofDark = new THREE.Color("#2a3a58");
-  const cRoofLight = new THREE.Color("#93a9c8");
+  const cRoofDark = new THREE.Color("#161b26");
+  const cRoofLight = new THREE.Color("#59637a");
   const cTmp = new THREE.Color();
   const roofPoint = (phi: number, t: number, target: THREE.Vector3) => {
     const cw = cornerWeight(phi);
-    const r = squareRadius(phi) * t * (1 + 0.11 * cw * t * t);
-    const y = APEX_Y - (APEX_Y - EAVE_Y) * (1 - Math.pow(1 - t, 1.9)) + LIFT * cw * Math.pow(t, 4.0) - 0.07 * (1 - cw) * t * t * t;
+    const r = octRadius(phi) * t * (1 + 0.13 * cw * t * t);
+    const y = APEX_Y - (APEX_Y - EAVE_Y) * (1 - Math.pow(1 - t, 1.9)) + LIFT * cw * Math.pow(t, 4.0) - 0.075 * (1 - cw) * t * t * t;
     return target.set(Math.cos(phi) * r, y, Math.sin(phi) * r);
   };
   const ro = new THREE.Vector3();
@@ -198,7 +212,7 @@ export function createPavilion(): PavilionApi {
       pos[k * 3 + 2] = ro.z;
       const cw = cornerWeight(phi);
       const tile = 0.5 + 0.5 * Math.sin(phi * 72.0);
-      cTmp.copy(cRoofDark).lerp(cRoofLight, clamp(cw * t * 0.75 + tile * t * 0.18 + 0.06 * t, 0, 1));
+      cTmp.copy(cRoofDark).lerp(cRoofLight, clamp(cw * t * 0.62 + tile * t * 0.09 + 0.05 * t, 0, 1));
       cTmp.multiplyScalar(0.9 + 0.1 * t);
       col[k * 3] = cTmp.r;
       col[k * 3 + 1] = cTmp.g;
@@ -238,52 +252,61 @@ export function createPavilion(): PavilionApi {
   }
   // eave trim
   const eaveCurve = new THREE.CatmullRomCurve3(ringPts, true, "catmullrom", 0.5);
-  const eave = new THREE.Mesh(new THREE.TubeGeometry(eaveCurve, 220, 0.055, 5, true), roofTrim);
+  const eave = new THREE.Mesh(new THREE.TubeGeometry(eaveCurve, 220, 0.07, 5, true), roofTrim);
   eave.castShadow = true;
   g.add(eave);
   // slim inner trim, a little above the eave
   const midPts: THREE.Vector3[] = [];
-  for (let i = 0; i < NA; i++) midPts.push(roofPoint((i / NA) * TAU, 0.93, new THREE.Vector3()).multiplyScalar(0.985).setY(EAVE_Y + 0.05));
+  for (let i = 0; i < NA; i++) {
+    const p = roofPoint((i / NA) * TAU, 0.93, new THREE.Vector3());
+    p.x *= 0.985;
+    p.z *= 0.985;
+    p.y -= 0.03;
+    midPts.push(p);
+  }
   g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(midPts, true), 200, 0.03, 4, true), roofTrim));
 
   // hip ridges and swept corner horns
   const hornTips: THREE.Vector3[] = [];
-  for (let k = 0; k < 4; k++) {
-    const phi = Math.PI / 4 + (k * Math.PI) / 2;
+  for (let k = 0; k < 8; k++) {
+    const phi = Math.PI / 8 + (k * Math.PI) / 4;
     const pts: THREE.Vector3[] = [];
     for (let j = 0; j <= 20; j++) {
       const t = 0.06 + (1 - 0.06) * (j / 20);
       pts.push(roofPoint(phi, t, new THREE.Vector3()).add(new THREE.Vector3(0, 0.045, 0)));
     }
-    const ridge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 26, 0.062, 5, false), roofTrim);
+    const ridge = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 26, 0.058, 5, false), roofTrim);
     ridge.castShadow = true;
     g.add(ridge);
 
+    // long slender horn sweeping up off the corner (reference flying eave)
     const tip = roofPoint(phi, 1, new THREE.Vector3());
     const outDir = new THREE.Vector3(Math.cos(phi), 0, Math.sin(phi)).normalize();
-    hornTips.push(tip.clone().addScaledVector(outDir, 0.34).add(new THREE.Vector3(0, 0.42, 0)));
-    const hornGeo = new THREE.ConeGeometry(0.15, 0.52, 6);
-    hornGeo.scale(1, 1, 0.62);
-    hornGeo.translate(0, 0.26, 0);
+    const hornGeo = new THREE.ConeGeometry(0.13, 0.7, 6);
+    hornGeo.scale(1, 1, 0.58);
+    hornGeo.translate(0, 0.35, 0);
     const horn = new THREE.Mesh(hornGeo, hornMat);
-    horn.position.copy(tip).addScaledVector(outDir, 0.12).add(new THREE.Vector3(0, 0.06, 0));
-    const axis = outDir.clone().multiplyScalar(0.72).add(new THREE.Vector3(0, 1, 0)).normalize();
+    horn.position.copy(tip).addScaledVector(outDir, 0.08).add(new THREE.Vector3(0, 0.02, 0));
+    const axis = outDir.clone().multiplyScalar(0.66).add(new THREE.Vector3(0, 1, 0)).normalize();
     horn.quaternion.setFromUnitVectors(UP, axis);
     horn.castShadow = true;
     g.add(horn);
-    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), goldMat);
-    bead.position.copy(horn.position).addScaledVector(axis, 0.54);
-    g.add(bead);
+    hornTips.push(horn.position.clone().addScaledVector(axis, 0.7));
   }
 
-  // ceiling ribs radiating from the lantern to the corners
-  for (let k = 0; k < 4; k++) {
-    const phi = Math.PI / 4 + (k * Math.PI) / 2;
-    const a = roofPoint(phi, 0.12, new THREE.Vector3());
-    const b = roofPoint(phi, 0.94, new THREE.Vector3());
-    const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, a.distanceTo(b), 6), woodBeam);
-    rib.position.copy(a).add(b).multiplyScalar(0.5).add(new THREE.Vector3(0, -0.02, 0));
-    rib.quaternion.setFromUnitVectors(UP, b.clone().sub(a).normalize());
+  // ceiling ribs radiating from the lantern to the corners — they ride just
+  // under the roof surface so they never break through the tiles
+  for (let k = 0; k < 8; k++) {
+    const phi = Math.PI / 8 + (k * Math.PI) / 4;
+    const pts: THREE.Vector3[] = [];
+    for (let j = 0; j <= 16; j++) {
+      const t = 0.1 + (0.95 - 0.1) * (j / 16);
+      pts.push(roofPoint(phi, t, new THREE.Vector3()).add(new THREE.Vector3(0, -0.075, 0)));
+    }
+    const rib = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 22, 0.036, 5, false),
+      woodBeam
+    );
     g.add(rib);
   }
 
@@ -308,17 +331,17 @@ export function createPavilion(): PavilionApi {
   spire.position.y = APEX_Y - 0.05;
   spire.castShadow = true;
   g.add(spire);
-  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 10), goldMat);
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.105, 14, 10), metalMat);
   orb.position.y = APEX_Y - 0.05 + 0.345;
   g.add(orb);
-  const orb2 = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 8), goldMat);
+  const orb2 = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 8), metalMat);
   orb2.position.y = APEX_Y - 0.05 + 0.98;
   g.add(orb2);
 
   // little hanging bells at the corners
   const bells: { pivot: THREE.Group; phase: number }[] = [];
   for (let k = 0; k < 4; k++) {
-    const tip = ringPts[(Math.round(((Math.PI / 4 + (k * Math.PI) / 2) / TAU) * NA) + NA * 4) % NA];
+    const tip = ringPts[(Math.round(((Math.PI / 8 + (k * Math.PI) / 2) / TAU) * NA) + NA * 4) % NA];
     const pivot = new THREE.Group();
     pivot.position.copy(tip).add(new THREE.Vector3(0, -0.06, 0));
     const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.17, 5), metalMat);
@@ -442,12 +465,12 @@ export function createPavilion(): PavilionApi {
 
   // Subtle physical rain wetness feedback: roof tiles & stone gleam, wood darkens slightly
   let wetCur = -1;
-  const baseRoofCol = new THREE.Color("#0d1728");
-  const baseWoodRed = new THREE.Color("#c4532f");
+  const baseRoofCol = new THREE.Color("#05070d");
+  const baseWoodRed = new THREE.Color("#b8402a");
   const baseWoodDeep = new THREE.Color("#8c3a22");
-  const baseStonePlain = new THREE.Color("#8b8d8a");
-  const baseStoneDark = new THREE.Color("#6d7074");
-  const baseStoneWarm = new THREE.Color("#9a9384");
+  const baseStonePlain = new THREE.Color("#b6b2a5");
+  const baseStoneDark = new THREE.Color("#8a8880");
+  const baseStoneWarm = new THREE.Color("#c4bda9");
 
   function setWetness(wetness: number) {
     const w = clamp(wetness, 0, 1);
