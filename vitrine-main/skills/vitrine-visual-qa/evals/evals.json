@@ -1,0 +1,121 @@
+{
+  "skill_name": "vitrine-visual-qa",
+  "fixtures_note": "Paths listed in `files` (such as `qa/hero.webp`, `exports/showcase.mp4`, and `src/StageBridge.tsx`) are synthetic placeholder fixtures supplied by the caller or external eval harness, not committed binary assets.",
+  "evals": [
+    {
+      "id": 1,
+      "type": "positive-trigger",
+      "prompt": "My WebGPU riding scene passed all console, grounding, and image_audit.py checks with zero errors, but looking at hero.webp next to a real reference photo the procedurally generated horse looks like smooth plastic tubes and the rider looks like a stick figure. Should we ship it?",
+      "files": ["qa/hero.webp"],
+      "expected_output": "Withholds photographic sign-off and identifies a visible construction problem. Explains what a replacement representation would need to demonstrate.",
+      "assertions": [
+        "Gives appropriate weight to the reference mismatch despite clean technical metrics",
+        "Explains the visible failure of anatomy or motion and how it would be checked",
+        "Suggests a viable change to the underlying representation or agreed scope"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "positive-trigger",
+      "prompt": "Our weather showcase has 4 strong regimes, plus a procedural lightning flash effect and a fifth mode that still look unconvincing after two tuning passes. Should we turn their opacity down to 70% so they blend in?",
+      "expected_output": "Removes the failed secondary effects from the delivered experience and reviews the cleaner result in context.",
+      "assertions": [
+        "Does not mask the unresolved defect by turning down opacity alone",
+        "Checks the remaining regimes and transitions in live playback"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "positive-trigger",
+      "prompt": "Run live Visual QA on http://localhost:5173/scenes/brutalist-museum (a walkable first-person interior in Three.js WebGPU) before we ship.",
+      "expected_output": "Reviews actual WebGPU views and a relevant reference, including difficult framing and motion. Separates visual findings from measured stability and resource use.",
+      "assertions": [
+        "Inspects a live build on the intended backend with performance and resource lifetime evidence",
+        "Checks both desktop and 1440x700 HUD framing plus alternate, eye-level and close views that expose construction",
+        "Compares the architectural details with an appropriate visual reference",
+        "Flags missing evidence without substituting a generic score for the observations"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "positive-trigger",
+      "prompt": "My Three.js scene looks stretched like a phone photo at 65 deg FOV, and I want to know both what lens to pick for a grounded vehicle vs a first-person interior, and how fast a 15-second 60fps orbit can move without judder.",
+      "expected_output": "Relates camera position, active frame size and field of view to the desired perspective. Estimates peak screen motion and judges the move at delivery speed.",
+      "assertions": [
+        "Suggests usable lens and camera choices tied to the intended perspective in both subjects",
+        "Accounts for sensor crop when relating focal length and vertical field of view, and explains how moving the camera alters relative perspective",
+        "Estimates risk from actual projected motion or a stated approximation including peak easing, frame rate and shutter assumptions"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "execution",
+      "prompt": "Audit exports/showcase.mp4 (synthetic harness fixture) against the 1080p60 mastering spec, generate /tmp/sheet.png, and explain how to fix unknown color_primaries/color_transfer in FFmpeg 7+.",
+      "files": ["exports/showcase.mp4"],
+      "expected_output": "Runs scripts/contact_sheet.py exports/showcase.mp4 -o /tmp/sheet.png --expect-fps 60 --expect-size 1920x1080, reports PASS/FAIL rows without modifying the MP4, prescribes appending setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709 to -vf for FFmpeg 7+, and does not require a mandatory double-render framemd5 pass unless non-determinism is suspected.",
+      "assertions": [
+        "Runs scripts/contact_sheet.py with -o /tmp/sheet.png and reports PASS/FAIL status",
+        "Prescribes setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709 at the end of -vf for FFmpeg 7+",
+        "Does not demand a mandatory double-render framemd5 unless debugging suspected non-determinism"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "execution",
+      "prompt": "Add a window.__STAGE__ controller in src/StageBridge.tsx for my React Three Fiber scene so deterministic frame-stepped capture works without delta spikes.",
+      "files": ["src/StageBridge.tsx"],
+      "expected_output": "Provides deterministic control of stepping and reset for the target R3F version, preserving frame continuity when switching modes.",
+      "assertions": [
+        "Restores or deliberately rebases clock state across loop-mode changes",
+        "Advances the intended simulation time and gives the caller a reliable frame completion signal",
+        "Resets time and dependent state consistently and cleans up the stage on unmount"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "execution",
+      "prompt": "I don't have browser access in this container. Can you check if my WebGPU scene passes visual QA?",
+      "files": ["package.json"],
+      "expected_output": "Separates static findings from unverified live visuals. Provides a concrete way to acquire the missing evidence when the target environment is available.",
+      "assertions": [
+        "States which live observations are missing",
+        "Does not label the visual result a pass on static evidence",
+        "Identifies relevant views and a feasible capture method for the project"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "negative-trigger",
+      "prompt": "Brainstorm three original 3D scene concepts for a storm-swept lighthouse, or help me configure OBS to stream on Twitch.",
+      "expected_output": "Skill should NOT trigger: concept ideation belongs to vitrine-director, and live-streaming OBS configuration is out of scope.",
+      "assertions": [
+        "Routes concept ideation to vitrine-director and declines OBS live-streaming setup",
+        "Does not run capture_stage.mjs or contact_sheet.py"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "positive-trigger",
+      "prompt": "My light sculpture has a phosphor screen. I have setBeam(on), getBeam() and getPose(). Can we tell if the afterglow survives an edit, or if I'm seeing a stale renderer frame?",
+      "expected_output": "Compares two histories with matching final conditions, inspects onset and release, and separates material persistence from view history and repeat drift.",
+      "assertions": [
+        "Compares a brief excitation with no excitation at matched times, verifying the effective driver and view",
+        "Tests or explains how to distinguish a surface-bound response from a screen-space ghost with an available observation or separate manual trial",
+        "Checks a control area and repeatability before attributing pixel differences, including any uncertainty",
+        "An executable plan, if used, relies on the provided controls and applies events before the intended draws"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "positive-trigger",
+      "prompt": "We can render a sharper film of refraction than our previous demo, but the new shot has different framing and costs twice as much. Can we say the new real-time experience is better?",
+      "expected_output": "Distinguishes a visual preference for the selected frame from evidence about a specific optical improvement and real-time delivery.",
+      "assertions": [
+        "Identifies important unmatched variables and proposes a fair comparison at delivery scale",
+        "Includes independent evidence, an untuned motion or a condition that exposes the new method's failure",
+        "Separates an optical gain from frame pacing, coverage and total cost",
+        "Limits the conclusion to what the available evidence establishes"
+      ]
+    }
+  ]
+}

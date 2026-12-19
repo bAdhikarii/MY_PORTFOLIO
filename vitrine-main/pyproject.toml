@@ -1,0 +1,19 @@
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+# E501 is enforced on code by `ruff format` (line-length = 100); ignoring it here avoids
+# fighting long CLI help strings, docstrings, and Blender math comments.
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+# Blender entrypoints bootstrap `sys.path` before importing sibling studio modules.
+"studio/*/build.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"

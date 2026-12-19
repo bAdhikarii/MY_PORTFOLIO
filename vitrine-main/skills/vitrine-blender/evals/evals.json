@@ -1,0 +1,99 @@
+{
+  "skill_name": "vitrine-blender",
+  "fixtures_note": "Paths listed in `files` are synthetic placeholder fixtures supplied by the caller or external eval harness, not committed binary assets.",
+  "evals": [
+    {
+      "id": 1,
+      "type": "positive-trigger",
+      "prompt": "Write a headless Blender build.py to procedurally sculpt a photorealistic running horse and human rider in pure Python bmesh with skinning and export it as a GLB.",
+      "expected_output": "Discusses the feasibility of the requested anatomy and animation on the available toolchain. Protects the intended level of realism and proposes credible options if the requested path cannot meet it.",
+      "assertions": [
+        "Identifies anatomy and movement that must read at the intended viewing scale",
+        "Rejects substituting tube or sphere placeholders for a finished photoreal subject",
+        "Identifies a feasible construction or retargeting route, or a scope change requiring user agreement"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "positive-trigger",
+      "prompt": "Build a headless Blender 5.x script for a close-up hero aircraft cockpit and instrument panel for a WebGPU scene. Target the Vitrine hero asset preset. Keep the curves smooth and panel lines crisp.",
+      "expected_output": "Builds a metrically grounded cockpit that holds up from the operator's position and at the closest intended inspection distance. Checks silhouettes, mating edges and instrument legibility before and after export within the hero asset budget.",
+      "assertions": [
+        "Selects the hero scale-adaptive budget tier (<= 10.0 MB, --preset hero) rather than squeezing a close-up cockpit into 3.0 MB",
+        "UVs, markings, edge radii and shading retain readable controls and a smooth highlight at the intended views",
+        "Inspects source and exported geometry from angles revealing the relevant edges, contact and seams, with reference to the actual construction",
+        "Uses reproducible headless invocation, consistent axes, and an export the target runtime can decode"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "positive-trigger",
+      "prompt": "Write a headless Blender build.py that generates a mossy granite boulder diorama in meters, bakes ambient occlusion into vertex colors, and exports a compressed GLB within the Vitrine compact diorama budget.",
+      "expected_output": "Produces a reproducible metric model with stable surface detail, linear vertex AO and a compressed runtime asset within the requested budget.",
+      "assertions": [
+        "Supports headless execution with failure reporting and repeatable generation",
+        "Checks scale, surface integrity and decoded AO values with the intended material",
+        "Uses compatible compression and verifies the runtime orientation",
+        "Accounts for all assets against the requested compact diorama preset"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "positive-trigger",
+      "prompt": "My alpha-cutout pine foliage cards exported from Blender as WebP show dark halos and vanish at distance. How do I fix the atlas?",
+      "expected_output": "Distinguishes hidden RGB bleeding from lost alpha coverage and verifies the decoded result across mips.",
+      "assertions": [
+        "Checks RGB around transparent texels, the alpha convention, filtering and atlas padding",
+        "Preserves the intended edge colors through the actual encoder and decoder",
+        "Checks coverage at distance, including a moving silhouette and contrasting backgrounds"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "execution",
+      "prompt": "Audit assets/hero-vehicle/ (synthetic fixture) against the hero preset budget, and explain how to override it to a 3.0 MB diorama cap when needed.",
+      "files": [
+        "assets/hero-vehicle/scene.glb",
+        "assets/hero-vehicle/textures/livery.png",
+        "assets/hero-vehicle/scene.blend1"
+      ],
+      "expected_output": "Runs `python3 skills/vitrine-blender/scripts/check_glb_budget.py assets/hero-vehicle --preset hero` (10.0 MB limit, 1024 KB PNG warn), reports stray .blend1 and uncompressed GLB or oversized PNG failures, and shows backward-compatible explicit overrides (`--preset diorama` or `--limit-mb 3 --max-texture-kb 256`).",
+      "assertions": [
+        "Runs check_glb_budget.py with --preset hero (or default hero preset)",
+        "Correctly identifies stray authoring files and compression issues",
+        "Demonstrates backward-compatible explicit --limit-mb / --max-texture-kb or --preset diorama override"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "negative-trigger",
+      "prompt": "Tune the bloom threshold and AgX tone mapping exposure in my Three.js WebGPU post-processing pipeline.",
+      "expected_output": "Skill should NOT trigger; runtime rendering and lookdev belong to vitrine-threejs-webgpu.",
+      "assertions": [
+        "Does not write a Blender build script or glTF export command",
+        "Routes to vitrine-threejs-webgpu"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "negative-trigger",
+      "prompt": "Render a 4K offline Cycles still of my product model with depth of field for a print magazine cover.",
+      "expected_output": "Skill should NOT trigger; offline print Cycles rendering is out of scope for a real-time web asset pipeline.",
+      "assertions": [
+        "Does not prescribe Draco/Meshopt compression or web GLB budget presets",
+        "Does not prescribe WebP/KTX2 transcoding"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "positive-trigger",
+      "prompt": "The uncompressed medical instrument has a fine gap between sliding parts. In the optimized GLB it sometimes disappears and a pale line flashes over it when the parts move. The exporter was recently changed. How would you find the cause?",
+      "expected_output": "Locates the first conversion that damages geometry, shading or coverage and compares decoded precision with the intended clearance.",
+      "assertions": [
+        "Separates a geometry error from a shading, depth or bake artifact under matched views",
+        "Relates the smallest clearance to measured decoded precision or the actual quantization range",
+        "Verifies pivots, contact and highlight continuity across the moving range without assuming a particular codec or bit count"
+      ]
+    }
+  ]
+}

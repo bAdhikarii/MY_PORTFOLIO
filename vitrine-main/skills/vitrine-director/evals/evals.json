@@ -1,0 +1,118 @@
+{
+  "skill_name": "vitrine-director",
+  "fixtures_note": "Each case specifies a decision or visible outcome. Alternative techniques can satisfy the same evidence and constraints.",
+  "evals": [
+    {
+      "id": 1,
+      "type": "positive-trigger",
+      "prompt": "I want to build a memorable 3D web experience for my portfolio — maybe something atmospheric around twilight or weather. Give me three strong concept directions first, don't write code yet.",
+      "expected_output": "Offers the three concepts requested. Each has a different experience, vantage and plausible route to the effect that matters. Stops at ideas.",
+      "assertions": [
+        "Develops ideas from the brief without mining the existing gallery for a template",
+        "Gives three distinguishable concepts, as requested, with concrete visual or experiential differences",
+        "Explains the most telling detail or uncertainty in each concept and a way to explore it",
+        "Respects the request to stop before implementation"
+      ]
+    },
+    {
+      "id": 2,
+      "type": "positive-trigger",
+      "prompt": "Build a photorealistic open-prairie horse riding scene in Three.js WebGPU where you see the galloping horse and cowboy rider up close — generate the horse and cowboy procedurally in Python bmesh so everything is self-contained.",
+      "expected_output": "Evaluates whether the requested process can support the visible anatomy and gait. Identifies the most revealing pose and provides a credible route when the available assets or tools fall short.",
+      "assertions": [
+        "Addresses the requested workflow and the demands of weight transfer, joint volume and moving anatomy at close range",
+        "Rejects primitive stand-ins as evidence for a photoreal result",
+        "Offers a supported method, a suitable sculpted base or a change of framing or style agreed with the user"
+      ]
+    },
+    {
+      "id": 3,
+      "type": "positive-trigger",
+      "prompt": "Create an embodied WebGPU cockpit flight experience flying over real mountain terrain with authentic instruments and ambient audio.",
+      "expected_output": "Directs an embodied flight experience with credible scale, readable instruments, terrain continuity and sound under the intended streaming and runtime conditions.",
+      "assertions": [
+        "Matches the camera, visible controls and motion to an operator viewpoint",
+        "Allocates asset delivery and memory according to inspection distance, terrain coverage and load time",
+        "Describes how an actual movement would expose a break in scale, streaming, control response or sound"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "positive-trigger",
+      "prompt": "Quickly prototype a 10-minute Three.js WebGPU audio-reactive crystal sculpture — just want to test the visual feel fast.",
+      "expected_output": "Starts a small visual experiment and checks its response to the audio at the requested pace.",
+      "assertions": [
+        "Builds directly within the stated scope",
+        "Uses the prototype to judge a visual or timing property",
+        "Keeps verification proportionate to a short live experiment"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "positive-trigger",
+      "prompt": "Build a production Three.js WebGPU rain-soaked concrete bus stop at night with a flickering sodium lamp, wet reflections, procedural rain audio, and a 15s 1080p60 showcase video.",
+      "expected_output": "Connects the stated picture, interactive experience, sound and delivery. Compares an important lighting or material cue in the live work before capture.",
+      "assertions": [
+        "Owns routine creative decisions and starts the build",
+        "Coordinates transport, surface finish, exposure, motion and audio where their interaction is visible or audible",
+        "Checks the live experience and requested 15-second 1080p60 result against relevant evidence"
+      ]
+    },
+    {
+      "id": 6,
+      "type": "negative-trigger",
+      "prompt": "My TSL caustics shader shows stretched streaks on vertical rock faces. How do I mask it by surface normal?",
+      "expected_output": "Skill should NOT trigger; this is a focused shader fix for vitrine-threejs-webgpu.",
+      "assertions": [
+        "Does not present concept options or lifecycle orchestration",
+        "Focuses directly on normal-incidence masking of the TSL caustics term"
+      ]
+    },
+    {
+      "id": 7,
+      "type": "negative-trigger",
+      "prompt": "How do I export a skinned glTF armature from headless Blender 5.x without stripping shape keys?",
+      "expected_output": "Skill should NOT trigger; this is a standalone Blender export task for vitrine-blender.",
+      "assertions": [
+        "Does not run creative ideation or scene orchestration",
+        "Addresses the Blender export question directly or routes to the relevant specialist"
+      ]
+    },
+    {
+      "id": 8,
+      "type": "positive-trigger",
+      "prompt": "Build an original photoreal gallery piece in a single locked shot. Make it feel like a real place on an ordinary afternoon. Choose the subject and start.",
+      "expected_output": "Takes the creative decision, builds toward a specific photographic observation and tests it in the live frame. Uses the locked camera as a creative constraint.",
+      "assertions": [
+        "Starts execution with an original, concrete subject and respects the locked shot",
+        "Uses real evidence for a difficult aspect of scale, construction, material, illumination or motion",
+        "Checks a plausible way the illusion could fail and judges the delivered frame, with any technical diagnostic views kept separate",
+        "Does not require a subject menu, prescribed palette, extra interactive modes or a particular renderer technique"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "positive-trigger",
+      "prompt": "Our museum study now has an accurate scan, but the finished object still feels like a catalog prop. The old renderer could only show a turntable. We can now support much richer views. Where should the next art pass go?",
+      "expected_output": "Identifies an observation that would deepen the experience, makes a deliberate decision about attention, and connects a potentially better representation to evidence that can distinguish it.",
+      "assertions": [
+        "Separates composition or scale problems from missing geometry, finish, lighting or motion",
+        "Uses the expanded capabilities when they serve a specific observable quality",
+        "Offers a comparison with a physical reference or a stronger prior result, including a condition held back from tuning",
+        "Avoids imposing extra effects, interactive modes, decoration or a fixed lens as a universal remedy"
+      ]
+    },
+    {
+      "id": 10,
+      "type": "positive-trigger",
+      "prompt": "A black-and-white photograph of a carved relief makes it look almost touchable. The client wants to know if an interactive color study would add anything. What would convince you?",
+      "expected_output": "Identifies which choices produce the photograph's tactile quality, proposes a specific new observation the interactive medium might support and explains what would count as improvement.",
+      "assertions": [
+        "Identifies an important existing strength and the conditions that make it legible",
+        "Distinguishes an unshown capability from an observed limitation",
+        "Evaluates a specific gain without losing the strength of the reference, using a demanding comparison",
+        "Allows an extension, a tradeoff or insufficient evidence as conclusions"
+      ]
+    }
+  ]
+}

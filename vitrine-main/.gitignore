@@ -1,0 +1,38 @@
+# Dependencies
+node_modules
+.pnpm-store
+
+# Build outputs
+dist
+dist-ssr
+coverage
+exports
+.wrangler
+.local
+*.tsbuildinfo
+*.local
+
+# Editor & OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Logs
+logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Blender source scenes & raw texture packs (keep studio/**/*.py build scripts tracked)
+studio/**/*.blend
+studio/**/*.blend[0-9]*
+studio/**/raw-textures/
+**/__pycache__/
+*.py[cod]
