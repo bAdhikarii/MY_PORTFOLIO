@@ -7,9 +7,41 @@
     <meta name="description" content="Isle of Reverie — two garden islands and a lakeside house." />
     <link rel="icon" href="data:," />
     <title>Isle of Reverie</title>
+    <script>
+      // Dual-mode entry.
+      // - Under `npm run dev`, Vite serves this file and runs /src/main.tsx (HMR intact).
+      // - On a plain static host (no Vite), /src/main.tsx is raw TypeScript and cannot
+      //   run, so we load the prebuilt bundle committed in docs/ instead.
+      window.__underVite = function () {
+        return !!document.querySelector('script[src="/@vite/client"]');
+      };
+      window.__staticFallback = function () {
+        if (window.__staticLoaded || window.__underVite()) return;
+        window.__staticLoaded = true;
+        var css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = "./docs/assets/index.css";
+        document.head.appendChild(css);
+        var js = document.createElement("script");
+        js.type = "module";
+        js.src = "./docs/assets/app.js";
+        document.head.appendChild(js);
+      };
+      // Safety net: if the root is still empty after load, run the fallback.
+      window.addEventListener("load", function () {
+        setTimeout(function () {
+          var root = document.getElementById("root");
+          if (root && !root.hasChildNodes()) window.__staticFallback();
+        }, 2500);
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script
+      type="module"
+      src="/src/main.tsx"
+      onerror="window.__staticFallback()"
+    ></script>
   </body>
 </html>

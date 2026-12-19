@@ -17,8 +17,15 @@ export default defineConfig({
     },
   },
   build: {
+    // GitHub Pages is configured to publish the static site from `docs/`
+    // on the main branch (static-hosting friendly, no server required).
+    outDir: "docs",
     rollupOptions: {
       output: {
+        // Stable names so the dual-mode root index.html can reference the
+        // built entry/CSS directly without needing a hash-sync step.
+        entryFileNames: "assets/app.js",
+        assetFileNames: "assets/[name][extname]",
         manualChunks: {
           three: ["three"],
           vendor: ["react", "react-dom"],
