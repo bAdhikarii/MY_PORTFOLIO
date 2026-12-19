@@ -1,9 +1,0 @@
-/* Legacy shim — single source of truth is now split per screen.
-   Desktop/base: base.css (shared tokens + desktop layout, all pages)
-   Tablet: screens/tablet.css (701px-1040px)
-   Mobile: screens/mobile.css (<=700px)
-   New pages should link the three files directly with media attributes
-   (see index.html). This file keeps old caches working via @import. */
-@import url("base.css");
-@import url("screens/tablet.css") screen and (max-width: 1040px) and (min-width: 701px);
-@import url("screens/mobile.css") screen and (max-width: 700px);
