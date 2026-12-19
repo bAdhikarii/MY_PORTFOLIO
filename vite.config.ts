@@ -17,6 +17,9 @@ export default defineConfig({
     },
   },
   build: {
+    // GitHub Pages is configured to publish the static site from `docs/`
+    // on the main branch (static-hosting friendly, no server required).
+    outDir: "docs",
     rollupOptions: {
       output: {
         manualChunks: {
