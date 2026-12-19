@@ -18,6 +18,7 @@ import { createTerrain } from "./terrain";
 import { createPavilion } from "./pavilion";
 import { createEstate } from "./estate";
 import { createFlora } from "./flora";
+import { createBlooms } from "./blooms";
 import { createFauna } from "./fauna";
 import { createBirds } from "./birds";
 import { createRain } from "./rain";
@@ -137,6 +138,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
   const flora = createFlora(detail);
   scene.add(flora.group);
+  const blooms = createBlooms(detail);
+  scene.add(blooms.group);
   const fauna = createFauna({ sources: flora.sources });
   scene.add(fauna.group);
   const birds = createBirds();
@@ -662,6 +665,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     pavilion.update(time, atmo.lantern, atmo.wind);
     terrain.update(time, seasonW, seasonW[3]);
     flora.update(time, seasonW, atmo.wind, growth);
+    blooms.update(time, seasonW, atmo.wind, growth);
 
     const winter = seasonW[3];
     const frozen = smoothstep(0.3, 0.9, winter);
