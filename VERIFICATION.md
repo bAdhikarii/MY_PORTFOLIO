@@ -1,50 +1,27 @@
-# Static portfolio verification
+# Portfolio verification
 
-## Architecture
+## Implementation
 
-- Pure static HTML/CSS/vanilla JavaScript.
-- No React, Next.js, JSX, TSX, Node.js, npm, framework router, server components, hydration, or build runtime.
-- No `package.json` is included.
-- The deployed folder is the final site; there is no compilation step.
+- Static HTML, CSS, and vanilla JavaScript; no build step or application backend.
+- 16 HTML documents including the custom 404 page, 4 CSS files (3 active responsive stylesheets plus a legacy import shim), 2 runtime JavaScript files, and a dependency-free Node interaction test.
+- Five retained project overviews: Consica Labs, NEXORA, CONSICA MAP, ESP / RC Vehicle Remote, and ConsicaSim.
+- Prototype-only routes and seeded preview apps were removed. No synthetic learner records, sample scores, dashboard totals, randomized progress, or simulated hardware readings remain in the portfolio.
 
-## Automated source audit
+## Validation results
 
-The final tree was checked for:
+- `python3 scripts/verify_site.py` passes: all 16 HTML pages have the expected titles, one H1, canonical/social metadata, skip link and main landmark; sections have accessible names or headings; local links and assets resolve; image alternatives and intrinsic dimensions are present; form labels, ARIA references, navigation state, JSON-LD, sitemap, manifest icons, and domain consistency are checked.
+- `node scripts/test_contact.js` passes theme-toggle state, mobile-menu open/close and Escape focus restoration, custom form validation, first-invalid focus and error feedback, normalized recipient email, encoded `mailto:` draft generation, and missing-recipient handling. The test uses a small DOM mock; it is not a browser test.
+- `html-validate` 11.29.0 passes all HTML documents using the recommended rules with only its `void-style` and `doctype-style` conventions disabled (the pages use valid HTML5 void-element syntax and lowercase `<!doctype html>`).
+- CSS Tree parsed all 4 stylesheets successfully: 996 declarations across base, tablet, and mobile styles; the legacy import shim also parses cleanly. Local CSS URLs and brace balance also pass the repository verifier.
+- A Python static HTTP server returned HTTP 200 for 22 page and asset requests, including all retained project routes, the WebP portrait variants, CSS, JavaScript, manifest, and sitemap.
+- `git diff --check` passes.
+- Representative contrast checks pass WCAG AA for normal text: muted light text `#626268` on the darker light surface `#e4e4e1` is 4.76:1; the light focus color `#355fe5` on `#f6f6f3` is 4.95:1; dark muted text `#a8a7a2` on `#111112` is 7.83:1. This is a targeted token check, not a complete rendered-page contrast audit.
+- The homepage uses responsive WebP portrait assets (754×998, 44,020 bytes; 480×635, 26,612 bytes), with the original PNG as a compatibility fallback. The Consica Labs preview image is 87,371 bytes and the Open Graph card is 10,612 bytes.
 
-- local links and asset targets
-- exactly one H1 per page
-- page titles
-- duplicate HTML IDs
-- TSX/JSX files
-- package/framework implementation artifacts
-- CSS parse errors
+## Browser and responsive QA limitation
 
-Result:
+No browser executable is installed in the environment, so screenshots, interactive browser testing, and real-device viewport verification were not performed. Responsive breakpoints and interaction behavior were reviewed statically and through the DOM-mock test; visual layout and assistive-technology testing should still be completed in a browser before deployment.
 
-- 18 HTML pages
-- 1 CSS file
-- 2 small vanilla JavaScript files (`site-config.js` and `main.js`)
-- 0 TSX/JSX files
-- 0 `package.json`
-- 0 broken local link/asset targets detected
-- 0 CSS parse errors detected
+## Content policy
 
-## Browser-level QA
-
-Chromium was used with the static HTML/CSS/JS inlined for visual and interaction checks. The environment blocks normal navigation to localhost/file URLs, so inlining was used only for QA; the shipped site remains normal linked static files.
-
-Verified:
-
-- desktop homepage composition at 1440 px
-- mobile homepage composition at 390 px
-- interior About, Contact, and NEXORA case-study layouts
-- mobile menu opens and updates its ARIA state
-- theme control toggles dark mode
-- empty contact form exposes all four validation errors
-- valid form data with no configured email displays the explicit “not sent” notice
-
-## Before production deployment
-
-1. Edit `assets/js/site-config.js` with verified contact URLs/email.
-2. Replace `https://example.com` in `sitemap.xml`, `robots.txt`, and Open Graph metadata with the verified production domain.
-3. Add a real resume PDF and set `resumePath` only when the file is available.
+Dates, institutions, outcomes, and measurements are not displayed when they are not present as supported portfolio facts. Project descriptions remain scoped to documented concepts and project work. External company and product sites are linked directly rather than embedded as live previews; their current availability was not independently checked.

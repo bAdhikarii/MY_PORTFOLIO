@@ -1,56 +1,54 @@
 # Bikram Adhikari — Static Portfolio
 
-This version is **fully static** and intentionally framework-free. It uses semantic HTML, authored CSS, and a small amount of vanilla JavaScript only for theme switching, mobile navigation, contact configuration, form validation, and the current year.
+This repository is a framework-free portfolio built from semantic HTML, authored CSS, and vanilla JavaScript. It has no build step or application backend.
 
-## Design direction
+## Content and presentation
 
-The visual system has been reworked around an editorial, monochrome portfolio language:
+The site presents the work and professional identity of Bikram Adhikari. Project pages are deliberately concise: they keep the project summaries, roles, technology names, and links already represented in the portfolio, while omitting unsupported dates, outcomes, student records, telemetry readings, and progress metrics.
 
-- warm off-white page canvas with very subtle paper texture
-- large soft-gray art-directed hero and page-intro panels
-- display serif typography paired with a quiet system sans-serif
-- compact black CTAs with restrained shadows
-- precise hairline dividers instead of repeated rounded cards
-- oversized `BA` monogram as the homepage hero visual rather than a fabricated portrait
-- one dark floating selected-work panel, echoing the reference composition without copying it
-- project names used as the homepage ecosystem strip instead of invented client logos or metrics
-- deliberately restrained motion; no generic scroll-reveal effects, gradients, neon, glass-heavy UI, or decorative animation loops
-- matching light and dark themes
+The project listing and detail pages do not embed seeded preview apps. Prototype-only pages with synthetic learner profiles, sample scores, simulated vehicle telemetry, and generated progress values have been removed. Company and product websites are linked directly rather than embedded.
 
-The site does **not** use the person shown in the visual reference as Bikram's portrait.
+The visual system uses a warm neutral canvas, editorial serif and sans-serif typography, fine dividers, responsive project and capability cards, a homepage portrait, and light/dark themes. It avoids percentage-based skill ratings and fabricated achievement metrics.
 
-## Deploy
+Project summaries are kept in `assets/data/projects.json`. That file contains only the concise project-level information shown across the portfolio; it is not a source of generated demo records.
 
-Upload the contents of this folder to any static host (GitHub Pages, Netlify, Cloudflare Pages, S3/static hosting, cPanel, Apache, Nginx, etc.). There is no build step.
+## Run locally
 
-For a local preview:
+Serve the repository root with any static web server. For example:
 
 ```bash
-python3 -m http.server 8080
+python3 -m http.server 8080 --bind 0.0.0.0
 ```
 
 Then open `http://localhost:8080`.
 
-## Configure verified contact links
+## Verify the source
 
-Edit `assets/js/site-config.js` and add only verified values:
+Run the structural and interaction checks from the repository root (requires Python 3 and Node.js; no third-party packages are used):
+
+```bash
+python3 scripts/verify_site.py
+```
+
+The verifier checks page metadata and local references, accessibility-oriented markup basics, project and sitemap data, manifest assets, JavaScript syntax, and the contact-form draft flow.
+
+## Configure contact links
+
+Edit `assets/js/site-config.js` and add only verified values for:
 
 - `email`
 - `linkedin`
 - `github`
 - `company`
-- `resumePath` (for example `assets/files/bikram-adhikari-resume.pdf` after adding a real PDF)
 
-The contact form validates in the browser and opens a `mailto:` draft only when `email` is configured. It never pretends to send a message to a backend.
+The contact form validates in the browser and opens a `mailto:` draft when an email is configured. It does not claim to submit to a backend.
 
-## Production domain / SEO
+## Production domain and SEO
 
-Because a verified personal domain was not supplied, `https://example.com` remains an explicit deployment placeholder in `sitemap.xml`, `robots.txt`, and Open Graph image metadata. Replace it with the real production origin before publishing.
+The repository's `CNAME` file configures `badhikari.com.np`. Canonical links, social-preview URLs, `sitemap.xml`, and `robots.txt` use the absolute production domain. Update them together with `CNAME` if the deployment domain changes.
 
-Canonical links are relative (`./`), so they resolve correctly on the deployed origin without inventing a domain.
+## Implementation notes
 
-## Content integrity
-
-Project data is preserved in `assets/data/projects.json`. Unsupported dates, metrics, institutions, outcomes, links, and achievements remain unfilled instead of being fabricated.
-
-The portfolio content may mention React/Next.js as technologies in Bikram's broader capability context because they were present in the supplied source material; the **website implementation itself does not use React or Next.js**.
+- The deployed folder is the final site; there is no compilation step.
+- Theme switching, responsive navigation, contact form validation, and the current year use vanilla JavaScript.
+- The site itself does not use React or Next.js; technologies mentioned on the portfolio refer to professional capabilities, not the site's implementation.
