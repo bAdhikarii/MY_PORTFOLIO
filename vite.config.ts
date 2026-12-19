@@ -22,6 +22,10 @@ export default defineConfig({
     outDir: "docs",
     rollupOptions: {
       output: {
+        // Stable names so the dual-mode root index.html can reference the
+        // built entry/CSS directly without needing a hash-sync step.
+        entryFileNames: "assets/app.js",
+        assetFileNames: "assets/[name][extname]",
         manualChunks: {
           three: ["three"],
           vendor: ["react", "react-dom"],
