@@ -13,6 +13,24 @@ import { GardenAudio } from "./audio";
 import { STRINGS } from "./i18n";
 import { Icon } from "./components/Icon";
 
+declare global {
+  interface Window {
+    /** Automation bridge for headless capture / QA (inspired by vitrine's stage hook). */
+    __STAGE__?: {
+      sceneId: string;
+      getCanvas: () => HTMLCanvasElement | null;
+      getRenderer: () => unknown;
+      setHudVisible: (visible: boolean) => void;
+      setControlsOpen: (open: boolean) => void;
+      setPaused: (paused: boolean) => void;
+      stepFrame: () => void;
+      reset: () => void;
+      call: (action: string, ...args: unknown[]) => unknown;
+      actions: () => string[];
+    };
+  }
+}
+
 const STORE_KEY = "isle.preferences.v1";
 const WINTER = 3;
 
@@ -121,6 +139,11 @@ export default function App() {
   const [resting, setResting] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  // ?clean=1 / ?hud=0 hides the chrome (screenshots, wallpaper, sharing)
+  const [hudVisible, setHudVisible] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return !(q.get("clean") === "1" || q.get("hud") === "0");
+  });
 
   const [audio] = useState(() => new GardenAudio());
 
@@ -247,6 +270,45 @@ export default function App() {
   useEffect(() => {
     handleRef.current?.setQuality(quality);
   }, [quality]);
+
+  /* ------------------------- automation stage bridge ------------------- */
+  // All actions only touch setState (stable) or refs, so a mount-time
+  // effect with an empty dep list can safely hold these closures.
+  useEffect(() => {
+    const actionMap: Record<string, (...args: unknown[]) => unknown> = {
+      chooseClock: (c) => chooseClock(c as ClockName),
+      chooseWeather: (w) => chooseWeather(w as WeatherName),
+      chooseSeason: (i) => chooseSeason(i as number),
+      chooseQuality: (q) => chooseQuality(q as QualityName),
+      setVolume: (v) => setVolume(v as number),
+      setNotes: (v) => setNotes(v as number),
+      setMuted: (m) => {
+        setMuted(m as boolean);
+        audio.setMuted(m as boolean);
+      },
+      setPanelOpen: (v) => setPanelOpen(v as boolean),
+      setHudVisible: (v) => setHudVisible(v as boolean),
+      resetView: () => resetView(),
+      regrow: () => handleRef.current?.regrow(),
+      capture: () => handleRef.current?.capture(),
+    };
+    window.__STAGE__ = {
+      sceneId: "isle-of-reverie",
+      getCanvas: () => canvasRef.current,
+      getRenderer: () => handleRef.current?.getRenderer() ?? null,
+      setHudVisible: (v) => setHudVisible(v),
+      setControlsOpen: (v) => setPanelOpen(v),
+      setPaused: (v) => handleRef.current?.setPaused(v),
+      stepFrame: () => handleRef.current?.stepFrame(),
+      reset: () => handleRef.current?.resetView(),
+      call: (name, ...args) => actionMap[name]?.(...args),
+      actions: () => Object.keys(actionMap),
+    };
+    return () => {
+      delete window.__STAGE__;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     audio.setMix(volume, notes);
@@ -448,7 +510,7 @@ export default function App() {
     return w;
   };
   const soundIcon = soundOn ? "sound" : "quiet";
-  const classes = `isle-app${resting && !panelOpen ? " rest" : ""}${ready ? " is-ready" : ""}`;
+  const classes = `isle-app${resting && !panelOpen ? " rest" : ""}${ready ? " is-ready" : ""}${hudVisible ? "" : " clean"}`;
 
   return (
     <div ref={rootRef} className={classes} lang="en">

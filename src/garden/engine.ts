@@ -52,6 +52,9 @@ export interface GardenHandle {
   capture: () => string;
   resetView: () => void;
   regrow: () => void;
+  setPaused: (paused: boolean) => void;
+  stepFrame: () => void;
+  getRenderer: () => THREE.WebGLRenderer;
   dispose: () => void;
 }
 
@@ -605,6 +608,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   let lastNow = performance.now() / 1000;
   let firstFrame = true;
   let disposed = false;
+  let paused = false;
 
   function applyAtmosphere() {
     renderer.toneMappingExposure = atmo.exposure;
@@ -787,6 +791,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const dt = clamp(now - lastNow, 0, 0.05);
     lastNow = now;
     if (dt <= 0) return;
+    // paused: freeze the scene (time only advances inside update), but always
+    // let the very first frame through so onReady still fires
+    if (paused && !firstFrame) return;
     update(dt);
     render();
     if (firstFrame) {
@@ -839,6 +846,15 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       shadowDirty = true;
     },
     capture: () => capture(),
+    setPaused(p) {
+      paused = p;
+      // resync the clock so resuming never jumps the animation timeline
+      lastNow = performance.now() / 1000;
+    },
+    stepFrame() {
+      if (!firstFrame) render();
+    },
+    getRenderer: () => renderer,
     resetView() {
       resetView();
     },
