@@ -49,6 +49,8 @@ export interface WaterEnv {
   moonPower: number;
   lantern: number;
   wind: number;
+  /** Shared slow-turning wind direction (config.windDirection) — drives wave directions. */
+  windDir?: { x: number; z: number };
   rain: number;
   mist: number;
   foamColor: THREE.Color;
@@ -81,6 +83,7 @@ uniform sampler2D uReflection;
 uniform float uFogDensity;
 uniform float uReflectivity;
 uniform float uWind;
+uniform vec2 uWindDir;
 uniform float uRain;
 uniform float uMist;
 uniform float uSunPower;
@@ -108,7 +111,6 @@ in vec4 vRefl;
 in vec3 vWorld;
 
 const float PI = 3.14159265;
-const vec2 WIND_DIR = vec2(0.357, 0.934);
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -188,13 +190,15 @@ void evalWindWaves(
   float aa3 = 1.0 / (1.0 + camDist * 0.11);
   float aa4 = 1.0 / (1.0 + camDist * 0.24);
 
-  vec2 wd = normalize(WIND_DIR);
+  // Wave direction = the shared slow-turning wind (same vector the vegetation
+  // sway, petal drift and rain use), so waves and leaves always agree.
+  vec2 wd = normalize(uWindDir);
   float wsp = clamp(windSpeed / 9.0, 0.18, 1.0);
   float ampScale = 0.58 + 0.9 * wsp;
 
-  // long swell (own direction, weakly wind dependent)
+  // long swell (rotated 0.4 rad off the wind, weakly wind dependent)
   float sw = 0.4 + 0.6 * wsp;
-  waveOct(p, rotv(vec2(0.28, 0.96), 0.4), 0.115, 0.055, 0.40, t, sw, 1.0, h, g, hs, mss);
+  waveOct(p, rotv(wd, 0.4), 0.115, 0.055, 0.40, t, sw, 1.0, h, g, hs, mss);
 
   // wind sea: cos-2s directional spreading about the wind
   float w0 = 0.22 + 0.78 * pow(max(cos(0.0), 0.0), 4.0);
@@ -375,19 +379,20 @@ vec2 evalKoiWakes(vec2 p, float t) {
     vec4 k = uKoi[i];
     vec2 rel = p - k.xy;
     float d2 = dot(rel, rel);
-    if (d2 > 8.5) continue;
+    // Sized for the rescaled koi (~0.6 m incl. tail): short V-wake ~0.95 m long.
+    if (d2 > 1.9) continue;
     vec2 fwd = vec2(k.z, k.w);
     vec2 right = vec2(k.w, -k.z);
     float along = -dot(rel, fwd);
-    if (along < -0.35 || along > 2.2) continue;
+    if (along < -0.12 || along > 0.95) continue;
     float side = dot(rel, right);
-    float target = 0.16 + along * 0.26;
+    float target = 0.05 + along * 0.2;
     float band = abs(side) - target;
-    float fade = smoothstep(-0.35, 0.18, along) * pow(1.0 - clamp(along / 2.2, 0.0, 1.0), 1.7);
-    float env = exp(-band * band * 12.0) * fade;
+    float fade = smoothstep(-0.12, 0.06, along) * pow(1.0 - clamp(along / 0.95, 0.0, 1.0), 1.7);
+    float env = exp(-band * band * 46.0) * fade;
     float sgn = side >= 0.0 ? 1.0 : -1.0;
-    float osc = sin(along * 7.8 - t * 4.2 + float(i) * 1.3) * 0.55 + sin(band * 11.0) * 0.45;
-    g += (right * sgn * 0.65 - fwd * 0.45) * (osc * env * 0.024);
+    float osc = sin(along * 16.0 - t * 4.6 + float(i) * 1.3) * 0.55 + sin(band * 26.0) * 0.45;
+    g += (right * sgn * 0.65 - fwd * 0.45) * (osc * env * 0.03);
   }
   return g;
 }
@@ -481,19 +486,20 @@ vec2 evalBoatWakes(vec2 p, float t, out float foamOut) {
   for (int i = 2; i < 4; i++) {
     vec4 b = uBoats[i];
     vec2 rel = p - b.xy;
-    if (dot(rel, rel) > 28.0) continue;
+    // Sized for the rescaled swans (~1.3 m body): longer, wider V-wake.
+    if (dot(rel, rel) > 56.0) continue;
     vec2 fwd = vec2(b.z, b.w);
     vec2 right = vec2(b.w, -b.z);
     float along = -dot(rel, fwd);
-    if (along < -0.6 || along > 4.4) continue;
+    if (along < -0.95 || along > 6.4) continue;
     float side = dot(rel, right);
-    float spread = 0.18 + along * 0.28;
+    float spread = 0.24 + along * 0.3;
     float band = abs(side) - spread;
-    float fade = smoothstep(-0.6, 0.25, along) * pow(1.0 - clamp(along / 4.4, 0.0, 1.0), 1.45);
-    float env = exp(-band * band * 10.0) * fade;
+    float fade = smoothstep(-0.95, 0.3, along) * pow(1.0 - clamp(along / 6.4, 0.0, 1.0), 1.45);
+    float env = exp(-band * band * 7.5) * fade;
     float sgn = side >= 0.0 ? 1.0 : -1.0;
-    float osc = sin(along * 5.2 - t * 3.6 + float(i) * 1.5);
-    g += (right * sgn * 0.72 - fwd * 0.42) * (osc * env * 0.034);
+    float osc = sin(along * 4.2 - t * 3.6 + float(i) * 1.5);
+    g += (right * sgn * 0.72 - fwd * 0.42) * (osc * env * 0.03);
     foamOut += env * 0.14 * smoothstep(-0.2, 0.6, osc);
   }
   return g;
@@ -786,6 +792,7 @@ export class Water {
         uFogDensity: { value: 0.001 },
         uReflectivity: { value: 0.5 },
         uWind: { value: 1 },
+        uWindDir: { value: new THREE.Vector2(0.357, 0.934) },
         uRain: { value: 0 },
         uMist: { value: 0 },
         uSunPower: { value: 1 },
@@ -869,6 +876,7 @@ export class Water {
     u.uMoonPower.value = env.moonPower;
     u.uLantern.value = env.lantern;
     u.uWind.value = env.wind;
+    if (env.windDir) u.uWindDir.value.set(env.windDir.x, env.windDir.z);
     u.uRain.value = env.rain;
     u.uMist.value = env.mist;
     u.uDaylight.value = clamp(env.sunDir.y * 3.0 + 0.45, 0.35, 1.0);

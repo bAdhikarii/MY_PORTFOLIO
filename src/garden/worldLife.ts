@@ -819,9 +819,13 @@ export function createWorldLife(
   /* ------------------------------------------------------------------ */
   /*  4. Pair of White Swans gliding in the front cove channel           */
   /* ------------------------------------------------------------------ */
+  // Real mute-swan proportions: the mesh is ~0.74 m body length, so 1.7 gives a
+  // ~1.26 m body (head ~1.1 m above the waterline); swan B is the smaller adult.
+  const SWAN_SCALE = 1.7;
   const swanA = buildSwan();
   const swanB = buildSwan();
-  swanB.group.scale.setScalar(0.88);
+  swanA.group.scale.setScalar(SWAN_SCALE);
+  swanB.group.scale.setScalar(SWAN_SCALE * 0.88);
   group.add(swanA.group, swanB.group);
   for (const sw of [swanA, swanB]) {
     sw.group.traverse((o) => {
@@ -980,12 +984,29 @@ export function createWorldLife(
   /*  7. Butterflies (spring/summer) & Dragonflies (summer/dusk)         */
   /* ------------------------------------------------------------------ */
   const bfCount = 16;
-  const bfGeo = new THREE.PlaneGeometry(0.11, 0.08);
+  // Rescaled insects with real bodies (were bodiless 0.22 m / 0.44 m planes).
+  // Butterflies: ~0.12 m wingspan, slim body + two antennae.
+  // Dragonflies: ~0.16 m span across FOUR wings, abdomen + thorax + head/eyes.
   const bfCols = ["#ffe26a", "#fff2f6", "#a8dcff", "#ffb074", "#d9b4ff"].map((h) => new THREE.Color(h));
+  const bfWingGeo = new THREE.PlaneGeometry(0.06, 0.05);
+  bfWingGeo.translate(-0.03, 0, 0);
+  const dfWingForeGeo = new THREE.PlaneGeometry(0.08, 0.015);
+  dfWingForeGeo.translate(-0.04, 0, 0);
+  const dfWingHindGeo = new THREE.PlaneGeometry(0.072, 0.019);
+  dfWingHindGeo.translate(-0.036, 0, 0);
+  const bugBodyMat = new THREE.MeshStandardMaterial({ color: "#2b221c", roughness: 0.85 });
+  const dfBodyMat = new THREE.MeshStandardMaterial({ color: "#1f5f5a", roughness: 0.5 });
+  const bugEyeMat = new THREE.MeshStandardMaterial({ color: "#0e1517", roughness: 0.4 });
+  const antGeo = new THREE.CylinderGeometry(0.0014, 0.0014, 0.036, 4);
+  const bfBodyGeo = new THREE.SphereGeometry(1, 7, 5);
+  const dfAbdoGeo = new THREE.SphereGeometry(1, 8, 6);
+  const dfThoraxGeo = new THREE.SphereGeometry(0.013, 7, 6);
+  const dfHeadGeo = new THREE.SphereGeometry(0.011, 7, 6);
+  const dfEyeGeo = new THREE.SphereGeometry(0.007, 6, 5);
   interface Flyer {
     root: THREE.Group;
-    wL: THREE.Mesh;
-    wR: THREE.Mesh;
+    /** Left wings first, then right wings (2 for a butterfly, 4 for a dragonfly). */
+    wings: THREE.Mesh[];
     cx: number;
     cy: number;
     cz: number;
@@ -1008,13 +1029,56 @@ export function createWorldLife(
       color: isDragonfly ? "#56d4c4" : bfCols[i % bfCols.length],
       side: THREE.DoubleSide,
     });
-    const gL = isDragonfly ? new THREE.PlaneGeometry(0.22, 0.04) : bfGeo;
-    gL.translate(isDragonfly ? -0.11 : -0.055, 0, 0);
-    const gR = gL.clone();
-    gR.scale(-1, 1, 1);
-    const wL = new THREE.Mesh(gL, mat);
-    const wR = new THREE.Mesh(gR, mat);
-    root.add(wL, wR);
+    const wings: THREE.Mesh[] = [];
+    if (isDragonfly) {
+      // Four wings: fore + hind on each side, slightly staggered along the body.
+      for (const s of [-1, 1]) {
+        for (const [geo, zOff] of [
+          [dfWingForeGeo, 0.014],
+          [dfWingHindGeo, -0.022],
+        ] as const) {
+          const wg = s < 0 ? geo : geo.clone().scale(-1, 1, 1);
+          const w = new THREE.Mesh(wg, mat);
+          w.position.set(0, 0.004, zOff);
+          root.add(w);
+          wings.push(w);
+        }
+      }
+      // Slender abdomen, thorax, head and two large compound eyes.
+      const abdo = new THREE.Mesh(dfAbdoGeo, dfBodyMat);
+      abdo.scale.set(0.0075, 0.0075, 0.052);
+      abdo.position.set(0, 0, -0.022);
+      const thorax = new THREE.Mesh(dfThoraxGeo, dfBodyMat);
+      thorax.position.set(0, 0.002, 0.02);
+      const head = new THREE.Mesh(dfHeadGeo, dfBodyMat);
+      head.position.set(0, 0.003, 0.036);
+      root.add(abdo, thorax, head);
+      for (const s of [-1, 1]) {
+        const eye = new THREE.Mesh(dfEyeGeo, bugEyeMat);
+        eye.position.set(s * 0.008, 0.007, 0.04);
+        root.add(eye);
+      }
+    } else {
+      for (const s of [-1, 1]) {
+        const wg = s < 0 ? bfWingGeo : bfWingGeo.clone().scale(-1, 1, 1);
+        const w = new THREE.Mesh(wg, mat);
+        w.position.set(0, 0.006, 0);
+        root.add(w);
+        wings.push(w);
+      }
+      // Slim body + two forward-up antennae.
+      const body = new THREE.Mesh(bfBodyGeo, bugBodyMat);
+      body.scale.set(0.007, 0.007, 0.026);
+      body.position.set(0, 0, -0.004);
+      root.add(body);
+      for (const s of [-1, 1]) {
+        const ant = new THREE.Mesh(antGeo, bugBodyMat);
+        ant.position.set(s * 0.006, 0.018, 0.036);
+        ant.rotation.x = 1.05;
+        ant.rotation.z = -s * 0.35;
+        root.add(ant);
+      }
+    }
     group.add(root);
 
     const cx = isDragonfly
@@ -1033,8 +1097,7 @@ export function createWorldLife(
         : rng.range(-5, 5);
     flyers.push({
       root,
-      wL,
-      wR,
+      wings,
       cx,
       cy: isDragonfly ? rng.range(0.55, 1.35) : rng.range(1.6, 3.8),
       cz,
@@ -1301,9 +1364,12 @@ export function createWorldLife(
         const dart = smoothstep(0.0, 0.22, cyc);
         f.root.position.set(lerp(p0x, p1x, dart) + pushX, f.cy + Math.sin(time * 2.6 + f.ph) * 0.08, lerp(p0z, p1z, dart) + pushZ);
         f.root.rotation.y = Math.atan2(p1x - p0x, p1z - p0z);
-        const flap = Math.sin(time * 48 + f.ph) * 0.32;
-        f.wL.rotation.z = flap;
-        f.wR.rotation.z = -flap;
+        // Four wings: left pair [fore, hind] then right pair; hind wings lag a touch.
+        for (let w = 0; w < f.wings.length; w++) {
+          const sgn = w < 2 ? 1 : -1;
+          const lag = w % 2 === 1 ? 0.55 : 0;
+          f.wings[w].rotation.z = sgn * Math.sin(time * 48 + f.ph + lag) * 0.32;
+        }
       } else {
         // Butterfly erratic figure-8 flutter with a smooth resting descent and wing-fan pause.
         const restCyc = (time * 0.18 + f.ph) % 1.0;
@@ -1315,9 +1381,9 @@ export function createWorldLife(
         const fy = f.cy + lerp(Math.sin(t * 2.3 + f.ph) * 0.42, -0.35, restBlend);
         f.root.position.set(fx + pushX, fy, fz + pushZ);
         if (restBlend < 0.5) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
-        const flap = lerp(Math.sin(time * 19 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, restBlend);
-        f.wL.rotation.z = flap;
-        f.wR.rotation.z = -flap;
+        const flap = lerp(Math.sin(time * 24 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, restBlend);
+        f.wings[0].rotation.z = flap;
+        f.wings[1].rotation.z = -flap;
       }
     }
   }

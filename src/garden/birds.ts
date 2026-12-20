@@ -554,6 +554,9 @@ export function createBirds(): BirdsApi {
     pitchCur: number;
   }
 
+  // The sculpted crane is ~4.1 m in wingspan (1.7× a real red-crowned crane);
+  // 0.56 brings the lead bird to ~2.3 m span (~1.0 m body) — true-to-life scale.
+  const CRANE_SCALE = 0.56;
   const craneSpecs = [
     // Lead crane + spacious V-echelon formation so every bird reads with a clean silhouette
     { leadLag: 0.0, latOffset: 0.0, altOffset: 0.45, scale: 1.04, freq: 1.12, phase: 0.0, seed: 1.1 },
@@ -615,7 +618,7 @@ export function createBirds(): BirdsApi {
     bodyPivot.add(wingL.shoulder, wingR.shoulder);
 
     root.add(bodyPivot);
-    root.scale.setScalar(spec.scale);
+    root.scale.setScalar(spec.scale * CRANE_SCALE);
     group.add(root);
 
     // Seed initial position cleanly so first frame has valid orientation

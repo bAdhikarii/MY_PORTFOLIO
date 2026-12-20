@@ -42,6 +42,12 @@ const KOI_DEEP = new THREE.Color("#c8411c");
 const KOI_WHITE = new THREE.Color("#fff1e2");
 const KOI_CREAM = new THREE.Color("#ffd9b0");
 const SNOW_BURST_COL = new THREE.Color("#f2f7ff");
+// World scale of the koi model: geometry is 1.36 m body / 1.96 m with tail, so
+// 0.30 gives a realistic 0.41–0.51 m body (0.59–0.74 m incl. tail) across the
+// 0.85–1.25 individual size range — previously 1.7–2.45 m, larger than the swans.
+const KOI_SCALE = 0.3;
+// Slower orbit than before so the smaller fish still swim at a natural pace.
+const KOI_SPEED = 0.62;
 
 function finGeo(points: number[][], cRoot: THREE.Color, cTip: THREE.Color, axis: 0 | 1 | 2, span: number) {
   const pos = new Float32Array(points.length * 3);
@@ -207,7 +213,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     pectR.position.set(0.11, -0.08, 0.18);
     pectR.scale.x = -1;
     g.add(body, tail, pectL, pectR);
-    g.scale.setScalar(p.scale);
+    g.scale.setScalar(p.scale * KOI_SCALE);
     group.add(g);
     kois.push({ g, tail, body, pectL, pectR, ...p, ph: rng.range(0, TAU), fx: 0, fz: 0, fvx: 0, fvz: 0 });
     koiStates.push(new THREE.Vector4(0, 0, 0, 1));
@@ -518,7 +524,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     for (let i = 0; i < kois.length; i++) {
       const f = kois[i];
       const burst = 0.72 + 0.38 * Math.pow(Math.max(0, Math.sin(time * 0.55 + f.ph * 1.7)), 1.8);
-      const th = f.theta0 + f.dir * f.speed * (time + 0.35 * Math.sin(time * 0.42 + f.ph));
+      const th = f.theta0 + f.dir * f.speed * KOI_SPEED * (time + 0.35 * Math.sin(time * 0.42 + f.ph));
       const wob = Math.sin(th * 2 + f.ph) * 0.24;
       let x = f.cx + Math.cos(th) * (f.rx + wob);
       let z = f.cz + Math.sin(th) * (f.rz + wob * 0.7) + Math.sin(time * 0.4 + f.ph) * 0.18;
@@ -569,12 +575,13 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       z += f.fz;
       // Smoothed startle level (drives dive depth, tail speed, swim beat).
       const scareSm = clamp(Math.hypot(f.fx, f.fz) * 0.72, 0, 1);
-      let y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05 - scareSm * 0.12;
-      if (feedPull > 0) y += feedPull * (0.13 + Math.sin(time * 3.1 + i * 1.7) * 0.025);
+      // Rescaled koi swim just under the surface (half-height ≈ 6 cm at KOI_SCALE).
+      let y = -0.095 + Math.sin(time * 0.95 + f.ph) * 0.03 - scareSm * 0.12;
+      if (feedPull > 0) y += feedPull * (0.075 + Math.sin(time * 3.1 + i * 1.7) * 0.02);
       let pitch = 0;
       if (i === leapIdx && leapProgress >= 0) {
         const arc = Math.sin(leapProgress * Math.PI);
-        y += arc * 0.92;
+        y += arc * 0.5;
         pitch = -Math.cos(leapProgress * Math.PI) * 0.65;
         if (leapProgress > 0.85 && !splashedThisLeap) {
           splashedThisLeap = true;
@@ -590,7 +597,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       f.g.rotation.x = pitch;
       f.g.rotation.y = heading;
       f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
-      const swim = time * (4.6 * burst + scareSm * 4.5) + f.ph;
+      const swim = time * (6.2 * burst + scareSm * 5.2) + f.ph;
       f.tail.rotation.y = Math.sin(swim) * (0.48 + scareSm * 0.25);
       f.body.rotation.y = Math.sin(swim + 1.35) * 0.085;
       f.pectL.rotation.y = 0.22 + Math.sin(swim * 0.5) * 0.16;

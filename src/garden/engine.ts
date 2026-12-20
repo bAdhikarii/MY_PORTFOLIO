@@ -6,6 +6,7 @@ import {
   createAtmo,
   evaluateAtmosphere,
   targetWeather,
+  windDirection,
   type WeatherName,
   type QualityName,
   type WeatherVec,
@@ -225,8 +226,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const houseProxy = makeProxy(new THREE.BoxGeometry(9.5, 7.5, 8.5), "house", ESTATE.x, ESTATE.houseY + 3.2, ESTATE.z + ESTATE.houseZ);
   const boatProxy = makeProxy(new THREE.BoxGeometry(1.3, 0.8, 2.9), "boat", ESTATE.x, 0.35, ESTATE.z);
   const keeperProxy = makeProxy(new THREE.CylinderGeometry(0.75, 0.85, 1.9, 8), "keeper", 0, 1, 0);
-  const swanProxyA = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
-  const swanProxyB = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
+  // Sized for the rescaled swans (~1.26 m body, head ~1.1 m above water).
+  const swanProxyA = makeProxy(new THREE.SphereGeometry(1.15, 8, 6), "swan", 0, 0.55, 0);
+  const swanProxyB = makeProxy(new THREE.SphereGeometry(1.15, 8, 6), "swan", 0, 0.55, 0);
   // Lanterns & wind chime (knock to ring / click to toggle light).
   const pavLanternProxy = makeProxy(
     new THREE.SphereGeometry(0.5, 8, 6),
@@ -923,6 +925,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       moonPower: atmo.moonIntensity * lerp(0.35, 1.0, atmo.moonVis),
       lantern: atmo.lantern,
       wind: atmo.wind,
+      windDir: windDirection(time),
       rain: atmo.rain,
       mist: atmo.mist,
       foamColor,
@@ -1025,8 +1028,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const bs = estate.boatState;
     boatProxy.position.set(bs.x, 0.35, bs.y);
     boatProxy.rotation.y = Math.atan2(bs.z, bs.w);
-    swanProxyA.position.set(worldLife.wakeStates[1].x, 0.3, worldLife.wakeStates[1].y);
-    swanProxyB.position.set(worldLife.wakeStates[2].x, 0.3, worldLife.wakeStates[2].y);
+    swanProxyA.position.set(worldLife.wakeStates[1].x, 0.55, worldLife.wakeStates[1].y);
+    swanProxyB.position.set(worldLife.wakeStates[2].x, 0.55, worldLife.wakeStates[2].y);
 
     fauna.update({
       time,
