@@ -44,6 +44,28 @@ interface BoneRecord {
   restLocalPos: THREE.Vector3;
 }
 
+/** Skeleton measurements taken from the loaded GLB in its rest pose (metres,
+ *  in keeper-root space after scaling). Used to derive IK reach & seat offsets
+ *  from the real rig instead of the procedural fallback body's proportions. */
+export interface RigMetrics {
+  upperArmL: number;
+  lowerArmL: number;
+  upperArmR: number;
+  lowerArmR: number;
+  thighL: number;
+  shinL: number;
+  thighR: number;
+  shinR: number;
+  /** Lateral shoulder-joint offset from the spine axis (half shoulder width). */
+  shoulderHalfW: number;
+  /** Rest-pose shoulder height above the sole plane. */
+  shoulderRestY: number;
+  /** Rest-pose hip (Hips bone) height above the sole plane. */
+  hipsRestY: number;
+  /** Scaled overall height of the rig. */
+  height: number;
+}
+
 export interface AvatarRig {
   root: THREE.Group;
   isReady: () => boolean;
@@ -52,6 +74,8 @@ export interface AvatarRig {
   onReady: (cb: () => void) => void;
   createBoneSocket: (boneName: string, offset?: THREE.Vector3) => THREE.Group | null;
   getBoneWorldPosition: (boneName: string, out: THREE.Vector3) => boolean;
+  /** Measured skeleton proportions of the loaded GLB (null until it has loaded). */
+  getMetrics: () => RigMetrics | null;
   applyPose: (pose: AvatarPose, time: number, dt: number) => void;
 }
 
@@ -72,6 +96,7 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
   let readyCbs: Array<() => void> = [];
   let modelScale = 1;
   let baseHipsY = 0;
+  let metrics: RigMetrics | null = null;
 
   // Measured at load: how many radians to lower Left/Right arms from A-pose to relaxed sides
   let restArmDropL = 0;
@@ -138,6 +163,15 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
         qLocalDelta.setFromAxisAngle(vAxis, amt * (seg === "1" ? 0.65 : 0.85));
         rec.bone.quaternion.copy(rec.restLocalQ).multiply(qLocalDelta);
       }
+    }
+    // Thumb: opposes across the palm with a tilted axis so grips read as a
+    // real hand wrap instead of a four-finger mitten curl.
+    for (const seg of ["1", "2", "3"]) {
+      const rec = bones.get(`${side}HandThumb${seg}`);
+      if (!rec) continue;
+      vAxis.set(0.3 * sign, 0, sign).normalize().applyQuaternion(rec.invRestWorldQ);
+      qLocalDelta.setFromAxisAngle(vAxis, amt * (seg === "1" ? 0.42 : 0.68));
+      rec.bone.quaternion.copy(rec.restLocalQ).multiply(qLocalDelta);
     }
   }
 
@@ -235,6 +269,55 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
         restArmDropR = Math.max(0, angleFromDown - 0.14);
       }
 
+      // Measure the real skeleton (keeper-root space, scaled world metres).
+      // All bone positions are converted through root.worldToLocal so the
+      // result is independent of where the keeper happens to be standing.
+      {
+        root.updateMatrixWorld(true);
+        const gp = (name: string, out: THREE.Vector3) => {
+          const rec = bones.get(name);
+          if (!rec) return false;
+          rec.bone.getWorldPosition(out);
+          root.worldToLocal(out);
+          return true;
+        };
+        const p0 = new THREE.Vector3();
+        const p1 = new THREE.Vector3();
+        const p2 = new THREE.Vector3();
+        const chain = (aName: string, bName: string, cName: string) => {
+          const okA = gp(aName, p0);
+          const okB = gp(bName, p1);
+          const okC = gp(cName, p2);
+          return {
+            l1: okA && okB ? p0.distanceTo(p1) : 0,
+            l2: okB && okC ? p1.distanceTo(p2) : 0,
+          };
+        };
+        const armL = chain("LeftArm", "LeftForeArm", "LeftHand");
+        const armR = chain("RightArm", "RightForeArm", "RightHand");
+        const legL = chain("LeftUpLeg", "LeftLeg", "LeftFoot");
+        const legR = chain("RightUpLeg", "RightLeg", "RightFoot");
+        const okLA = gp("LeftArm", p0);
+        const okRA = gp("RightArm", p1);
+        const shoulderHalfW = okLA && okRA ? Math.abs(p1.x - p0.x) * 0.5 : 0.228;
+        const shoulderRestY = okLA && okRA ? (p0.y + p1.y) * 0.5 : 0;
+        const okHips = gp("Hips", p2);
+        metrics = {
+          upperArmL: armL.l1 || 0.295,
+          lowerArmL: armL.l2 || 0.295,
+          upperArmR: armR.l1 || 0.295,
+          lowerArmR: armR.l2 || 0.295,
+          thighL: legL.l1 || 0.41,
+          shinL: legL.l2 || 0.38,
+          thighR: legR.l1 || 0.41,
+          shinR: legR.l2 || 0.38,
+          shoulderHalfW: shoulderHalfW || 0.228,
+          shoulderRestY,
+          hipsRestY: okHips ? p2.y : baseHipsY,
+          height: targetHeight,
+        };
+      }
+
       ready = true;
       fadeT = 0;
       fading = true;
@@ -313,8 +396,19 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
     applyCharEuler("RightLeg", pose.legRKneeX, 0, 0);
     applyCharEuler("LeftFoot", pose.legLAnkleX, 0, 0);
     applyCharEuler("RightFoot", pose.legRAnkleX, 0, 0);
+    // Toe joints roll through toe-off: as the ankle plantar-flexes (negative),
+    // the toes bend up against the ground; on heel strike they relax flat.
+    applyCharEuler("LeftToeBase", clamp(-pose.legLAnkleX * 0.9, -0.08, 0.45), 0, 0);
+    applyCharEuler("RightToeBase", clamp(-pose.legRAnkleX * 0.9, -0.08, 0.45), 0, 0);
 
     // 5. Arms (relaxed A-pose correction baked in cleanly!)
+    // Clavicles follow arm elevation: the shoulder lifts slightly as the arm
+    // raises (wave, rowing pull, lantern hold) instead of the arm pivoting on
+    // a frozen shoulder girdle.
+    const liftL = clamp(-pose.armLShX * 0.16, -0.05, 0.24);
+    const liftR = clamp(-pose.armRShX * 0.16, -0.05, 0.24);
+    applyCharEuler("LeftShoulder", 0, 0, -liftL);
+    applyCharEuler("RightShoulder", 0, 0, liftR);
     applyCharEuler("LeftArm", pose.armLShX, pose.armLShY, restArmDropL + pose.armLShZ * 0.6);
     applyCharEuler("RightArm", pose.armRShX, pose.armRShY, restArmDropR + pose.armRShZ * 0.6);
     applyCharEuler("LeftForeArm", pose.armLElX, 0, 0);
@@ -375,6 +469,7 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
     },
     createBoneSocket,
     getBoneWorldPosition,
+    getMetrics: () => metrics,
     applyPose,
   };
 }

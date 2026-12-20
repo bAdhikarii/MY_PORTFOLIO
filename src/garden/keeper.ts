@@ -1545,6 +1545,28 @@ export function createKeeper(): KeeperApi {
   const shoulderOriginL = new THREE.Vector3(-0.228, 0.46, 0);
   const shoulderOriginR = new THREE.Vector3(0.228, 0.46, 0);
 
+  // GLB-measured rig proportions: once the real avatar reports its skeleton
+  // metrics, IK reach (arm bone lengths), shoulder origins and the hip height
+  // used for seat offsets are derived from the loaded rig instead of the
+  // procedural fallback body's constants. Until then the constants apply.
+  let rigArmUpper = UPPER_ARM_LEN;
+  let rigArmLower = LOWER_ARM_LEN;
+  let rigHipsRest = HIP_REST_Y;
+  let rigMetricsSynced = false;
+  function syncRigMetrics() {
+    if (rigMetricsSynced) return;
+    const m = avatar.getMetrics();
+    if (!m) return;
+    rigMetricsSynced = true;
+    rigArmUpper = (m.upperArmL + m.upperArmR) * 0.5;
+    rigArmLower = (m.lowerArmL + m.lowerArmR) * 0.5;
+    // Shoulder joint in torso space (the procedural torso pivot sits 0.02 above Hips).
+    const aboveHips = Math.max(0.22, m.shoulderRestY - m.hipsRestY);
+    shoulderOriginL.set(-m.shoulderHalfW, 0.02 + aboveHips, 0);
+    shoulderOriginR.set(m.shoulderHalfW, 0.02 + aboveHips, 0);
+    rigHipsRest = m.hipsRestY;
+  }
+
   let tHipsY = HIP_REST_Y;
   let tHipsRotZ = 0;
   let tHipsYaw = 0;
@@ -1604,7 +1626,9 @@ export function createKeeper(): KeeperApi {
       const smile = greetTimer > 0 ? 0.9 : chore === "tea_break" && state === "perform_chore" ? 0.48 : 0.02;
       avatar.applyPose(
         {
-          hipsOffsetY: hips.position.y - HIP_REST_Y,
+          // Seat/stand offsets are measured from the GLB's own rest hip height so
+          // the rig's pelvis lands where the procedural hips were authored to sit.
+          hipsOffsetY: hips.position.y - rigHipsRest,
           hipsYaw: hips.rotation.y,
           hipsRoll: hips.rotation.z,
           torsoX: torso.rotation.x,
@@ -1992,6 +2016,7 @@ export function createKeeper(): KeeperApi {
     envWind = wind;
     envSkiff = env.skiffState;
     envSwans = env.swanStates;
+    syncRigMetrics();
     stateT += dt;
     const breath = Math.sin(time * 1.45);
     const rainHuddle = clamp((rain - 0.1) * 1.2 + Math.max(0, wind - 1.1) * 0.4, 0, 1);
@@ -2159,7 +2184,7 @@ export function createKeeper(): KeeperApi {
       // Symmetric 2-bone Arm IK: Port oar -> Port hand (+X), Starboard oar -> Starboard hand (-X)!
       const handleWorldL = tmpV1.copy(oarHandleLocalL).applyMatrix4(oarPivotL.matrixWorld);
       const handleInTorsoL = tmpV2.copy(handleWorldL).applyMatrix4(invTorso);
-      solveArmIK(shoulderOriginR, handleInTorsoL, UPPER_ARM_LEN, LOWER_ARM_LEN, 1, tmpEulS, tmpEulE);
+      solveArmIK(shoulderOriginR, handleInTorsoL, rigArmUpper, rigArmLower, 1, tmpEulS, tmpEulE);
       tArmRShX = tmpEulS.x;
       tArmRShY = tmpEulS.y;
       tArmRShZ = tmpEulS.z;
@@ -2167,7 +2192,7 @@ export function createKeeper(): KeeperApi {
 
       const handleWorldR = tmpV1.copy(oarHandleLocalR).applyMatrix4(oarPivotR.matrixWorld);
       const handleInTorsoR = tmpV2.copy(handleWorldR).applyMatrix4(invTorso);
-      solveArmIK(shoulderOriginL, handleInTorsoR, UPPER_ARM_LEN, LOWER_ARM_LEN, -1, tmpEulS, tmpEulE);
+      solveArmIK(shoulderOriginL, handleInTorsoR, rigArmUpper, rigArmLower, -1, tmpEulS, tmpEulE);
       tArmLShX = tmpEulS.x;
       tArmLShY = tmpEulS.y;
       tArmLShZ = tmpEulS.z;
