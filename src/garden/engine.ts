@@ -179,7 +179,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(rain.group);
   const lilies = createLilies(detail);
   scene.add(lilies.group);
-  const worldLife = createWorldLife(detail);
+  const worldLife = createWorldLife(detail, {
+    onWaterRipple: (x, z, s) => spawnRipple(x, z, s),
+  });
   scene.add(worldLife.group);
 
   const sky = createSky();
@@ -404,6 +406,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const pickables: THREE.Object3D[] = [
     pavilion.group,
     estate.group,
+    worldLife.group,
     terrain.mesh,
     treeProxy,
     ...terrain.rocks,
@@ -448,6 +451,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
         cbs.onWater?.(0.75);
+        return;
+      }
+      if (kind === "keeper") {
+        worldLife.greetKeeper();
+        cbs.onHall?.();
         return;
       }
       if (kind === "house") {
@@ -678,6 +686,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       foamColor,
       koiStates: fauna.koiStates,
       boatStates: [estate.boatState, ...worldLife.wakeStates],
+      sampanSpeed: worldLife.getSampanSpeed(),
       houseLanternPos: estate.houseLanternWorld,
       dockLanternPos: estate.dockLanternWorld,
       bridgeLanternPos: worldLife.bridgeLanternWorld,
@@ -719,7 +728,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
     updateCamera(dt);
 
-    pavilion.update(time, atmo.lantern, atmo.wind);
+    const lb = worldLife.getLanternBoost();
+    pavilion.update(time, atmo.lantern, atmo.wind, lb.pavilion);
     terrain.update(time, seasonW, seasonW[3]);
     flora.update(time, seasonW, atmo.wind, growth);
     blooms.update(time, seasonW, atmo.wind, growth);
@@ -739,8 +749,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const effectiveWet = wetness * (1 - frozen);
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
-    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth);
-    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, effectiveWet, atmo.daylight);
+    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen());
+    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position);
 
     fauna.update({
       time,
@@ -750,6 +760,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       rain: rainAmt,
       snow: snowAmt,
       night,
+      boatPos: worldLife.wakeStates[0],
     });
 
     birds.update({

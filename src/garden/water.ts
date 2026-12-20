@@ -32,7 +32,7 @@ import { SKY_DECLS, SKY_FN, type SkyUniforms } from "./sky";
  */
 
 const MAX_RIPPLES = 8;
-const MAX_KOI = 8;
+const MAX_KOI = 10;
 
 export interface WaterEnv {
   time: number;
@@ -54,6 +54,7 @@ export interface WaterEnv {
   foamColor: THREE.Color;
   koiStates?: THREE.Vector4[]; // (x, z, headingSin, headingCos)
   boatStates?: THREE.Vector4[]; // [mooredSkiff, driftingSampan, swanA, swanB]
+  sampanSpeed?: number; // 0 = moored lapping ring, ~1.0 = full Kelvin V-wake & bow foam
   houseLanternPos?: THREE.Vector3;
   dockLanternPos?: THREE.Vector3;
   bridgeLanternPos?: THREE.Vector3;
@@ -96,8 +97,9 @@ uniform vec3 uDockLanternPos;
 uniform vec3 uBridgeLanternPos;
 uniform vec3 uWaterfallPos;
 uniform vec4 uRipples[8];
-uniform vec4 uKoi[8];
+uniform vec4 uKoi[10];
 uniform vec4 uBoats[4];
+uniform float uSampanSpeed;
 uniform vec2 uReflTexel;
 ${SKY_DECLS}
 ${SKY_FN}
@@ -369,7 +371,7 @@ vec2 evalInteractiveRipples(vec2 p, float t, out float glintOut) {
 /* ------------------------------------------------------------------ */
 vec2 evalKoiWakes(vec2 p, float t) {
   vec2 g = vec2(0.0);
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < 10; i++) {
     vec4 k = uKoi[i];
     vec2 rel = p - k.xy;
     float d2 = dot(rel, rel);
@@ -391,43 +393,108 @@ vec2 evalKoiWakes(vec2 p, float t) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Boat & waterfowl wakes + moored skiff hull lapping ring            */
+/*  Kelvin boat wakes, stern oar wash, bow crest & hull lapping rings  */
 /* ------------------------------------------------------------------ */
 vec2 evalBoatWakes(vec2 p, float t, out float foamOut) {
   vec2 g = vec2(0.0);
   foamOut = 0.0;
-  // [0]: moored skiff gentle lapping oval ring
+
+  // [0]: moored skiff gentle lapping oval ring with organic water breakup
   vec4 mb = uBoats[0];
   vec2 mr = p - mb.xy;
-  if (dot(mr, mr) < 18.0) {
+  if (dot(mr, mr) < 20.0) {
     vec2 mfwd = vec2(mb.z, mb.w);
     vec2 mright = vec2(mb.w, -mb.z);
-    float dEll = length(vec2(dot(mr, mright) / 0.85, dot(mr, mfwd) / 1.75));
-    float ring = exp(-pow(dEll - (1.05 + 0.16 * sin(t * 1.15)), 2.0) * 14.0);
-    g += normalize(mr + vec2(1e-4)) * sin(dEll * 18.0 - t * 2.4) * ring * 0.032;
-    foamOut += smoothstep(0.6, 1.0, ring) * 0.08;
+    float dEll = length(vec2(dot(mr, mright) / 0.88, dot(mr, mfwd) / 1.82));
+    float ring = exp(-pow(dEll - (1.04 + 0.14 * sin(t * 1.15)), 2.0) * 14.0);
+    float ring2 = exp(-pow(dEll - (1.42 + 0.16 * sin(t * 1.15 - 1.2)), 2.0) * 10.0) * 0.55;
+    float breakup = 0.55 + 0.45 * vnoise(p * 3.1 + vec2(t * 0.22, -t * 0.18));
+    g += normalize(mr + vec2(1e-4)) * sin(dEll * 18.0 - t * 2.5) * (ring + ring2) * 0.036;
+    foamOut += smoothstep(0.55, 1.0, ring) * 0.09 * breakup;
   }
-  // [1..3]: moving sampan & swans V-wakes
-  for (int i = 1; i < 4; i++) {
+
+  // [1]: Keeper's sampan — true speed-scaled Kelvin V-wake + transverse stern waves + bow crest + lacy oar wash!
+  {
+    vec4 b = uBoats[1];
+    vec2 rel = p - b.xy;
+    if (dot(rel, rel) < 165.0) {
+      vec2 fwd = vec2(b.z, b.w);
+      vec2 right = vec2(b.w, -b.z);
+      float along = -dot(rel, fwd); // negative ahead of boat center, positive behind stern
+      float side = dot(rel, right);
+      float spd = clamp(uSampanSpeed, 0.0, 1.5);
+      float moving = smoothstep(0.05, 0.42, spd);
+
+      // Moored lapping ring when docked/stopped
+      if (moving < 0.99) {
+        float dEll = length(vec2(side / 0.92, along / 2.28));
+        float mRing = exp(-pow(dEll - (1.02 + 0.12 * sin(t * 1.05 + 0.8)), 2.0) * 15.0);
+        g += normalize(rel + vec2(1e-4)) * sin(dEll * 17.0 - t * 2.2) * mRing * 0.036 * (1.0 - moving);
+        foamOut += smoothstep(0.55, 1.0, mRing) * 0.08 * (1.0 - moving);
+      }
+
+      if (moving > 0.01 && along > -2.6 && along < 12.2) {
+        // 1. Sharp bow displacement crest hugging the curved prow cutwater (-2.3..+0.4)
+        float bowZone = smoothstep(-2.45, -1.85, along) * (1.0 - smoothstep(-0.3, 1.2, along));
+        float hullHalf = max(0.08, 0.62 * smoothstep(-2.25, -0.5, along));
+        float bowDist = abs(abs(side) - hullHalf);
+        float bowCrest = exp(-bowDist * bowDist * 16.0) * bowZone;
+        float bowNoise = 0.6 + 0.4 * vnoise(p * 4.5 - fwd * t * 1.4);
+        float bowSgn = side >= 0.0 ? 1.0 : -1.0;
+        g += (right * bowSgn * 0.85 + fwd * 0.48) * bowCrest * 0.12 * moving;
+        foamOut += bowCrest * 0.52 * bowNoise * moving;
+
+        // 2. Diverging Kelvin cusp V-arms (~19.5° half angle -> tan ≈ 0.355)
+        float maxAlong = 11.8;
+        float distStern = max(0.0, along + 1.85);
+        float cusp = 0.24 + distStern * 0.355;
+        float band = abs(side) - cusp;
+        float armFade = smoothstep(-1.95, 0.0, along) * pow(1.0 - clamp(along / maxAlong, 0.0, 1.0), 1.35);
+        float armEnv = exp(-band * band * 2.8) * armFade;
+        float armEnvInner = exp(-pow(band + 0.52, 2.0) * 5.2) * armFade * 0.62;
+        float armOsc = sin(band * 5.4 - t * 3.8 + along * 0.9);
+        float armOsc2 = sin((band + 0.52) * 7.2 - t * 4.4);
+        g += (right * bowSgn * 0.78 - fwd * 0.46) * ((armOsc * armEnv + armOsc2 * armEnvInner) * 0.115 * moving);
+        float lacy = smoothstep(0.28, 0.82, vnoise(p * 2.8 + vec2(-t * 0.3, t * 0.22)));
+        foamOut += (armEnv * smoothstep(-0.1, 0.75, armOsc) * 0.38 + armEnvInner * 0.18) * (0.45 + 0.55 * lacy) * moving;
+
+        // 3. Transverse rolling stern wavelets inside the V-cone
+        float inCone = smoothstep(cusp + 0.25, cusp - 0.55, abs(side));
+        float transFade = smoothstep(1.2, 2.4, along) * (1.0 - smoothstep(4.0, 11.0, along));
+        float transWave = sin(along * 4.6 - t * 3.5);
+        g -= fwd * (transWave * inCone * transFade * 0.068 * moving);
+        foamOut += max(0.0, transWave) * inCone * transFade * 0.12 * lacy * moving;
+
+        // 4. Turbulent frothy stern oar-wash trail dissolving behind the transom
+        float washWidth = 0.36 + max(0.0, along - 1.5) * 0.14;
+        float washEnv = exp(-(side * side) / max(0.08, washWidth * washWidth))
+          * smoothstep(1.3, 2.05, along)
+          * pow(1.0 - clamp((along - 1.3) / 8.8, 0.0, 1.0), 1.6);
+        float swirl = vnoise(vec2(side * 3.8 + sin(along * 2.0 + t * 1.4) * 0.4, along * 2.6 - t * 1.9));
+        g += vec2(sin(along * 3.1 - t * 2.5), cos(side * 5.2 + t * 2.0)) * washEnv * 0.032 * moving;
+        foamOut += washEnv * smoothstep(0.32, 0.85, swirl) * 0.44 * moving;
+      }
+    }
+  }
+
+  // [2..3]: graceful gliding swans V-wakes
+  for (int i = 2; i < 4; i++) {
     vec4 b = uBoats[i];
     vec2 rel = p - b.xy;
-    float d2 = dot(rel, rel);
-    float maxD2 = (i == 1) ? 95.0 : 28.0;
-    if (d2 > maxD2) continue;
+    if (dot(rel, rel) > 28.0) continue;
     vec2 fwd = vec2(b.z, b.w);
     vec2 right = vec2(b.w, -b.z);
     float along = -dot(rel, fwd);
-    float maxAlong = (i == 1) ? 8.5 : 4.2;
-    if (along < -1.1 || along > maxAlong) continue;
+    if (along < -0.6 || along > 4.4) continue;
     float side = dot(rel, right);
-    float spread = (i == 1) ? 0.55 + along * 0.34 : 0.18 + along * 0.28;
+    float spread = 0.18 + along * 0.28;
     float band = abs(side) - spread;
-    float fade = smoothstep(-1.1, 0.3, along) * pow(1.0 - clamp(along / maxAlong, 0.0, 1.0), 1.45);
-    float env = exp(-band * band * (i == 1 ? 3.2 : 10.0)) * fade;
+    float fade = smoothstep(-0.6, 0.25, along) * pow(1.0 - clamp(along / 4.4, 0.0, 1.0), 1.45);
+    float env = exp(-band * band * 10.0) * fade;
     float sgn = side >= 0.0 ? 1.0 : -1.0;
     float osc = sin(along * 5.2 - t * 3.6 + float(i) * 1.5);
-    g += (right * sgn * 0.72 - fwd * 0.42) * (osc * env * (i == 1 ? 0.085 : 0.032));
-    foamOut += env * (i == 1 ? 0.32 : 0.12) * smoothstep(-0.2, 0.6, osc);
+    g += (right * sgn * 0.72 - fwd * 0.42) * (osc * env * 0.034);
+    foamOut += env * 0.14 * smoothstep(-0.2, 0.6, osc);
   }
   return g;
 }
@@ -735,6 +802,7 @@ export class Water {
         uRipples: { value: this.ripples },
         uKoi: { value: this.koiStates },
         uBoats: { value: this.boatStates },
+        uSampanSpeed: { value: 0 },
       },
       vertexShader: vert,
       fragmentShader: frag,
@@ -814,6 +882,7 @@ export class Water {
         if (env.boatStates[i]) this.boatStates[i].copy(env.boatStates[i]);
       }
     }
+    u.uSampanSpeed.value = env.sampanSpeed ?? 0;
     if (env.houseLanternPos) u.uHouseLanternPos.value.copy(env.houseLanternPos);
     if (env.dockLanternPos) u.uDockLanternPos.value.copy(env.dockLanternPos);
     if (env.bridgeLanternPos) u.uBridgeLanternPos.value.copy(env.bridgeLanternPos);

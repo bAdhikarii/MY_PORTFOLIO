@@ -726,6 +726,11 @@ export function createBirds(): BirdsApi {
     sharedUniforms.uFogDensity.value = env.fogDensity;
     sharedUniforms.uNight.value = night;
 
+    // At deep night cranes roost/glide softly out toward the misty horizon
+    const roostFade = 1.0 - smoothstep(0.55, 0.92, night);
+    group.visible = roostFade > 0.03;
+    if (!group.visible) return;
+
     // Flock advances smoothly along soaring curve; slightly brisker in wind/rain
     const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35);
     flockS += dt * speed;

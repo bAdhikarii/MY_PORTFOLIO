@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES } from "./config";
+import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
 import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
 
@@ -46,12 +46,13 @@ export function islandHeight(x: number, z: number) {
   return h;
 }
 
-/** Is this spot usable for small planting? (avoids the pavilion and stair) */
+/** Is this spot usable for small planting? (avoids the pavilion, stair, and village roads!) */
 export function canPlant(x: number, z: number, margin = 0.25) {
   const dp = Math.hypot(x - PAVILION.x, z - PAVILION.z);
   if (dp < 2.55 + margin) return false;
   const st = stairLocal(x, z);
   if (st.t > -0.08 && st.t < 1.08 && st.d < STAIR.width * 0.5 + 0.25 + margin) return false;
+  if (isOnIsland1Road(x, z, margin * 0.55)) return false;
   return true;
 }
 
@@ -439,9 +440,10 @@ export function createTerrain(): TerrainApi {
     { x: 6.3, z: -4.5, sx: 1.05, sy: 0.58, sz: 0.9, sink: 0.45, detail: 2 },
   ];
   shoreRocks.forEach((r, i) => {
-    // never let a boulder cover the stair treads (reference: clean pale path)
+    // NEVER let any boulder encroach on the stair treads, the stair-to-dock transition, the Island 1 boat dock, OR the Moon Bridge road!
     const sl = stairLocal(r.x, r.z);
-    if (sl.t > -0.12 && sl.t < 1.18 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.44 + 0.2) return;
+    if (sl.t > -0.15 && sl.t < 2.2 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.65 + 0.35) return;
+    if (isOnIsland1Road(r.x, r.z, Math.max(r.sx, r.sz) * 0.62 + 0.28)) return;
     const k = 0.88;
     addRock({ ...r, sx: r.sx * k, sy: r.sy * k, sz: r.sz * k }, 100 + i * 7);
   });
@@ -462,7 +464,8 @@ export function createTerrain(): TerrainApi {
   ];
   topRocks.forEach((r, i) => {
     const sl = stairLocal(r.x, r.z);
-    if (sl.t > -0.12 && sl.t < 1.18 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.5 + 0.2) return;
+    if (sl.t > -0.15 && sl.t < 2.2 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.65 + 0.35) return;
+    if (isOnIsland1Road(r.x, r.z, Math.max(r.sx, r.sz) * 0.62 + 0.28)) return;
     addRock(r, 400 + i * 5);
   });
 
@@ -474,9 +477,10 @@ export function createTerrain(): TerrainApi {
     const u = rng.range(0.865, 0.995);
     const x = Math.cos(th) * RX * e * u;
     const z = Math.sin(th) * RZ * e * u;
-    if (stairLocal(x, z).d < 1.25 && stairLocal(x, z).t > -0.05 && stairLocal(x, z).t < 1.1) continue;
+    if (stairLocal(x, z).d < 1.55 && stairLocal(x, z).t > -0.1 && stairLocal(x, z).t < 2.15) continue;
     const y = Math.max(islandHeight(x, z), -0.08);
     const rad = rng.range(0.45, 0.95);
+    if (isOnIsland1Road(x, z, rad * 0.65 + 0.25)) continue;
     const g = rockGeometry(700 + i * 3, rad, rad * rng.range(0.5, 0.85), rad * rng.range(0.7, 1.0), 1, 1.25);
     const cAttr = g.attributes.color as THREE.BufferAttribute;
     const tv = new Float32Array(cAttr.count);
