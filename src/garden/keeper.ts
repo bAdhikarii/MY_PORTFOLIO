@@ -491,31 +491,94 @@ export function createKeeper(): KeeperApi {
 
   // Dynamic docking mooring rope (only visible when tied to pier!)
   const dockRopeMat = new THREE.MeshStandardMaterial({ color: "#b6986d", roughness: 0.94 });
+  const ROPE_SEG = 10;
+  const ROPE_RAD = 5;
+  const ROPE_R = 0.02;
+  // Geometry + buffers are built ONCE and rewritten in place. The old code
+  // allocated (and disposed) a fresh TubeGeometry on every call, which ran
+  // every frame while the keeper was ashore — constant GC churn.
+  const dockRopeGeo = new THREE.BufferGeometry();
+  {
+    const count = (ROPE_SEG + 1) * (ROPE_RAD + 1);
+    dockRopeGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    dockRopeGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+    const uv = new Float32Array(count * 2);
+    for (let i = 0; i <= ROPE_SEG; i++) {
+      for (let j = 0; j <= ROPE_RAD; j++) {
+        const k = i * (ROPE_RAD + 1) + j;
+        uv[k * 2] = i / ROPE_SEG;
+        uv[k * 2 + 1] = j / ROPE_RAD;
+      }
+    }
+    dockRopeGeo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    // Same face winding as THREE.TubeGeometry so the rope keeps its shading.
+    const idx: number[] = [];
+    for (let j = 1; j <= ROPE_SEG; j++) {
+      for (let i = 1; i <= ROPE_RAD; i++) {
+        const a = (ROPE_RAD + 1) * (j - 1) + (i - 1);
+        const b = (ROPE_RAD + 1) * j + (i - 1);
+        const c = (ROPE_RAD + 1) * j + i;
+        const d = (ROPE_RAD + 1) * (j - 1) + i;
+        idx.push(a, b, d, b, c, d);
+      }
+    }
+    dockRopeGeo.setIndex(idx);
+  }
   let dockRopeMesh: THREE.Mesh | null = null;
   const dockCleatWorld = new THREE.Vector3(
     dockToWorld(-0.68, 0.2, 4.7).x,
     dockToWorld(-0.68, 0.2, 4.7).y,
     dockToWorld(-0.68, 0.2, 4.7).z
   );
+  const _ropeProw = new THREE.Vector3();
+  const _ropeMid = new THREE.Vector3();
+  const _ropeP = new THREE.Vector3();
+  const _ropeN = new THREE.Vector3();
+  const _ropeCurve = new THREE.CatmullRomCurve3([dockCleatWorld.clone(), new THREE.Vector3(), new THREE.Vector3()]);
+  const _ropeLastProw = new THREE.Vector3(1e9, 1e9, 1e9);
   function updateDockRope(visible: boolean) {
     if (!visible) {
       if (dockRopeMesh) dockRopeMesh.visible = false;
       return;
     }
     sampan.updateMatrix();
-    const prowW = new THREE.Vector3(0, 0.72, 2.22).applyMatrix4(sampan.matrix);
-    const mid = dockCleatWorld.clone().lerp(prowW, 0.5);
-    mid.y -= 0.18;
-    const curve = new THREE.CatmullRomCurve3([dockCleatWorld, mid, prowW]);
-    const geo = new THREE.TubeGeometry(curve, 10, 0.02, 5, false);
+    _ropeProw.set(0, 0.72, 2.22).applyMatrix4(sampan.matrix);
     if (!dockRopeMesh) {
-      dockRopeMesh = new THREE.Mesh(geo, dockRopeMat);
+      dockRopeMesh = new THREE.Mesh(dockRopeGeo, dockRopeMat);
+      dockRopeMesh.frustumCulled = false;
       group.add(dockRopeMesh);
-    } else {
-      dockRopeMesh.geometry.dispose();
-      dockRopeMesh.geometry = geo;
-      dockRopeMesh.visible = true;
+      _ropeLastProw.set(1e9, 1e9, 1e9);
     }
+    dockRopeMesh.visible = true;
+    // While moored the sampan is stationary — only rewrite rope vertices when
+    // its prow actually moved (or the rope has just been (re)built).
+    if (_ropeLastProw.distanceToSquared(_ropeProw) < 1e-8) return;
+    _ropeLastProw.copy(_ropeProw);
+    _ropeMid.copy(dockCleatWorld).lerp(_ropeProw, 0.5);
+    _ropeMid.y -= 0.18;
+    _ropeCurve.points[0].copy(dockCleatWorld);
+    _ropeCurve.points[1].copy(_ropeMid);
+    _ropeCurve.points[2].copy(_ropeProw);
+    _ropeCurve.updateArcLengths();
+    const frames = _ropeCurve.computeFrenetFrames(ROPE_SEG, false);
+    const pos = dockRopeGeo.attributes.position as THREE.BufferAttribute;
+    const nrm = dockRopeGeo.attributes.normal as THREE.BufferAttribute;
+    for (let i = 0; i <= ROPE_SEG; i++) {
+      _ropeCurve.getPointAt(i / ROPE_SEG, _ropeP);
+      const N = frames.normals[i];
+      const B = frames.binormals[i];
+      for (let j = 0; j <= ROPE_RAD; j++) {
+        const v = (j / ROPE_RAD) * Math.PI * 2;
+        const sin = Math.sin(v);
+        const cos = -Math.cos(v);
+        _ropeN.set(cos * N.x + sin * B.x, cos * N.y + sin * B.y, cos * N.z + sin * B.z).normalize();
+        const k = i * (ROPE_RAD + 1) + j;
+        nrm.setXYZ(k, _ropeN.x, _ropeN.y, _ropeN.z);
+        pos.setXYZ(k, _ropeP.x + ROPE_R * _ropeN.x, _ropeP.y + ROPE_R * _ropeN.y, _ropeP.z + ROPE_R * _ropeN.z);
+      }
+    }
+    pos.needsUpdate = true;
+    nrm.needsUpdate = true;
   }
 
   /* ------------------------------------------------------------------ */
