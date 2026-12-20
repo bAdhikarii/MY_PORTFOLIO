@@ -53,6 +53,11 @@ export interface WaterEnv {
   mist: number;
   foamColor: THREE.Color;
   koiStates?: THREE.Vector4[]; // (x, z, headingSin, headingCos)
+  boatStates?: THREE.Vector4[]; // [mooredSkiff, driftingSampan, swanA, swanB]
+  houseLanternPos?: THREE.Vector3;
+  dockLanternPos?: THREE.Vector3;
+  bridgeLanternPos?: THREE.Vector3;
+  waterfallPos?: THREE.Vector3;
 }
 
 const vert = /* glsl */ `
@@ -88,8 +93,11 @@ uniform vec3 uPavLanternPos;
 uniform vec3 uStoneLanternPos;
 uniform vec3 uHouseLanternPos;
 uniform vec3 uDockLanternPos;
+uniform vec3 uBridgeLanternPos;
+uniform vec3 uWaterfallPos;
 uniform vec4 uRipples[8];
 uniform vec4 uKoi[8];
+uniform vec4 uBoats[4];
 uniform vec2 uReflTexel;
 ${SKY_DECLS}
 ${SKY_FN}
@@ -383,6 +391,48 @@ vec2 evalKoiWakes(vec2 p, float t) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Boat & waterfowl wakes + moored skiff hull lapping ring            */
+/* ------------------------------------------------------------------ */
+vec2 evalBoatWakes(vec2 p, float t, out float foamOut) {
+  vec2 g = vec2(0.0);
+  foamOut = 0.0;
+  // [0]: moored skiff gentle lapping oval ring
+  vec4 mb = uBoats[0];
+  vec2 mr = p - mb.xy;
+  if (dot(mr, mr) < 18.0) {
+    vec2 mfwd = vec2(mb.z, mb.w);
+    vec2 mright = vec2(mb.w, -mb.z);
+    float dEll = length(vec2(dot(mr, mright) / 0.85, dot(mr, mfwd) / 1.75));
+    float ring = exp(-pow(dEll - (1.05 + 0.16 * sin(t * 1.15)), 2.0) * 14.0);
+    g += normalize(mr + vec2(1e-4)) * sin(dEll * 18.0 - t * 2.4) * ring * 0.032;
+    foamOut += smoothstep(0.6, 1.0, ring) * 0.08;
+  }
+  // [1..3]: moving sampan & swans V-wakes
+  for (int i = 1; i < 4; i++) {
+    vec4 b = uBoats[i];
+    vec2 rel = p - b.xy;
+    float d2 = dot(rel, rel);
+    float maxD2 = (i == 1) ? 95.0 : 28.0;
+    if (d2 > maxD2) continue;
+    vec2 fwd = vec2(b.z, b.w);
+    vec2 right = vec2(b.w, -b.z);
+    float along = -dot(rel, fwd);
+    float maxAlong = (i == 1) ? 8.5 : 4.2;
+    if (along < -1.1 || along > maxAlong) continue;
+    float side = dot(rel, right);
+    float spread = (i == 1) ? 0.55 + along * 0.34 : 0.18 + along * 0.28;
+    float band = abs(side) - spread;
+    float fade = smoothstep(-1.1, 0.3, along) * pow(1.0 - clamp(along / maxAlong, 0.0, 1.0), 1.45);
+    float env = exp(-band * band * (i == 1 ? 3.2 : 10.0)) * fade;
+    float sgn = side >= 0.0 ? 1.0 : -1.0;
+    float osc = sin(along * 5.2 - t * 3.6 + float(i) * 1.5);
+    g += (right * sgn * 0.72 - fwd * 0.42) * (osc * env * (i == 1 ? 0.085 : 0.032));
+    foamOut += env * (i == 1 ? 0.32 : 0.12) * smoothstep(-0.2, 0.6, osc);
+  }
+  return g;
+}
+
+/* ------------------------------------------------------------------ */
 /*  GGX specular + roughness-aware Fresnel (Lagarde-style)             */
 /* ------------------------------------------------------------------ */
 float ggxSpec(vec3 N, vec3 V, vec3 L, float rough) {
@@ -477,8 +527,18 @@ void main() {
   float intGlint = 0.0;
   vec2 rg = evalInteractiveRipples(vWorld.xz, t, intGlint);
   vec2 kg = evalKoiWakes(vWorld.xz, t);
+  float boatFoam = 0.0;
+  vec2 bg = evalBoatWakes(vWorld.xz, t, boatFoam);
 
-  vec2 grad = wg + sg * shoreMask + rainData.xy + rg * 0.62 + kg;
+  // Waterfall plunge pool churning ring beneath east crag waterfall
+  vec2 wfd = vWorld.xz - uWaterfallPos.xz;
+  float wfDist = length(wfd);
+  float wfFoam = exp(-wfDist * wfDist * 0.38) * (0.55 + 0.45 * sin(wfDist * 9.0 - t * 5.5)) * 0.75;
+  vec2 wfg = (wfDist > 0.02 && wfDist < 5.0) ? (wfd / wfDist) * sin(wfDist * 8.0 - t * 6.0) * exp(-wfDist * 0.7) * 0.11 : vec2(0.0);
+
+  shoreFoam = clamp(shoreFoam + boatFoam + wfFoam, 0.0, 1.0);
+
+  vec2 grad = wg + sg * shoreMask + rainData.xy + rg * 0.62 + kg + bg + wfg;
   vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
   float ndv = max(dot(N, V), 0.0);
 
@@ -562,6 +622,11 @@ void main() {
     float dDock = length(toDock.xz);
     float sDock = ggxSpec(N, V, normalize(toDock), 0.11 + uRain * 0.09);
     col += vec3(1.0, 0.64, 0.28) * sDock * exp(-dDock * dDock * 0.04) * shoreMask * rippleBreak * uLantern * 0.65;
+
+    vec3 toBridge = uBridgeLanternPos - vWorld;
+    float dBridge = length(toBridge.xz);
+    float sBridge = ggxSpec(N, V, normalize(toBridge), 0.1 + uRain * 0.09);
+    col += vec3(1.0, 0.62, 0.26) * sBridge * exp(-dBridge * dBridge * 0.022) * shoreMask * rippleBreak * uLantern * 0.85;
   }
 
   /* ---- rain crown glints & click-ripple highlights ---- */
@@ -620,6 +685,7 @@ export class Water {
   private mirrorPos = new THREE.Vector3(0, 0, 0);
   private ripples: THREE.Vector4[] = Array.from({ length: MAX_RIPPLES }, () => new THREE.Vector4(0, 0, -100, 0));
   private koiStates: THREE.Vector4[] = Array.from({ length: MAX_KOI }, () => new THREE.Vector4(999, 999, 0, 1));
+  private boatStates: THREE.Vector4[] = Array.from({ length: 4 }, () => new THREE.Vector4(999, 999, 0, 1));
   private rippleIdx = 0;
   private texel = new THREE.Vector2(1 / 512, 1 / 512);
 
@@ -663,9 +729,12 @@ export class Water {
         uPavLanternPos: { value: new THREE.Vector3(PAVILION.x, PAVILION.y + 1.62, PAVILION.z + 0.05) },
         uStoneLanternPos: { value: new THREE.Vector3(-2.45, 2.38, 1.95) },
         uHouseLanternPos: { value: new THREE.Vector3(ESTATE.x + 0.5, ESTATE.houseY + 2.1, ESTATE.z + ESTATE.houseZ + 2.0) },
-        uDockLanternPos: { value: new THREE.Vector3(ESTATE.x - 8.8, 1.1, ESTATE.z + 12.3) },
+        uDockLanternPos: { value: new THREE.Vector3(ESTATE.x - 9.2, 1.1, ESTATE.z + 12.1) },
+        uBridgeLanternPos: { value: new THREE.Vector3(14.0, 3.2, -4.1) },
+        uWaterfallPos: { value: new THREE.Vector3(ESTATE.x + 12.0, 0.0, ESTATE.z + 0.9) },
         uRipples: { value: this.ripples },
         uKoi: { value: this.koiStates },
+        uBoats: { value: this.boatStates },
       },
       vertexShader: vert,
       fragmentShader: frag,
@@ -740,6 +809,15 @@ export class Water {
         if (env.koiStates[i]) this.koiStates[i].copy(env.koiStates[i]);
       }
     }
+    if (env.boatStates) {
+      for (let i = 0; i < 4; i++) {
+        if (env.boatStates[i]) this.boatStates[i].copy(env.boatStates[i]);
+      }
+    }
+    if (env.houseLanternPos) u.uHouseLanternPos.value.copy(env.houseLanternPos);
+    if (env.dockLanternPos) u.uDockLanternPos.value.copy(env.dockLanternPos);
+    if (env.bridgeLanternPos) u.uBridgeLanternPos.value.copy(env.bridgeLanternPos);
+    if (env.waterfallPos) u.uWaterfallPos.value.copy(env.waterfallPos);
   }
 
   /** Renders the mirrored scene into the reflection target. */
