@@ -7,6 +7,9 @@
 
 const SCALE = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0];
 
+/** Optional world position for a spatialized one-shot (x, y, z in metres). */
+export type SoundPos = readonly [number, number, number] | undefined;
+
 export class GardenAudio {
   ctx: AudioContext | null = null;
   enabled = false;
@@ -16,10 +19,71 @@ export class GardenAudio {
   private master: GainNode | null = null;
   private rainGain: GainNode | null = null;
   private cricketGain: GainNode | null = null;
+  private windGain: GainNode | null = null;
+  private windLp: BiquadFilterNode | null = null;
+  private waterGain: GainNode | null = null;
   private pendingRain = 0.25;
-  private amb = { night: 0, wind: 0, warm: 0, rain: 0 };
+  private amb = { night: 0, wind: 0, warm: 0, rain: 0, snow: 0 };
   private timer: number | null = null;
   private buffers = new Map<string, AudioBuffer>();
+
+  /** Camera listener pose — called by the engine every frame so one-shots pan
+   *  and attenuate relative to the viewer. */
+  setListener(px: number, py: number, pz: number, fx: number, fy: number, fz: number) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const l = ctx.listener;
+    const t = ctx.currentTime;
+    try {
+      if (l.positionX) {
+        l.positionX.setTargetAtTime(px, t, 0.04);
+        l.positionY.setTargetAtTime(py, t, 0.04);
+        l.positionZ.setTargetAtTime(pz, t, 0.04);
+        l.forwardX.setTargetAtTime(fx, t, 0.04);
+        l.forwardY.setTargetAtTime(fy, t, 0.04);
+        l.forwardZ.setTargetAtTime(fz, t, 0.04);
+        l.upX.setValueAtTime(0, t);
+        l.upY.setValueAtTime(1, t);
+        l.upZ.setValueAtTime(0, t);
+      } else {
+        l.setPosition(px, py, pz);
+        l.setOrientation(fx, fy, fz, 0, 1, 0);
+      }
+    } catch {
+      /* listener params unavailable on this browser */
+    }
+  }
+
+  /** Connect `src` to the master bus, through an equal-power PannerNode when a
+   *  world position is given (inverse-distance rolloff). */
+  private emit(src: AudioNode, pos: SoundPos, refDist = 7) {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master) return;
+    if (!pos) {
+      src.connect(master);
+      return;
+    }
+    const p = ctx.createPanner();
+    p.panningModel = "equalpower";
+    p.distanceModel = "inverse";
+    p.refDistance = refDist;
+    p.maxDistance = 260;
+    p.rolloffFactor = 1.05;
+    try {
+      if (p.positionX) {
+        p.positionX.value = pos[0];
+        p.positionY.value = pos[1];
+        p.positionZ.value = pos[2];
+      } else {
+        p.setPosition(pos[0], pos[1], pos[2]);
+      }
+    } catch {
+      /* ignore */
+    }
+    src.connect(p);
+    p.connect(master);
+  }
 
   private applyMaster() {
     const ctx = this.ctx;
@@ -73,6 +137,8 @@ export class GardenAudio {
     lfo.connect(lfoGain).connect(windGain.gain);
     lfo.start();
     wind.start();
+    this.windGain = windGain;
+    this.windLp = windLp;
 
     // lapping water
     const water = ctx.createBufferSource();
@@ -85,6 +151,7 @@ export class GardenAudio {
     const wg = ctx.createGain();
     wg.gain.value = 0.035;
     water.connect(wf).connect(wg).connect(master);
+    this.waterGain = wg;
     const lfo2 = ctx.createOscillator();
     lfo2.frequency.value = 0.19;
     const lfo2g = ctx.createGain();
@@ -165,12 +232,27 @@ export class GardenAudio {
     this.applyCrickets();
   }
 
-  /** Night crickets (evening, warm season, dry air), wind level and rain for ambience events. */
-  setAmbience(night: number, wind: number, warm: number, rain: number) {
+  /** Engine-driven ambience (called ~2–3×/s from the garden loop): night, wind,
+   *  warm-season, liquid rain and snow. Drives the breeze bed, rain hiss and
+   *  night crickets so the soundscape follows the simulation, not UI presets. */
+  setAmbience(night: number, wind: number, warm: number, rain: number, snow = 0) {
     this.amb.night = Math.max(0, Math.min(1, night));
     this.amb.wind = Math.max(0, Math.min(1, wind));
     this.amb.warm = Math.max(0, Math.min(1, warm));
     this.amb.rain = Math.max(0, Math.min(1, rain));
+    this.amb.snow = Math.max(0, Math.min(1, snow));
+    const ctx = this.ctx;
+    if (ctx) {
+      const t = ctx.currentTime;
+      // Breeze bed follows the live wind level (gain + low-pass opening).
+      this.windGain?.gain.setTargetAtTime(0.04 + this.amb.wind * 0.2, t, 0.8);
+      this.windLp?.frequency.setTargetAtTime(260 + this.amb.wind * 720, t, 0.8);
+      // Lapping water grows a little with wind (choppier surface).
+      this.waterGain?.gain.setTargetAtTime(0.024 + this.amb.wind * 0.03, t, 1.0);
+      // Rain hiss from liquid rain (snow only adds a faint whisper).
+      const hiss = Math.min(1, this.amb.rain + this.amb.snow * 0.12);
+      this.rainGain?.gain.setTargetAtTime(0.018 + hiss * 0.24, t, 1.2);
+    }
     this.applyCrickets();
   }
 
@@ -187,9 +269,8 @@ export class GardenAudio {
       if (this.enabled && this.ctx && !this.muted) {
         if (Math.random() < 0.35 + this.notes * 0.5) this.pluck(0.045 + this.notes * 0.075, Math.random() < 0.35);
         if (Math.random() < 0.14 + this.notes * 0.16) this.pluck(0.03 + this.notes * 0.05, false);
-        // Daytime cranes call now and then on calm days; windy weather rings the chime.
-        if (this.amb.night < 0.25 && this.amb.rain < 0.4 && Math.random() < 0.22) this.craneCall();
-        if (this.amb.wind > 0.55 && Math.random() < 0.4) this.chime();
+        // Crane calls and wind-blown bell chimes are now triggered by the
+        // engine from the real flock / pavilion bells (spatialized), not here.
       }
       this.schedule();
     }, 2100 + Math.random() * 4200);
@@ -235,7 +316,7 @@ export class GardenAudio {
     return buf;
   }
 
-  private playBuffer(buf: AudioBuffer, gain: number, filterHz: number, delay = 0) {
+  private playBuffer(buf: AudioBuffer, gain: number, filterHz: number, delay = 0, pos: SoundPos = undefined) {
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const src = ctx.createBufferSource();
@@ -245,28 +326,31 @@ export class GardenAudio {
     const f = ctx.createBiquadFilter();
     f.type = "lowpass";
     f.frequency.value = filterHz;
-    src.connect(f).connect(g).connect(this.master);
+    src.connect(f).connect(g);
+    this.emit(g, pos, 5);
     src.start(ctx.currentTime + delay);
   }
 
   /** A single guqin-like pluck. `low` picks from the lower strings. */
-  pluck(gain = 0.1, low = false) {
+  pluck(gain = 0.1, low = false, pos: SoundPos = undefined) {
     if (!this.ctx || !this.enabled) return;
     const idx = low ? Math.floor(Math.random() * 4) : 2 + Math.floor(Math.random() * 7);
     const f = SCALE[Math.min(SCALE.length - 1, idx)];
-    this.playBuffer(this.stringBuffer(f, 3.4), Math.max(0.004, gain), 2100 + f * 1.4);
+    this.playBuffer(this.stringBuffer(f, 3.4), Math.max(0.004, gain), 2100 + f * 1.4, 0, pos);
   }
 
-  chime() {
+  /** Bell / wind-chime / hall chime. `gainScale` lets wind-blown bell rings be
+   *  softer than a direct click; `pos` spatializes it at the real bell. */
+  chime(gainScale = 1, pos: SoundPos = undefined) {
     if (!this.ctx || !this.enabled) return;
-    const g = 0.05 + this.notes * 0.03;
-    this.playBuffer(this.stringBuffer(1174.66, 1.8), g, 5200);
-    this.playBuffer(this.stringBuffer(1760.0, 1.4), g * 0.6, 6200, 0.16);
-    this.playBuffer(this.stringBuffer(880.0, 2.2), g * 0.5, 3000, 0.05);
+    const g = (0.05 + this.notes * 0.03) * Math.max(0.05, gainScale);
+    this.playBuffer(this.stringBuffer(1174.66, 1.8), g, 5200, 0, pos);
+    this.playBuffer(this.stringBuffer(1760.0, 1.4), g * 0.6, 6200, 0.16, pos);
+    this.playBuffer(this.stringBuffer(880.0, 2.2), g * 0.5, 3000, 0.05, pos);
   }
 
   /** A soft distant crane call: a low, gentle two-part falling tone. */
-  craneCall() {
+  craneCall(pos: SoundPos = undefined) {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.enabled) return;
     const t = ctx.currentTime;
@@ -281,12 +365,13 @@ export class GardenAudio {
     const f = ctx.createBiquadFilter();
     f.type = "lowpass";
     f.frequency.value = 1500;
-    osc.connect(f).connect(g).connect(this.master);
+    osc.connect(f).connect(g);
+    this.emit(g, pos, 24);
     osc.start(t);
     osc.stop(t + 0.78);
   }
 
-  drip(strength = 1) {
+  drip(strength = 1, pos: SoundPos = undefined) {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.enabled) return;
     const t = ctx.currentTime;
@@ -298,12 +383,13 @@ export class GardenAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.035 * (0.5 + strength * 0.5), t + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    osc.connect(g).connect(this.master);
+    osc.connect(g);
+    this.emit(g, pos, 6);
     osc.start(t);
     osc.stop(t + 0.3);
   }
 
-  stone() {
+  stone(pos: SoundPos = undefined) {
     const ctx = this.ctx;
     if (!ctx || !this.master || !this.enabled) return;
     const t = ctx.currentTime;
@@ -315,10 +401,11 @@ export class GardenAudio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(0.05, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
-    osc.connect(g).connect(this.master);
+    osc.connect(g);
+    this.emit(g, pos, 5);
     osc.start(t);
     osc.stop(t + 0.3);
-    this.playBuffer(this.stringBuffer(146.83, 1.6), 0.018, 900, 0.01);
+    this.playBuffer(this.stringBuffer(146.83, 1.6), 0.018, 900, 0.01, pos);
   }
 
   dispose() {

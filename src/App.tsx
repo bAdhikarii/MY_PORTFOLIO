@@ -9,7 +9,7 @@ import {
   type QualityName,
   type WeatherName,
 } from "./garden/config";
-import { GardenAudio } from "./audio";
+import { GardenAudio, type SoundPos } from "./audio";
 import { STRINGS } from "./i18n";
 import { Icon } from "./components/Icon";
 
@@ -113,10 +113,9 @@ function formatHour(hour: number) {
   return `${pad(h)}:${pad(m)}`;
 }
 
-function rainLevelFor(weather: WeatherName, season: number) {
-  const base =
-    weather === "clear" || weather === "windy" ? 0 : weather === "mist" ? 0.08 : weather === "drizzle" ? 0.4 : weather === "rain" ? 1 : 0.25;
-  return season === WINTER ? base * 0.28 : base;
+/** World position tuple for spatial audio, or undefined when no position was given. */
+function sp(x?: number, y?: number, z?: number): SoundPos {
+  return x !== undefined && y !== undefined && z !== undefined ? [x, y, z] : undefined;
 }
 
 const HINT_KEY = "isle.hint.v1";
@@ -259,12 +258,14 @@ export default function App() {
             setReady(true);
             document.body.dataset.ready = "yes";
           },
-          onWater: (strength) => audio.drip(strength),
-          onStone: () => audio.stone(),
-          onHall: () => audio.chime(),
-          onTreeShake: () => audio.pluck(0.24),
+          onWater: (strength, x, z) => audio.drip(strength, sp(x, 0.12, z)),
+          onStone: (x, z) => audio.stone(sp(x, 0.15, z)),
+          onHall: (x, y, z, gainScale) => audio.chime(gainScale ?? 1, sp(x, y, z)),
+          onTreeShake: (x, z) => audio.pluck(0.24, false, sp(x, 3.4, z)),
           onTreeLong: () => audio.pluck(0.3, true),
-          onCrane: () => audio.craneCall(),
+          onCrane: (x, y, z) => audio.craneCall(sp(x, y, z)),
+          onAmbience: (a) => audio.setAmbience(a.night, a.wind, a.warm, a.rain, a.snow),
+          onListener: (px, py, pz, fx, fy, fz) => audio.setListener(px, py, pz, fx, fy, fz),
         },
       });
       handleRef.current = handle;
@@ -338,18 +339,8 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [volume, notes, muted]);
 
-  useEffect(() => {
-    audio.setWeather(rainLevelFor(weather, season));
-  }, [audio, weather, season]);
-
-  useEffect(() => {
-    // Ambience cues: crickets at night in warm seasons, crane calls by day, chime in wind.
-    const h = ((hour % 24) + 24) % 24;
-    const night = h >= 12 ? clamp01((h - 18.6) / 1.6, 0) : clamp01((5.8 - h) / 1.6, 0);
-    const wind =
-      weather === "windy" ? 1 : weather === "rain" ? 0.6 : weather === "drizzle" ? 0.35 : weather === "auto" ? 0.3 : 0.1;
-    audio.setAmbience(night, wind, season === WINTER ? 0 : 1, rainLevelFor(weather, season));
-  }, [audio, hour, season, weather]);
+  // Rain, wind beds and night crickets are now driven from the garden loop via
+  // the onAmbience callback (follows the simulated day/weather/season).
 
   useEffect(() => {
     return () => audio.dispose();

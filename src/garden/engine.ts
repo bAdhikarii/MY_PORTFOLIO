@@ -28,14 +28,35 @@ import { createWorldLife } from "./worldLife";
 import { createDrift } from "./drift";
 import { Foreground } from "./foreground";
 
+export interface AmbienceInfo {
+  /** 0 (day) … 1 (deep night), derived from atmo.daylight. */
+  night: number;
+  /** Normalized wind strength 0..1 (from atmo.wind). */
+  wind: number;
+  /** Liquid rain amount 0..1 (0 while it is snowing). */
+  rain: number;
+  /** Snowfall amount 0..1. */
+  snow: number;
+  /** Warm-season weight 0..1 (1 − winter weight). */
+  warm: number;
+}
+
 export interface GardenCallbacks {
   onReady?: () => void;
-  onWater?: (strength: number) => void;
-  onStone?: () => void;
-  onHall?: () => void;
-  onTreeShake?: () => void;
+  /** strength, plus the world x/z of the splash (spatial audio). */
+  onWater?: (strength: number, x?: number, z?: number) => void;
+  /** world x/z of the stone knock. */
+  onStone?: (x?: number, z?: number) => void;
+  /** world x/y/z of the bell/chime + optional gain scale (wind-blown rings are softer). */
+  onHall?: (x?: number, y?: number, z?: number, gainScale?: number) => void;
+  onTreeShake?: (x?: number, z?: number) => void;
   onTreeLong?: () => void;
-  onCrane?: () => void;
+  /** world x/y/z of the calling crane (the flock leader). */
+  onCrane?: (x?: number, y?: number, z?: number) => void;
+  /** Engine-driven ambience (~3×/s): follows the simulated day/weather/season. */
+  onAmbience?: (a: AmbienceInfo) => void;
+  /** Camera listener pose for spatial audio (called every frame). */
+  onListener?: (px: number, py: number, pz: number, fx: number, fy: number, fz: number) => void;
 }
 
 export interface GardenOptions {
@@ -285,6 +306,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   let pixelRatio = 1;
   let lastLightKey = "";
   let shadowDirty = true;
+  // Audio-driving timers & scratch (ambience throttle, agent-synced cues).
+  let ambAcc = 0;
+  let nextCraneCall = 18;
+  let nextBellChime = 8;
+  const _camDir = new THREE.Vector3();
   let wetness = 0;
   let rainAcc = 0;
   const rainRng = new Rng(9182);
@@ -515,7 +541,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     }
     fauna.scareAt(sx + dx * 2.0, sz + dz * 2.0, 0.5);
     fauna.scareAt(x, z, 0.8);
-    cbs.onWater?.(0.55);
+    cbs.onWater?.(0.55, x, z);
   }
 
   function handleClick(clientX: number, clientY: number, durationMs: number) {
@@ -539,7 +565,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
           // Tap = shake the canopy: a burst of petals / leaves / snow flutters down.
           fauna.shakeAt(treeProxy.position.x, treeProxy.position.y + 1.5, treeProxy.position.z, 1);
           worldLife.disturbAt(treeProxy.position.x, treeProxy.position.z, 0.5);
-          cbs.onTreeShake?.();
+          cbs.onTreeShake?.(treeProxy.position.x, treeProxy.position.z);
         }
         return;
       }
@@ -548,7 +574,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
         fauna.scareAt(estate.boatState.x, estate.boatState.y, 0.9);
-        cbs.onWater?.(0.75);
+        cbs.onWater?.(0.75, estate.boatState.x, estate.boatState.y);
         return;
       }
       if (kind === "swan") {
@@ -559,34 +585,35 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         if (res === "pet") {
           const ws = worldLife.wakeStates[which + 1];
           spawnRipple(ws.x, ws.y, 0.22);
-          cbs.onWater?.(0.2);
+          cbs.onWater?.(0.2, ws.x, ws.y);
         }
         return;
       }
       if (kind === "herb") {
         worldLife.waterHerbs();
-        cbs.onWater?.(0.35);
+        cbs.onWater?.(0.35, worldLife.herbWorld.x, worldLife.herbWorld.z);
         return;
       }
       if (kind === "keeper") {
         worldLife.greetKeeper();
-        cbs.onHall?.();
+        const kp0 = worldLife.getKeeperPos();
+        cbs.onHall?.(kp0.x, kp0.y + 1.4, kp0.z, 0.8);
         return;
       }
       if (kind === "lanternPav" || kind === "lanternEst") {
         // Click a lantern to switch the island's lights off / on.
         const on = kind === "lanternPav" ? pavilion.toggleLanterns() : estate.toggleLanterns();
-        cbs.onStone?.();
-        if (on) cbs.onHall?.();
+        cbs.onStone?.(nearest.point.x, nearest.point.z);
+        if (on) cbs.onHall?.(nearest.point.x, nearest.point.y, nearest.point.z, 0.7);
         return;
       }
       if (kind === "chime") {
         estate.ringChime();
-        cbs.onHall?.();
+        cbs.onHall?.(estate.chimeWorld.x, estate.chimeWorld.y, estate.chimeWorld.z);
         return;
       }
       if (kind === "house") {
-        cbs.onHall?.();
+        cbs.onHall?.(ESTATE.x, ESTATE.houseY + 2.4, ESTATE.z + ESTATE.houseZ);
         toggleHouseFocus();
         return;
       }
@@ -595,10 +622,10 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         // below the roof line still toggles the camera focus.
         if (nearest.point.y > PAVILION.y + 2.2) {
           pavilion.ringBells();
-          cbs.onHall?.();
+          cbs.onHall?.(PAVILION.x, PAVILION.y + 2.8, PAVILION.z);
           return;
         }
-        cbs.onHall?.();
+        cbs.onHall?.(PAVILION.x, PAVILION.y + 2.8, PAVILION.z, 0.8);
         toggleFocus();
         return;
       }
@@ -606,7 +633,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       // over the water as a skipping pebble (ripple trail + koi scatter).
       const erMain = Math.hypot(nearest.point.x / ISLAND.rx, nearest.point.z / ISLAND.rz);
       const erEst = Math.hypot((nearest.point.x - ESTATE.x) / ESTATE.rx, (nearest.point.z - ESTATE.z) / ESTATE.rz);
-      cbs.onStone?.();
+      cbs.onStone?.(nearest.point.x, nearest.point.z);
       if (erMain < 1.02 && erMain > 0.72) {
         const L = Math.hypot(nearest.point.x, nearest.point.z) || 1;
         const k = 1.04 / Math.max(erMain, 0.01);
@@ -625,7 +652,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       spawnRipple(hitPoint.x, hitPoint.z, strength);
       spawnRipple(hitPoint.x, hitPoint.z, 0.36, 0.28);
       fauna.scareAt(hitPoint.x, hitPoint.z, 1);
-      cbs.onWater?.(strength);
+      cbs.onWater?.(strength, hitPoint.x, hitPoint.z);
       return;
     }
     // No surface under the cursor: the player clicked the open sky —
@@ -637,7 +664,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       const tz = camera.position.z + ray.direction.z * 140;
       birds.callToward(tx, tz);
       worldLife.callKeeperSky();
-      cbs.onCrane?.();
+      cbs.onCrane?.(birds.leaderPos.x, birds.leaderPos.y, birds.leaderPos.z);
     }
   }
 
@@ -841,12 +868,12 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       // Keyboard access to the clickable scene objects.
       case "p":
       case "P":
-        cbs.onHall?.();
+        cbs.onHall?.(PAVILION.x, PAVILION.y + 2.8, PAVILION.z, 0.8);
         toggleFocus();
         break;
       case "o":
       case "O":
-        cbs.onHall?.();
+        cbs.onHall?.(ESTATE.x, ESTATE.houseY + 2.4, ESTATE.z + ESTATE.houseZ);
         toggleHouseFocus();
         break;
       case "b":
@@ -854,14 +881,16 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         estate.pokeBoat();
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
-        cbs.onWater?.(0.75);
+        cbs.onWater?.(0.75, estate.boatState.x, estate.boatState.y);
         break;
       }
       case "e":
-      case "E":
+      case "E": {
         worldLife.greetKeeper();
-        cbs.onHall?.();
+        const kpE = worldLife.getKeeperPos();
+        cbs.onHall?.(kpE.x, kpE.y + 1.4, kpE.z, 0.8);
         break;
+      }
       default:
         return;
     }
@@ -965,7 +994,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
           fauna.attractAt(hitPoint.x, hitPoint.z);
           spawnRipple(hitPoint.x, hitPoint.z, 0.3);
           spawnRipple(hitPoint.x, hitPoint.z, 0.14, 0.3);
-          cbs.onWater?.(0.3);
+          cbs.onWater?.(0.3, hitPoint.x, hitPoint.z);
           feedFired = true;
         }
       }
@@ -1017,6 +1046,39 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const snowAmt = precip * frozen;
     const rainAmt = precip * (1 - frozen);
     const night = clamp(1 - atmo.daylight, 0, 1);
+
+    // Engine-driven ambience for the soundscape (~3×/s): follows the simulated
+    // day/night, wind, rain and season instead of UI presets.
+    ambAcc += dt;
+    if (ambAcc >= 0.33) {
+      ambAcc = 0;
+      cbs.onAmbience?.({
+        night,
+        wind: clamp((atmo.wind - 0.7) / 1.9, 0, 1),
+        rain: clamp(rainAmt, 0, 1),
+        snow: clamp(snowAmt, 0, 1),
+        warm: clamp(1 - winter, 0, 1),
+      });
+    }
+    // Occasional crane call tied to the real flock: only while they're aloft in
+    // daylight / clear weather, spatialized at the lead crane's position.
+    if (time > nextCraneCall) {
+      if (atmo.daylight > 0.3 && rainAmt < 0.3 && snowAmt < 0.35) {
+        cbs.onCrane?.(birds.leaderPos.x, birds.leaderPos.y, birds.leaderPos.z);
+      }
+      nextCraneCall = time + 20 + 18 * (0.5 + 0.5 * Math.sin(time * 0.53 + 1.1));
+    }
+    // Wind-blown eave bells: soft spatial chimes from the pavilion when the
+    // breeze is strong enough to swing them (gain rises with wind).
+    if (time > nextBellChime) {
+      if (atmo.wind > 1.45) {
+        cbs.onHall?.(PAVILION.x, PAVILION.y + 2.8, PAVILION.z, clamp((atmo.wind - 1.45) * 0.5, 0.12, 0.5));
+      }
+      nextBellChime = time + 5 + 6 * (0.5 + 0.5 * Math.sin(time * 0.71));
+    }
+    // Camera listener pose for spatial audio (every frame).
+    camera.getWorldDirection(_camDir);
+    cbs.onListener?.(camera.position.x, camera.position.y, camera.position.z, _camDir.x, _camDir.y, _camDir.z);
 
     // Physical wetness accumulates fast when raining and dries slowly afterwards
     const wetTarget = rainAmt > 0.02 ? clamp(rainAmt * 1.15, 0, 1) : 0;

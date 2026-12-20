@@ -35,6 +35,8 @@ export interface BirdsEnv {
 
 export interface BirdsApi {
   group: THREE.Group;
+  /** Current world position of the lead crane (for spatial calls). */
+  readonly leaderPos: THREE.Vector3;
   /** Player calls the cranes (click on the sky): the flock banks toward that
    *  world point and descends for a closer fly-by, then resumes its circuit. */
   callToward: (x: number, z: number) => void;
@@ -681,6 +683,7 @@ export function createBirds(): BirdsApi {
 
   // Start flock parameter right near the iconic upper-right showcase frame
   let flockS = 3.9;
+  const leaderPos = new THREE.Vector3(16.4, 11, -2.4);
 
   /* ---------------- Asymmetric crane flap helper ---------------- */
   // Returns { shoulderRoll, wristFold, primaryFlex, bodyLift, sweep }
@@ -874,6 +877,8 @@ export function createBirds(): BirdsApi {
         }
       }
     }
+    // Track the lead crane's world position for spatial audio calls.
+    leaderPos.copy(cranes[0].root.position);
 
     // Distant horizon birds: graceful tiny gliding arcs
     for (const d of distantBirds) {
@@ -909,5 +914,5 @@ export function createBirds(): BirdsApi {
     distantMat.dispose();
   }
 
-  return { group, callToward, update, dispose };
+  return { group, leaderPos, callToward, update, dispose };
 }
