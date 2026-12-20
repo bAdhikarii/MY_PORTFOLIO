@@ -585,7 +585,19 @@ void main() {
 
   /* ---- aerial-perspective fog ---- */
   float fogF = 1.0 - exp(-pow(uFogDensity * camDist, 2.0));
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.94));
+  // Far water must dissolve into the sky colour along its own view ray —
+  // fading to the scene fog tint instead leaves a colour step at the water's
+  // far edge, which reads as a hard horizon line. Mid distances keep the fog
+  // tint so land and water share the same aerial perspective; misty weather
+  // keeps the fog colour, where the horizon is fog-coloured by definition.
+  vec3 hazeRay = normalize(vWorld - cameraPosition);
+  // Aerial haze on water comes from the sky just ABOVE the horizon — the
+  // below-horizon branch of skyColor darkens toward the deep-water tint and
+  // would re-introduce a kink exactly at the waterline.
+  hazeRay.y = max(hazeRay.y, 0.0);
+  float skyHaze = smoothstep(400.0, 1800.0, camDist) * (1.0 - uMist * 0.65);
+  vec3 haze = mix(uFogColor, skyColor(hazeRay, 0.0), skyHaze);
+  col = mix(col, haze, clamp(fogF, 0.0, 0.997));
 
   float alpha = mix(0.48, 0.995, smoothstep(0.05, 0.5, max(0.0, shoreDist)));
   alpha = mix(alpha, 1.0, max(fresnel * 0.35, fogF));
