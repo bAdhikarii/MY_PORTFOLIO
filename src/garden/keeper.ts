@@ -1466,7 +1466,7 @@ export function createKeeper(): KeeperApi {
       const isRowing = state === "cast_off" || state === "cruise_route" || state === "dock_lineup" || state === "dock_glide";
       const holdingR = heldLantern.visible || heldLadle.visible || heldBroom.visible || heldRod.visible || heldCup.visible || isRowing;
       const holdingL = isRowing || chore === "sweep_pavilion" || carriedWood.visible;
-      const smile = greetTimer > 0 ? 0.9 : chore === "tea_break" && state === "perform_chore" ? 0.48 : 0.1;
+      const smile = greetTimer > 0 ? 0.9 : chore === "tea_break" && state === "perform_chore" ? 0.48 : 0.02;
       avatar.applyPose(
         {
           hipsOffsetY: hips.position.y - HIP_REST_Y,

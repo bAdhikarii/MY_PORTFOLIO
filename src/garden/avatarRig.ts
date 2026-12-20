@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { clamp, lerp } from "./utils";
+import { clamp } from "./utils";
 
 /**
  * Loads the compressed Ready Player Me / Mixamo-rigged human avatar
@@ -86,9 +86,12 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
   const vP = new THREE.Vector3();
   const vC = new THREE.Vector3();
 
-  // Blinking state
+  // Blinking state: blinkT = elapsed seconds inside the current blink (-1 idle).
   let nextBlinkT = 2.8;
+  let blinkT = -1;
   let blinkVal = 0;
+  // Smile weight is damped toward the pose target so it never pops in one frame.
+  let smileCur = 0.02;
 
   // Fade-in state: the GLB pops in after the procedural rig, so fade it in
   // smoothly over a short interval to hide the swap.
@@ -321,18 +324,45 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
     applyFingerCurl("Left", pose.gripL);
     applyFingerCurl("Right", pose.gripR);
 
-    // 7. Natural periodic eye blink + warm greeting smile morphs
-    if (time >= nextBlinkT) {
-      blinkVal = 1.0;
-      nextBlinkT = time + 2.9 + ((Math.sin(time * 13.7) * 0.5 + 0.5) * 2.4);
-    } else {
-      blinkVal = lerp(blinkVal, 0, 1 - Math.exp(-16 * dt));
+    // 7. Natural eye blink envelope + damped, slightly asymmetric smile morphs.
+    //    Old code snapped the lids shut in a single frame and popped the smile
+    //    from 0.1 to 0.9 instantly. Now: fast close (~55 ms) -> short hold ->
+    //    slower open (~160 ms), with an occasional quick double-blink.
+    if (blinkT < 0) {
+      if (time >= nextBlinkT) {
+        blinkT = 0;
+        nextBlinkT = time + 2.9 + ((Math.sin(time * 13.7) * 0.5 + 0.5) * 2.4);
+      }
+    }
+    if (blinkT >= 0) {
+      blinkT += dt;
+      const CLOSE = 0.055;
+      const HOLD = 0.03;
+      const OPEN = 0.16;
+      const DUR = CLOSE + HOLD + OPEN;
+      if (blinkT >= DUR) {
+        blinkT = -1;
+        blinkVal = 0;
+        // ~18% deterministic chance of a quick follow-up blink.
+        if (Math.sin(time * 91.7 + 1.3) * 0.5 + 0.5 > 0.82) {
+          nextBlinkT = time + 0.13 + ((Math.sin(time * 53.3) * 0.5 + 0.5) * 0.1);
+        }
+      } else if (blinkT < CLOSE) {
+        const k = blinkT / CLOSE;
+        blinkVal = k * k * (3 - 2 * k);
+      } else if (blinkT < CLOSE + HOLD) {
+        blinkVal = 1;
+      } else {
+        const k = (blinkT - CLOSE - HOLD) / OPEN;
+        blinkVal = 1 - k * k * (3 - 2 * k);
+      }
     }
     setMorph("eyeBlinkLeft", blinkVal);
     setMorph("eyeBlinkRight", blinkVal);
-    setMorph("mouthSmile", pose.smile);
-    setMorph("mouthSmileLeft", pose.smile);
-    setMorph("mouthSmileRight", pose.smile);
+    smileCur += (clamp(pose.smile, 0, 1) - smileCur) * (1 - Math.exp(-6.5 * dt));
+    setMorph("mouthSmile", smileCur * 0.85);
+    setMorph("mouthSmileLeft", smileCur);
+    setMorph("mouthSmileRight", smileCur * 0.88);
   }
 
   return {
