@@ -32,8 +32,9 @@ export interface GardenCallbacks {
   onWater?: (strength: number) => void;
   onStone?: () => void;
   onHall?: () => void;
-  onTreeShort?: () => void;
+  onTreeShake?: () => void;
   onTreeLong?: () => void;
+  onCrane?: () => void;
 }
 
 export interface GardenOptions {
@@ -226,6 +227,42 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const keeperProxy = makeProxy(new THREE.CylinderGeometry(0.75, 0.85, 1.9, 8), "keeper", 0, 1, 0);
   const swanProxyA = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
   const swanProxyB = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
+  // Lanterns & wind chime (knock to ring / click to toggle light).
+  const pavLanternProxy = makeProxy(
+    new THREE.SphereGeometry(0.5, 8, 6),
+    "lanternPav",
+    -2.45,
+    terrain.heightAt(-2.45, 1.95) + 0.99,
+    1.95
+  );
+  const estGardenLanternProxy = makeProxy(
+    new THREE.SphereGeometry(0.52, 8, 6),
+    "lanternEst",
+    estate.gardenLanternWorld.x,
+    estate.gardenLanternWorld.y,
+    estate.gardenLanternWorld.z
+  );
+  const estDockLanternProxy = makeProxy(
+    new THREE.SphereGeometry(0.55, 8, 6),
+    "lanternEst",
+    estate.dockLanternWorld.x,
+    estate.dockLanternWorld.y + 0.3,
+    estate.dockLanternWorld.z
+  );
+  const chimeProxy = makeProxy(
+    new THREE.SphereGeometry(0.42, 8, 6),
+    "chime",
+    estate.chimeWorld.x,
+    estate.chimeWorld.y - 0.2,
+    estate.chimeWorld.z
+  );
+  const herbProxy = makeProxy(
+    new THREE.SphereGeometry(1.0, 8, 6),
+    "herb",
+    worldLife.herbWorld.x,
+    worldLife.herbWorld.y + 0.15,
+    worldLife.herbWorld.z
+  );
 
   const foreground = opts.fgCanvas ? new Foreground(opts.fgCanvas, coarse) : null;
 
@@ -419,6 +456,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const pointers = new Map<number, { x: number; y: number }>();
   let down: { id: number; x: number; y: number; t: number } | null = null;
   let dragged = false;
+  let feedFired = false; // hold-on-water pellet drop already fired for this press
   let pinch: { dist: number; zoom: number } | null = null;
   let pointerNX = 0;
   let pointerNY = 0;
@@ -436,6 +474,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     keeperProxy,
     swanProxyA,
     swanProxyB,
+    pavLanternProxy,
+    estGardenLanternProxy,
+    estDockLanternProxy,
+    chimeProxy,
+    herbProxy,
     terrain.mesh,
     treeProxy,
   ];
@@ -449,6 +492,28 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
   function spawnRipple(x: number, z: number, strength: number, delay = 0) {
     water.addRipple(x, z, strength, time, delay);
+  }
+
+  // A skipped pebble: 4 diminishing bounces stepping outward from the shore.
+  // Each hop is a primary ring + a fainter follow-up ring = 8 ripple slots
+  // (exactly the water shader's ring buffer), staggered in time with delays.
+  function skipPebble(sx: number, sz: number, dx: number, dz: number) {
+    let t = 0;
+    let dist = 1.6;
+    let x = sx;
+    let z = sz;
+    for (let i = 0; i < 4; i++) {
+      t += 0.17 + i * 0.05;
+      x += dx * dist;
+      z += dz * dist;
+      const s = 0.82 - i * 0.13;
+      spawnRipple(x, z, s, t);
+      spawnRipple(x, z, s * 0.42, t + 0.13);
+      dist *= 0.76;
+    }
+    fauna.scareAt(sx + dx * 2.0, sz + dz * 2.0, 0.5);
+    fauna.scareAt(x, z, 0.8);
+    cbs.onWater?.(0.55);
   }
 
   function handleClick(clientX: number, clientY: number, durationMs: number) {
@@ -469,7 +534,10 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
           regrow();
           cbs.onTreeLong?.();
         } else {
-          cbs.onTreeShort?.();
+          // Tap = shake the canopy: a burst of petals / leaves / snow flutters down.
+          fauna.shakeAt(treeProxy.position.x, treeProxy.position.y + 1.5, treeProxy.position.z, 1);
+          worldLife.disturbAt(treeProxy.position.x, treeProxy.position.z, 0.5);
+          cbs.onTreeShake?.();
         }
         return;
       }
@@ -482,12 +550,36 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         return;
       }
       if (kind === "swan") {
-        worldLife.spookSwans();
-        cbs.onWater?.(0.4);
+        // Gentle click pets the swan (it turns its neck toward your hand and
+        // habituates); three rapid clicks instead spook the pair.
+        const which = nearest.obj === swanProxyB ? 1 : 0;
+        const res = worldLife.petSwan(which, nearest.point.x, nearest.point.z);
+        if (res === "pet") {
+          const ws = worldLife.wakeStates[which + 1];
+          spawnRipple(ws.x, ws.y, 0.22);
+          cbs.onWater?.(0.2);
+        }
+        return;
+      }
+      if (kind === "herb") {
+        worldLife.waterHerbs();
+        cbs.onWater?.(0.35);
         return;
       }
       if (kind === "keeper") {
         worldLife.greetKeeper();
+        cbs.onHall?.();
+        return;
+      }
+      if (kind === "lanternPav" || kind === "lanternEst") {
+        // Click a lantern to switch the island's lights off / on.
+        const on = kind === "lanternPav" ? pavilion.toggleLanterns() : estate.toggleLanterns();
+        cbs.onStone?.();
+        if (on) cbs.onHall?.();
+        return;
+      }
+      if (kind === "chime") {
+        estate.ringChime();
         cbs.onHall?.();
         return;
       }
@@ -497,21 +589,33 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         return;
       }
       if (kind === "hall") {
+        // Clicking the roof / eaves rings the four eave bells; the body
+        // below the roof line still toggles the camera focus.
+        if (nearest.point.y > PAVILION.y + 2.2) {
+          pavilion.ringBells();
+          cbs.onHall?.();
+          return;
+        }
         cbs.onHall?.();
         toggleFocus();
         return;
       }
-      // stone / ground: a soft knock and a little ring around whichever shore was touched
+      // stone / ground: a soft knock; near the rim the stone is skimmed out
+      // over the water as a skipping pebble (ripple trail + koi scatter).
       const erMain = Math.hypot(nearest.point.x / ISLAND.rx, nearest.point.z / ISLAND.rz);
       const erEst = Math.hypot((nearest.point.x - ESTATE.x) / ESTATE.rx, (nearest.point.z - ESTATE.z) / ESTATE.rz);
-      if (erMain < 1.05) {
-        spawnRipple(nearest.point.x * 1.03, nearest.point.z * 1.03, 0.3);
-      } else if (erEst < 1.05) {
-        const dx = nearest.point.x - ESTATE.x;
-        const dz = nearest.point.z - ESTATE.z;
-        spawnRipple(ESTATE.x + dx * 1.03, ESTATE.z + dz * 1.03, 0.3);
-      }
       cbs.onStone?.();
+      if (erMain < 1.02 && erMain > 0.72) {
+        const L = Math.hypot(nearest.point.x, nearest.point.z) || 1;
+        const k = 1.04 / Math.max(erMain, 0.01);
+        skipPebble(nearest.point.x * k, nearest.point.z * k, nearest.point.x / L, nearest.point.z / L);
+      } else if (erEst < 1.02 && erEst > 0.72) {
+        const ox = nearest.point.x - ESTATE.x;
+        const oz = nearest.point.z - ESTATE.z;
+        const L = Math.hypot(ox, oz) || 1;
+        const k = 1.04 / Math.max(erEst, 0.01);
+        skipPebble(ESTATE.x + ox * k, ESTATE.z + oz * k, ox / L, oz / L);
+      }
       return;
     }
     if (wHit) {
@@ -520,6 +624,18 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       spawnRipple(hitPoint.x, hitPoint.z, 0.36, 0.28);
       fauna.scareAt(hitPoint.x, hitPoint.z, 1);
       cbs.onWater?.(strength);
+      return;
+    }
+    // No surface under the cursor: the player clicked the open sky —
+    // call the cranes. The keeper looks up and waves, the flock banks
+    // toward that side of the garden for a closer fly-by, crane call plays.
+    const ray = raycaster.ray;
+    if (ray.direction.y > 0) {
+      const tx = camera.position.x + ray.direction.x * 140;
+      const tz = camera.position.z + ray.direction.z * 140;
+      birds.callToward(tx, tz);
+      worldLife.callKeeperSky();
+      cbs.onCrane?.();
     }
   }
 
@@ -527,23 +643,47 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (time - lastBrushT < 0.16) return;
     lastBrushT = time;
     rayFromScreen(clientX, clientY);
-    const p = raycaster.ray.intersectPlane(_rayPlane, hitPoint);
-    if (!p) return;
-    const er = Math.min(
-      Math.hypot(p.x / ISLAND.rx, p.z / ISLAND.rz),
-      Math.hypot((p.x - ESTATE.x) / ESTATE.rx, (p.z - ESTATE.z) / ESTATE.rz)
-    );
-    const dist = p.distanceTo(camera.position);
-    if (er < 1.14 || dist > 120 || p.z < -5) {
-      lastBrushX = clientX;
-      lastBrushY = clientY;
-      return;
-    }
     const speed = Math.hypot(clientX - lastBrushX, clientY - lastBrushY) / 0.16;
     lastBrushX = clientX;
     lastBrushY = clientY;
+    // Where is the pointer on the world? A ground hit (island terrain) wins
+    // over the water plane when the cursor is over an island, so grass bends
+    // right under the cursor instead of at a plane point behind the island.
+    const planeHit = raycaster.ray.intersectPlane(_rayPlane, hitPoint);
+    const pDist = planeHit ? hitPoint.distanceTo(camera.position) : Infinity;
+    let wx = hitPoint.x;
+    let wz = hitPoint.z;
+    let wDist = pDist;
+    let onGround = false;
+    const gHits = raycaster.intersectObjects([terrain.mesh, estate.terrain], false);
+    if (gHits.length && gHits[0].distance < pDist) {
+      wx = gHits[0].point.x;
+      wz = gHits[0].point.z;
+      wDist = gHits[0].distance;
+      onGround = true;
+    } else if (!planeHit) {
+      return;
+    }
     const strength = clamp(0.1 + speed * 0.006, 0.08, 0.5);
-    spawnRipple(p.x, p.z, strength);
+    // Only a deliberate fast swish (not ordinary cursor travel) stirs fauna —
+    // simply moving the mouse no longer scares swans, koi or insects.
+    const swish = clamp((speed - 900) / 1500, 0, 1);
+    if (wDist <= 140) {
+      flora.setBrush(wx, wz, strength * 1.7);
+      estate.setBrush(wx, wz, strength * 1.7);
+      if (swish > 0.02) worldLife.disturbAt(wx, wz, swish * 1.5);
+    }
+    // Gentle hover ripples on open water; koi only scatter on a fast swish.
+    if (!onGround) {
+      const er = Math.min(
+        Math.hypot(wx / ISLAND.rx, wz / ISLAND.rz),
+        Math.hypot((wx - ESTATE.x) / ESTATE.rx, (wz - ESTATE.z) / ESTATE.rz)
+      );
+      if (er >= 1.14 && wDist <= 120 && wz >= -5) {
+        spawnRipple(wx, wz, strength * 0.6);
+        if (swish > 0.02) fauna.scareAt(wx, wz, swish * 1.2);
+      }
+    }
   }
 
   function onPointerDown(e: PointerEvent) {
@@ -557,6 +697,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (pointers.size === 1) {
       down = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
       dragged = false;
+      feedFired = false;
       pinch = null;
     } else if (pointers.size === 2) {
       const pts = Array.from(pointers.values());
@@ -568,7 +709,18 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   }
 
   /* Hover cursor over clickable scene objects (tree, boat, keeper, hall, house). */
-  const HOT_PICKS = new Set(["tree", "boat", "keeper", "house", "hall", "swan"]);
+  const HOT_PICKS = new Set([
+    "tree",
+    "boat",
+    "keeper",
+    "house",
+    "hall",
+    "swan",
+    "lanternPav",
+    "lanternEst",
+    "chime",
+    "herb",
+  ]);
   let hoverCheckT = -10;
   let lastHoverX = -1;
   let lastHoverY = -1;
@@ -636,7 +788,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) {
       canvas.classList.remove("dragging");
-      if (wasSingle && !dragged && wasDown) {
+      if (wasSingle && !dragged && wasDown && !feedFired) {
         handleClick(e.clientX, e.clientY, performance.now() - wasDown.t);
       }
       if (wasSingle) down = null;
@@ -648,6 +800,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (pointers.size === 0) {
       down = null;
       dragged = false;
+      feedFired = false;
       pinch = null;
       canvas.classList.remove("dragging");
     }
@@ -791,6 +944,29 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
   function update(dt: number) {
     time += dt;
+
+    // Hold on open water (~0.38 s without dragging) drops a pellet: koi
+    // converge and nibble. Suppressed when the press is actually on a
+    // clickable object (tree long-press regrow, keeper, boat, …).
+    if (down && !dragged && !feedFired && performance.now() - down.t > 380) {
+      rayFromScreen(down.x, down.y);
+      if (raycaster.ray.intersectPlane(_rayPlane, hitPoint)) {
+        const pDist = hitPoint.distanceTo(camera.position);
+        const er = Math.min(
+          Math.hypot(hitPoint.x / ISLAND.rx, hitPoint.z / ISLAND.rz),
+          Math.hypot((hitPoint.x - ESTATE.x) / ESTATE.rx, (hitPoint.z - ESTATE.z) / ESTATE.rz)
+        );
+        const hits = raycaster.intersectObjects(pickables, true);
+        const blocked = hits.length > 0 && hits[0].distance < pDist;
+        if (!blocked && er >= 1.14 && pDist < 160) {
+          fauna.attractAt(hitPoint.x, hitPoint.z);
+          spawnRipple(hitPoint.x, hitPoint.z, 0.3);
+          spawnRipple(hitPoint.x, hitPoint.z, 0.14, 0.3);
+          cbs.onWater?.(0.3);
+          feedFired = true;
+        }
+      }
+    }
 
     // smooth hour, season & weather
     const hourSpeed = Math.abs(hourGoal - hourCur) > 0.04 ? 1.05 : 5.0;

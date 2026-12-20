@@ -32,8 +32,19 @@ export interface WorldLifeApi {
   /** Current keeper world position, used to move the click proxy. */
   getKeeperPos: () => THREE.Vector3;
   greetKeeper: () => void;
+  /** Keeper looks up and waves when the player calls the cranes from the sky. */
+  callKeeperSky: () => void;
   /** Spurs the two swans to swim away and flap when the player clicks them. */
   spookSwans: () => void;
+  /** Gentle click on a swan: it turns its neck toward the hand (habituates);
+   *  three rapid clicks within 1.4 s instead spook the pair. */
+  petSwan: (index: number, x: number, z: number) => "pet" | "spook";
+  /** World position of the raised herb beds (click proxy). */
+  herbWorld: THREE.Vector3;
+  /** Player waters the herb beds: droplets fall, herbs perk up and grow. */
+  waterHerbs: () => void;
+  /** Pointer-brush disturbance: swans paddle away, insects scatter from (x,z). */
+  disturbAt: (x: number, z: number, strength?: number) => void;
   update: (
     time: number,
     dt: number,
@@ -819,6 +830,19 @@ export function createWorldLife(
   }
   let spookT = 0;
   let swanPhase = 0;
+  const disturb = { x: 0, z: 0, t: 99, s: 0 };
+  // Swan petting: gentle touch state + habituation, rapid clicks cause a spook.
+  const swanPet = { idx: -1, x: 0, z: 0, t: 99 };
+  let swanPetStreak = 0;
+  let swanPetStreakT = -10;
+  let swanCalm = 0;
+  let lifeT = 0;
+  // Smoothed paddle-away displacement per swan (spring-damped) so a pointer
+  // swish nudges them off gracefully instead of snapping each event.
+  const swanFlee = [
+    { x: 0, z: 0, vx: 0, vz: 0 },
+    { x: 0, z: 0, vx: 0, vz: 0 },
+  ];
 
   /* ------------------------------------------------------------------ */
   /*  5. Floating Paper Water Lanterns (toro nagashi) at dusk/night      */
@@ -969,6 +993,11 @@ export function createWorldLife(
     sp: number;
     ph: number;
     isDragonfly: boolean;
+    // Smoothed scatter displacement + velocity (spring-damped).
+    sx: number;
+    sz: number;
+    svx: number;
+    svz: number;
   }
   const flyers: Flyer[] = [];
   for (let i = 0; i < bfCount; i++) {
@@ -1013,6 +1042,10 @@ export function createWorldLife(
       sp: isDragonfly ? rng.range(1.1, 1.8) : rng.range(0.45, 0.85),
       ph: rng.range(0, TAU),
       isDragonfly,
+      sx: 0,
+      sz: 0,
+      svx: 0,
+      svz: 0,
     });
   }
 
@@ -1109,7 +1142,10 @@ export function createWorldLife(
     wakeStates[0].copy(keeper.sampanWakeState);
 
     // 2. Tea Drinker: fades in/out, sips from a real cup, nods when Keeper joins.
+    lifeT += dt;
     spookT = Math.max(0, spookT - dt);
+    disturb.t += dt;
+    swanPet.t += dt;
     const teaJoin = keeper.isKeeperAtTea();
     const teaAway = (rain > 0.55 || lantern > 0.92) && !teaJoin;
     teaVis += ((teaAway ? 0 : 1) - teaVis) * (1 - Math.exp(-dt * 3.2));
@@ -1145,21 +1181,61 @@ export function createWorldLife(
         cx += (dxB / dB) * push;
         cz += (dzB / dB) * push;
       }
+      // Fast pointer swish nearby paddles the swan away from the hand —
+      // spring-damped displacement so it glides off smoothly.
+      let pushTX = 0;
+      let pushTZ = 0;
+      if (disturb.t < 1.6) {
+        const dxP = cx - disturb.x;
+        const dzP = cz - disturb.z;
+        const dP = Math.hypot(dxP, dzP);
+        if (dP < 6 && dP > 0.05) {
+          const pushP = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 6) * 2.0;
+          pushTX = (dxP / dP) * pushP;
+          pushTZ = (dzP / dP) * pushP;
+        }
+      }
+      const sf = swanFlee[i];
+      sf.vx += ((pushTX - sf.x) * 16 - sf.vx * 6.4) * dt;
+      sf.vz += ((pushTZ - sf.z) * 16 - sf.vz * 6.4) * dt;
+      sf.x += sf.vx * dt;
+      sf.z += sf.vz * dt;
+      cx += sf.x;
+      cz += sf.z;
       const dx = -Math.sin(th) * 4.4;
       const dz = Math.cos(th) * 3.1;
-      const h = Math.atan2(dx + (dB < 4.5 ? dxB : 0), dz + (dB < 4.5 ? dzB : 0));
+      const h = Math.atan2(
+        dx + (dB < 4.5 ? dxB : 0) + sf.x * 2.4 + sf.vx * 0.5,
+        dz + (dB < 4.5 ? dzB : 0) + sf.z * 2.4 + sf.vz * 0.5
+      );
       const sw = i === 0 ? swanA : swanB;
       sw.group.position.set(cx, 0.02 + Math.sin(time * 1.1 + i) * 0.015 + spook * 0.025, cz);
       sw.group.rotation.y = h;
+      // Petting response: the touched swan turns its neck toward the player's
+      // hand and dips its head a little. Habituation (swanCalm) makes repeated
+      // gentle pets calmer, smaller responses.
+      let petEnv = 0;
+      if (swanPet.t < 3.2 && swanPet.idx === i) {
+        petEnv = smoothstep(0, 0.35, swanPet.t) * (1 - smoothstep(2.3, 3.2, swanPet.t)) * (1 - spook);
+      }
+      const petAmp = petEnv * (1 / (1 + swanCalm * 0.32));
+      let petYaw = 0;
+      if (petAmp > 0.001) {
+        let ang = Math.atan2(swanPet.x - cx, swanPet.z - cz) - h;
+        while (ang > Math.PI) ang -= TAU;
+        while (ang < -Math.PI) ang += TAU;
+        petYaw = clamp(ang, -0.9, 0.9) * petAmp;
+      }
+      const tuck = sleepTuck * (1 - petAmp);
       // Periodic graceful foraging head-dip underwater (paused while spooked or dozing).
       const dipCyc = (time * 0.12 + i * 0.45) % 1.0;
       const forageDip =
         dipCyc > 0.8 && dipCyc < 0.95 && calmRest < 0.5
-          ? Math.sin(((dipCyc - 0.8) / 0.15) * Math.PI) * (1 - spook)
+          ? Math.sin(((dipCyc - 0.8) / 0.15) * Math.PI) * (1 - spook) * (1 - petAmp)
           : 0;
       sw.neckPivot.rotation.x =
-        Math.sin(time * 0.72 + i * 2.0) * 0.1 * (1 - sleepTuck) + forageDip * 0.85 + sleepTuck * 1.25 - spook * 0.18;
-      sw.neckPivot.rotation.y = Math.sin(time * 0.45 + i * 1.4) * 0.18 * (1 - sleepTuck * 0.8);
+        Math.sin(time * 0.72 + i * 2.0) * 0.1 * (1 - tuck) + forageDip * 0.85 + tuck * 1.25 - spook * 0.18 + petAmp * 0.2;
+      sw.neckPivot.rotation.y = Math.sin(time * 0.45 + i * 1.4) * 0.18 * (1 - tuck * 0.8) + petYaw;
       // Folded wings ruffle and lift a little during a spook.
       const flap = spook * Math.abs(Math.sin(time * 15 + i * 1.7));
       sw.wings[0].rotation.z = 0.18 * (1 + flap * 2.2);
@@ -1194,6 +1270,26 @@ export function createWorldLife(
     for (const f of flyers) {
       f.root.visible = bfVis > 0.14 && (f.isDragonfly ? seasonW[1] + seasonW[0] * 0.4 > 0.25 : true);
       if (!f.root.visible) continue;
+      // Brush scatter: flyers drift away from a fast swish near them —
+      // spring-damped so they glide off instead of jumping on each event.
+      let pushTX = 0;
+      let pushTZ = 0;
+      if (disturb.t < 1.6) {
+        const dxP = f.cx - disturb.x;
+        const dzP = f.cz - disturb.z;
+        const dP = Math.hypot(dxP, dzP);
+        if (dP < 5 && dP > 0.05) {
+          const k = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 5) * 1.7;
+          pushTX = (dxP / dP) * k;
+          pushTZ = (dzP / dP) * k;
+        }
+      }
+      f.svx += ((pushTX - f.sx) * 24 - f.svx * 8) * dt;
+      f.svz += ((pushTZ - f.sz) * 24 - f.svz * 8) * dt;
+      f.sx += f.svx * dt;
+      f.sz += f.svz * dt;
+      const pushX = f.sx;
+      const pushZ = f.sz;
       if (f.isDragonfly) {
         // Authentic dragonfly flight: freeze hovering, then dart sharply to a new spot!
         const cyc = (time * 0.42 + f.ph) % 1.0;
@@ -1203,7 +1299,7 @@ export function createWorldLife(
         const p1x = f.cx + Math.sin((stepIdx + 1) * 2.1 + f.ph) * f.r;
         const p1z = f.cz + Math.cos((stepIdx + 1) * 1.7 + f.ph) * f.r * 0.85;
         const dart = smoothstep(0.0, 0.22, cyc);
-        f.root.position.set(lerp(p0x, p1x, dart), f.cy + Math.sin(time * 2.6 + f.ph) * 0.08, lerp(p0z, p1z, dart));
+        f.root.position.set(lerp(p0x, p1x, dart) + pushX, f.cy + Math.sin(time * 2.6 + f.ph) * 0.08, lerp(p0z, p1z, dart) + pushZ);
         f.root.rotation.y = Math.atan2(p1x - p0x, p1z - p0z);
         const flap = Math.sin(time * 48 + f.ph) * 0.32;
         f.wL.rotation.z = flap;
@@ -1217,7 +1313,7 @@ export function createWorldLife(
         const fx = f.cx + Math.sin(t) * f.r * moveScale + Math.sin(t * 2.7) * 0.45 * moveScale;
         const fz = f.cz + Math.sin(t * 1.7) * f.r * 0.72 * moveScale;
         const fy = f.cy + lerp(Math.sin(t * 2.3 + f.ph) * 0.42, -0.35, restBlend);
-        f.root.position.set(fx, fy, fz);
+        f.root.position.set(fx + pushX, fy, fz + pushZ);
         if (restBlend < 0.5) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
         const flap = lerp(Math.sin(time * 19 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, restBlend);
         f.wL.rotation.z = flap;
@@ -1228,10 +1324,36 @@ export function createWorldLife(
 
   update(0, 0.016, [0, 1, 0, 0], 0, 1, 0, 0, 1, defaultCamPos);
 
+  const disturbAt = (x: number, z: number, strength = 0.6) => {
+    disturb.x = x;
+    disturb.z = z;
+    disturb.s = clamp(strength, 0, 1.4);
+    disturb.t = 0;
+  };
+
   const spookSwans = () => {
     spookT = 1.6;
+    swanPet.idx = -1;
     opts?.onWaterRipple?.(wakeStates[1].x, wakeStates[1].y, 0.5);
     opts?.onWaterRipple?.(wakeStates[2].x, wakeStates[2].y, 0.45);
+  };
+
+  const petSwan = (index: number, x: number, z: number): "pet" | "spook" => {
+    if (lifeT - swanPetStreakT > 1.4) swanPetStreak = 0;
+    swanPetStreakT = lifeT;
+    swanPetStreak++;
+    if (swanPetStreak >= 3) {
+      swanPetStreak = 0;
+      swanCalm = Math.max(0, swanCalm - 2);
+      spookSwans();
+      return "spook";
+    }
+    swanPet.idx = index;
+    swanPet.x = x;
+    swanPet.z = z;
+    swanPet.t = 0;
+    swanCalm = Math.min(6, swanCalm + 1);
+    return "pet";
   };
 
   return {
@@ -1245,7 +1367,12 @@ export function createWorldLife(
     getTeaVis: () => teaVis,
     getKeeperPos: keeper.getKeeperPos,
     greetKeeper: keeper.greet,
+    callKeeperSky: keeper.callSky,
     spookSwans,
+    petSwan,
+    herbWorld: keeper.herbWorld,
+    waterHerbs: keeper.waterHerbs,
+    disturbAt,
     update,
   };
 }

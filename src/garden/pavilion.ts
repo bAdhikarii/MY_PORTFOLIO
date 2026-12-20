@@ -13,6 +13,10 @@ import { islandHeight } from "./terrain";
 export interface PavilionApi {
   group: THREE.Group;
   eaveCorners: THREE.Vector3[];
+  /** Ring the four eave bells (click on the roof/eaves) — they swing and settle. */
+  ringBells: () => void;
+  /** Toggle the pavilion's hanging + stone lanterns on/off; returns the new state. */
+  toggleLanterns: () => boolean;
   update(time: number, lantern: number, wind: number, lanternBoost?: number): void;
   setWetness(wetness: number): void;
 }
@@ -500,19 +504,42 @@ export function createPavilion(): PavilionApi {
   }
 
   /* ---------------- animation ---------------- */
+  // Player interaction state: eave bells ring on click and settle; the
+  // hanging paper lantern + garden stone lantern can be switched off/on.
+  let bellRing = 0;
+  let lanternsOn = true;
+  let lastUpdateT = -1;
+  function ringBells() {
+    bellRing = 1;
+  }
+  function toggleLanterns() {
+    lanternsOn = !lanternsOn;
+    return lanternsOn;
+  }
+
   function update(time: number, lantern: number, wind: number, lanternBoost = 0) {
+    const dt = lastUpdateT < 0 ? 0 : clamp(time - lastUpdateT, 0, 0.05);
+    lastUpdateT = time;
+    if (bellRing > 0.001) bellRing *= Math.exp(-dt * 1.15);
+    else bellRing = 0;
+    const eff = lanternsOn ? 1 : 0;
     const lit = clamp(lantern, 0, 1.4);
-    lanternMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.7) * 1.35;
-    glowMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.85) * 1.1;
-    pavLight.intensity = (lit + lanternBoost * 0.65) * 5.5;
-    slLight.intensity = (lit + lanternBoost * 1.25) * 3.2;
-    hanger.rotation.z = Math.sin(time * 0.7) * 0.035 * wind;
-    hanger.rotation.x = Math.sin(time * 0.55 + 1.3) * 0.025 * wind;
+    lanternMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.7) * 1.35 * eff;
+    glowMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.85) * 1.1 * eff;
+    pavLight.intensity = (lit + lanternBoost * 0.65) * 5.5 * eff;
+    slLight.intensity = (lit + lanternBoost * 1.25) * 3.2 * eff;
+    // Hanging lantern also catches the click impulse a little.
+    hanger.rotation.z = Math.sin(time * 0.7) * 0.035 * wind + Math.sin(time * 6.4 + 0.4) * bellRing * 0.12;
+    hanger.rotation.x = Math.sin(time * 0.55 + 1.3) * 0.025 * wind + Math.cos(time * 5.6) * bellRing * 0.08;
     for (const b of bells) {
-      b.pivot.rotation.x = (Math.sin(time * 1.65 + b.phase) * 0.15 + Math.sin(time * 2.7 + b.phase * 2.0) * 0.05) * wind;
-      b.pivot.rotation.z = Math.cos(time * 1.4 + b.phase * 1.3) * 0.11 * wind;
+      b.pivot.rotation.x =
+        (Math.sin(time * 1.65 + b.phase) * 0.15 + Math.sin(time * 2.7 + b.phase * 2.0) * 0.05) * wind +
+        Math.sin(time * 7.4 + b.phase) * bellRing * 0.46;
+      b.pivot.rotation.z =
+        Math.cos(time * 1.4 + b.phase * 1.3) * 0.11 * wind +
+        Math.cos(time * 6.3 + b.phase * 1.3) * bellRing * 0.3;
     }
   }
 
-  return { group: root, eaveCorners, update, setWetness };
+  return { group: root, eaveCorners, ringBells, toggleLanterns, update, setWetness };
 }

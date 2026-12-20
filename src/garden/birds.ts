@@ -35,6 +35,9 @@ export interface BirdsEnv {
 
 export interface BirdsApi {
   group: THREE.Group;
+  /** Player calls the cranes (click on the sky): the flock banks toward that
+   *  world point and descends for a closer fly-by, then resumes its circuit. */
+  callToward: (x: number, z: number) => void;
   update: (env: BirdsEnv) => void;
   dispose: () => void;
 }
@@ -718,8 +721,21 @@ export function createBirds(): BirdsApi {
     return { shoulderRoll, wristFold, primaryFlex, bodyLift, sweep };
   }
 
+  // Player "call" state: for ~6 s the flock's soaring circuit biases toward
+  // the caller's point and dips lower, then eases back onto its loop.
+  let callT = 10;
+  let callPX = 16.4;
+  let callPZ = 2;
+  function callToward(x: number, z: number) {
+    callT = 0;
+    callPX = x;
+    callPZ = z;
+  }
+
   function update(env: BirdsEnv) {
     const { time, dt, wind, rain, night } = env;
+    callT += dt;
+    const callEnv = callT < 6 ? smoothstep(0, 0.8, callT) * (1 - smoothstep(3.8, 6, callT)) : 0;
 
     // Update shared feather shader lighting uniforms
     (sharedUniforms.uLightDir.value as THREE.Vector3).copy(env.lightDir);
@@ -747,8 +763,23 @@ export function createBirds(): BirdsApi {
     for (const d of distantBirds) d.root.visible = true;
 
     // Flock advances smoothly along soaring curve; slightly brisker in wind/rain
-    const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35);
+    // (and when called toward the player).
+    const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35 + callEnv * 0.4);
     flockS += dt * speed;
+
+    // Offset of the soaring circuit toward the caller's side of the garden.
+    let callOX = 0;
+    let callOY = 0;
+    let callOZ = 0;
+    if (callEnv > 0.001) {
+      const cdx = callPX - 16.4;
+      const cdz = callPZ + 2.4;
+      const cdl = Math.hypot(cdx, cdz) || 1;
+      const bias = Math.min(cdl, 10) * 0.5;
+      callOX = (cdx / cdl) * bias * callEnv;
+      callOZ = (cdz / cdl) * bias * callEnv;
+      callOY = -1.7 * callEnv;
+    }
 
     for (const c of cranes) {
       // --- Flap / glide state machine ---
@@ -790,9 +821,9 @@ export function createBirds(): BirdsApi {
 
       const weaveLat = Math.sin(time * 0.28 + c.seed * 1.7) * 0.48;
       const weaveAlt = Math.sin(time * 0.36 + c.seed * 2.1) * 0.24;
-      const x = _p0.x + _lat.x * (c.latOffset + weaveLat) + roostDX;
-      const y = _p0.y + c.altOffset + weaveAlt + roostDY;
-      const z = _p0.z + _lat.z * (c.latOffset + weaveLat) + roostDZ;
+      const x = _p0.x + _lat.x * (c.latOffset + weaveLat) + roostDX + callOX;
+      const y = _p0.y + c.altOffset + weaveAlt + roostDY + callOY;
+      const z = _p0.z + _lat.z * (c.latOffset + weaveLat) + roostDZ + callOZ;
 
       // Compute actual velocity & curvature-based bank angle
       const vx = x - c.prevX;
@@ -875,5 +906,5 @@ export function createBirds(): BirdsApi {
     distantMat.dispose();
   }
 
-  return { group, update, dispose };
+  return { group, callToward, update, dispose };
 }

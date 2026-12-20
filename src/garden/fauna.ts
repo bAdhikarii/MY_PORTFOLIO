@@ -30,6 +30,10 @@ export interface FaunaApi {
   koiStates: THREE.Vector4[]; // (x, z, sinHeading, cosHeading)
   /** Startles nearby koi away from a water click, boat poke, or splash. */
   scareAt: (x: number, z: number, strength?: number) => void;
+  /** Drops food at a water point: nearby koi converge, rise and nibble for ~7 s. */
+  attractAt: (x: number, z: number) => void;
+  /** Shakes a tree canopy: a puff of petals / leaves / snow bursts and flutters down. */
+  shakeAt: (x: number, y: number, z: number, strength?: number) => void;
   update: (a: FaunaArgs) => void;
 }
 
@@ -37,6 +41,7 @@ const KOI_ORANGE = new THREE.Color("#ff7a30");
 const KOI_DEEP = new THREE.Color("#c8411c");
 const KOI_WHITE = new THREE.Color("#fff1e2");
 const KOI_CREAM = new THREE.Color("#ffd9b0");
+const SNOW_BURST_COL = new THREE.Color("#f2f7ff");
 
 function finGeo(points: number[][], cRoot: THREE.Color, cTip: THREE.Color, axis: 0 | 1 | 2, span: number) {
   const pos = new Float32Array(points.length * 3);
@@ -108,6 +113,12 @@ interface Koi {
   dir: number;
   ph: number;
   scale: number;
+  // Smoothed flee/feed displacement + velocity (spring-damped) so scares and
+  // pellets ease the fish away/toward instead of teleporting the offset.
+  fx: number;
+  fz: number;
+  fvx: number;
+  fvz: number;
 }
 
 export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z: number) => void }): FaunaApi {
@@ -198,7 +209,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     g.add(body, tail, pectL, pectR);
     g.scale.setScalar(p.scale);
     group.add(g);
-    kois.push({ g, tail, body, pectL, pectR, ...p, ph: rng.range(0, TAU) });
+    kois.push({ g, tail, body, pectL, pectR, ...p, ph: rng.range(0, TAU), fx: 0, fz: 0, fvx: 0, fvz: 0 });
     koiStates.push(new THREE.Vector4(0, 0, 0, 1));
   });
 
@@ -405,6 +416,44 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
   group.add(snowMesh);
 
   /* ------------------------------------------------------------------ */
+  /*  Shake burst (tap a tree: petals / leaves / snow puff)              */
+  /* ------------------------------------------------------------------ */
+  const BURST_MAX = 64;
+  const burstGeo = new THREE.BufferGeometry();
+  const burstPos = new Float32Array(BURST_MAX * 3);
+  const burstCol = new Float32Array(BURST_MAX * 3);
+  const burstData: {
+    x: number; y: number; z: number; vx: number; vy: number; vz: number;
+    ph: number; t: number; life: number; spin: number;
+  }[] = [];
+  for (let i = 0; i < BURST_MAX; i++) {
+    burstData.push({ x: 0, y: -500, z: 0, vx: 0, vy: 0, vz: 0, ph: 0, t: 0, life: 0, spin: 0 });
+    burstPos[i * 3 + 1] = -500;
+  }
+  burstGeo.setAttribute("position", new THREE.BufferAttribute(burstPos, 3));
+  burstGeo.setAttribute("color", new THREE.BufferAttribute(burstCol, 3));
+  const burstMat = new THREE.PointsMaterial({
+    map: leafFallTexture(),
+    size: 0.26,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    vertexColors: true,
+    alphaTest: 0.12,
+  });
+  const burstPts = new THREE.Points(burstGeo, burstMat);
+  burstPts.frustumCulled = false;
+  burstPts.renderOrder = 2;
+  burstPts.visible = false;
+  group.add(burstPts);
+  const pendingShakes: { x: number; y: number; z: number; s: number }[] = [];
+  let burstCursor = 0;
+  function shakeAt(x: number, y: number, z: number, strength = 1) {
+    pendingShakes.push({ x, y, z, s: clamp(strength, 0.2, 1.6) });
+  }
+
+  /* ------------------------------------------------------------------ */
   /*  Update                                                             */
   /* ------------------------------------------------------------------ */
   let leapTimer = 6.5;
@@ -420,10 +469,24 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     if (scares.length > 4) scares.shift();
   }
 
+  // Food pellet dropped by the player (hold on water): nearby koi converge
+  // on the point, rise toward the surface and nibble, then drift back to
+  // their patrol ellipses as the pellet is eaten (~7 s envelope).
+  const feed = { x: 0, z: 0, t: 99 };
+  function attractAt(x: number, z: number) {
+    feed.x = x;
+    feed.z = z;
+    feed.t = 0;
+    scares.length = 0; // food overrides recent startles at the same spot
+  }
+
   function update(a: FaunaArgs) {
     const { time, dt, seasonW } = a;
     for (const sc of scares) sc.t += dt;
     while (scares.length && scares[0].t > SCARE_LIFE) scares.shift();
+    feed.t += dt;
+    const feedEnv =
+      feed.t < 7 ? smoothstep(0, 0.8, feed.t) * (1 - smoothstep(5, 7, feed.t)) : 0;
 
     // Occasional graceful koi leap/breach with ripple splash (skips if boat is right overhead!)
     const bx = a.boatPos?.x ?? 999;
@@ -480,9 +543,34 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
           pushZ += (sz / sd) * k * 1.5;
         }
       }
-      x += pushX * 1.35;
-      z += pushZ * 1.35;
-      let y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05 - scare * 0.12;
+      // Converge on a dropped pellet (only koi whose patrol passes near it).
+      let feedPull = 0;
+      if (feedEnv > 0) {
+        const fx = feed.x - x;
+        const fz = feed.z - z;
+        const fd = Math.hypot(fx, fz);
+        if (fd > 0.2 && fd < 9) {
+          feedPull = feedEnv * (1 - fd / 9);
+          pushX += (fx / fd) * feedPull * 1.6;
+          pushZ += (fz / fd) * feedPull * 1.6;
+        }
+      }
+      // Spring-damper toward the desired offset: a scare/pellet changes the
+      // target, and the fish glides there smoothly (no frame-to-frame jumps).
+      const targetX = pushX * 1.35;
+      const targetZ = pushZ * 1.35;
+      const fK = 28;
+      const fC = 9.5;
+      f.fvx += ((targetX - f.fx) * fK - f.fvx * fC) * dt;
+      f.fvz += ((targetZ - f.fz) * fK - f.fvz * fC) * dt;
+      f.fx += f.fvx * dt;
+      f.fz += f.fvz * dt;
+      x += f.fx;
+      z += f.fz;
+      // Smoothed startle level (drives dive depth, tail speed, swim beat).
+      const scareSm = clamp(Math.hypot(f.fx, f.fz) * 0.72, 0, 1);
+      let y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05 - scareSm * 0.12;
+      if (feedPull > 0) y += feedPull * (0.13 + Math.sin(time * 3.1 + i * 1.7) * 0.025);
       let pitch = 0;
       if (i === leapIdx && leapProgress >= 0) {
         const arc = Math.sin(leapProgress * Math.PI);
@@ -496,12 +584,14 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       f.g.position.set(x, y, z);
       const dx = -Math.sin(th) * f.rx * f.dir;
       const dz = Math.cos(th) * f.rz * f.dir;
-      const heading = Math.atan2(dx + pushX * 2.4, dz + pushZ * 2.4);
+      // Steer with the smoothed displacement (plus its velocity) so heading
+      // turns gradually with the body instead of snapping on a new scare.
+      const heading = Math.atan2(dx + f.fx * 2.4 + f.fvx * 0.5, dz + f.fz * 2.4 + f.fvz * 0.5);
       f.g.rotation.x = pitch;
       f.g.rotation.y = heading;
       f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
-      const swim = time * (4.6 * burst + scare * 4.5) + f.ph;
-      f.tail.rotation.y = Math.sin(swim) * (0.48 + scare * 0.25);
+      const swim = time * (4.6 * burst + scareSm * 4.5) + f.ph;
+      f.tail.rotation.y = Math.sin(swim) * (0.48 + scareSm * 0.25);
       f.body.rotation.y = Math.sin(swim + 1.35) * 0.085;
       f.pectL.rotation.y = 0.22 + Math.sin(swim * 0.5) * 0.16;
       f.pectR.rotation.y = -(0.22 + Math.sin(swim * 0.5 + 0.3) * 0.16);
@@ -577,6 +667,66 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       fPos.needsUpdate = true;
     }
 
+    // Shake bursts: petals (spring/summer), leaves (autumn) or snow puffs
+    // (winter) burst out of a tapped canopy with an upward kick, then
+    // flutter down and vanish on landing.
+    if (pendingShakes.length) {
+      while (pendingShakes.length) {
+        const sh = pendingShakes.shift()!;
+        const n = Math.round(20 + 16 * sh.s);
+        const winterW = seasonW[3];
+        const autumnW = seasonW[2];
+        const pal = autumnW > 0.5 ? leafColors : petalColors;
+        for (let k = 0; k < n; k++) {
+          const b = burstData[burstCursor];
+          const ang = rng.range(0, TAU);
+          const rr = rng.range(0, 1.25);
+          b.x = sh.x + Math.cos(ang) * rr;
+          b.y = sh.y + rng.range(-0.5, 0.55);
+          b.z = sh.z + Math.sin(ang) * rr;
+          const out = rng.range(0.35, 1.3) * sh.s;
+          b.vx = Math.cos(ang) * out + wdx * 0.5;
+          b.vz = Math.sin(ang) * out + wdz * 0.5;
+          b.vy = rng.range(0.35, 1.35) * sh.s;
+          b.ph = rng.range(0, TAU);
+          b.t = 0;
+          b.life = rng.range(2.2, 4.2);
+          b.spin = rng.range(0.4, 1.1);
+          const c = winterW > 0.5 ? SNOW_BURST_COL : pal[Math.floor(rng.next() * pal.length)];
+          burstCol[burstCursor * 3] = c.r;
+          burstCol[burstCursor * 3 + 1] = c.g;
+          burstCol[burstCursor * 3 + 2] = c.b;
+          burstCursor = (burstCursor + 1) % BURST_MAX;
+        }
+      }
+      (burstGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+    }
+    let burstAlive = 0;
+    {
+      const bPos = burstGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < BURST_MAX; i++) {
+        const b = burstData[i];
+        if (b.t >= b.life) continue;
+        b.t += dt;
+        b.vy -= 1.55 * dt; // gentle gravity, buoyant flutter like petals
+        const drag = Math.exp(-dt * 0.85);
+        b.vx *= drag;
+        b.vz *= drag;
+        b.x += (b.vx + wdx * 0.45 * a.wind + Math.sin(b.t * 2.4 * b.spin + b.ph) * 0.3) * dt;
+        b.y += (b.vy + Math.cos(b.t * 1.8 + b.ph) * 0.12) * dt;
+        b.z += (b.vz + wdz * 0.45 * a.wind + Math.cos(b.t * 2.0 * b.spin + b.ph) * 0.24) * dt;
+        if (b.y < 0.035 || b.t >= b.life) {
+          b.t = b.life;
+          bPos.setXYZ(i, 0, -500, 0);
+          continue;
+        }
+        burstAlive++;
+        bPos.setXYZ(i, b.x, b.y, b.z);
+      }
+      bPos.needsUpdate = true;
+    }
+    burstPts.visible = burstAlive > 0;
+
     // snow
     const snowAmt = clamp(a.snow, 0, 1);
     snowMat.opacity = snowAmt;
@@ -600,5 +750,5 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     }
   }
 
-  return { group, motes, koiStates, scareAt, update };
+  return { group, motes, koiStates, scareAt, attractAt, shakeAt, update };
 }

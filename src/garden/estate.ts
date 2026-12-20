@@ -51,9 +51,17 @@ export interface EstateApi {
   eaveCorners: THREE.Vector3[];
   houseLanternWorld: THREE.Vector3;
   dockLanternWorld: THREE.Vector3;
+  gardenLanternWorld: THREE.Vector3;
+  chimeWorld: THREE.Vector3;
   boatState: THREE.Vector4; // (worldX, worldZ, sinHeading, cosHeading)
   waterfallWorld: THREE.Vector3;
   pokeBoat: () => void;
+  /** Pointer brush: bends nearby grass blades away from world (x,z), strength 0..1. */
+  setBrush: (x: number, z: number, strength: number) => void;
+  /** Toggle the estate's lanterns/windows on/off; returns the new state. */
+  toggleLanterns: () => boolean;
+  /** Knock the veranda wind chime (furin) — it swings and settles. */
+  ringChime: () => void;
   update: (
     time: number,
     seasonW: number[],
@@ -1782,6 +1790,24 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     boatImpulseVel += 1.45;
   }
 
+  // Pointer brush (world coords): grass shader folds blades away from the point.
+  function setBrush(x: number, z: number, strength: number) {
+    estateBrushPos.value.set(x, 0, z);
+    estateBrushStr.value = clamp(strength, 0, 1);
+  }
+
+  // Player interaction state: lanterns/windows can be switched off/on, and
+  // the veranda wind chime swings with a decaying impulse when knocked.
+  let lanternsOn = true;
+  let chimeRing = 0;
+  function toggleLanterns() {
+    lanternsOn = !lanternsOn;
+    return lanternsOn;
+  }
+  function ringChime() {
+    chimeRing = 1;
+  }
+
   /* ---------------- Perched White Egret on shoreline boulder near pier ---------------- */
   const egret = new THREE.Group();
   const egWhite = new THREE.MeshStandardMaterial({ color: "#f4f2ec", roughness: 0.72 });
@@ -1933,6 +1959,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
   const estateWind = { value: 1 };
   const estateWindX = { value: 1 };
   const estateWindZ = { value: 0 };
+  const estateBrushPos = { value: new THREE.Vector3(0, 0, 0) };
+  const estateBrushStr = { value: 0 };
   const willowMat = new THREE.MeshLambertMaterial({ color: "#80a858", side: THREE.DoubleSide });
   willowMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = estateTime;
@@ -2116,8 +2144,10 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     shader.uniforms.uWind = estateWind;
     shader.uniforms.uWindX = estateWindX;
     shader.uniforms.uWindZ = estateWindZ;
+    shader.uniforms.uBrushPos = estateBrushPos;
+    shader.uniforms.uBrushStr = estateBrushStr;
     shader.vertexShader =
-      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ; uniform vec3 uBrushPos; uniform float uBrushStr;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
@@ -2129,10 +2159,17 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
           float wgt = position.y * position.y;
           transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.19 * wgt;
           transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.19 * wgt;
+          vec3 bOriginE = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec2 bDirE = bOriginE.xz - uBrushPos.xz;
+          float bDistE = length(bDirE);
+          float bFallE = exp(-bDistE * bDistE * 1.4) * uBrushStr;
+          vec2 bMoveE = (bDistE > 0.001 ? bDirE / bDistE : vec2(1.0, 0.0)) * bFallE * 0.35 * wgt;
+          transformed.x += bMoveE.x;
+          transformed.z += bMoveE.y;
         #endif`
       );
   };
-  grassMat.customProgramCacheKey = () => "estate-grass-v3";
+  grassMat.customProgramCacheKey = () => "estate-grass-v4";
   const grassMesh = new THREE.InstancedMesh(bladeGeometry(0.125, 0.6, 3), grassMat, Math.max(1, grass.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -2349,6 +2386,7 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     const wdZ = wd.z;
     estateWindX.value = wdX;
     estateWindZ.value = wdZ;
+    estateBrushStr.value *= Math.exp(-dt * 3);
     wfTime.value = time;
 
     if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002) {
@@ -2359,7 +2397,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
 
     // Subtle organic hearth flicker on lamps & windows at dusk/night
     const flicker = 0.94 + Math.sin(time * 5.7) * 0.035 + Math.sin(time * 13.1) * 0.025;
-    const lit = clamp(lantern, 0, 1.3);
+    const eff = lanternsOn ? 1 : 0;
+    const lit = clamp(lantern, 0, 1.3) * eff;
     const litFlicker = lit * flicker;
 
     windowMat.emissiveIntensity = 0.04 + litFlicker * 2.15;
@@ -2368,7 +2407,7 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     houseLight.intensity = litFlicker * 10.5;
     porchLight.intensity = litFlicker * 4.2;
     teaLight.intensity = litFlicker * 4.8;
-    gardenLanternLight.intensity = (litFlicker + lanternBoost * 1.15) * 3.8;
+    gardenLanternLight.intensity = (litFlicker + lanternBoost * 1.15 * eff) * 3.8;
     dockLanternLight.intensity = litFlicker * 4.6;
     bowLampLight.intensity = litFlicker * 2.6;
 
@@ -2386,8 +2425,10 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
       norenPanels[i].rotation.x = Math.abs(Math.sin(time * 1.15 + i * 0.85)) * 0.14 * wind + 0.03 + (i === 1 ? dAmt * 0.34 : 0);
       norenPanels[i].rotation.z = (i - 1) * dAmt * 0.22;
     }
-    chimeGroup.rotation.z = Math.sin(time * 1.85) * 0.12 * wind;
-    chimeGroup.rotation.x = Math.cos(time * 1.35) * 0.07 * wind;
+    if (chimeRing > 0.001) chimeRing *= Math.exp(-dt * 1.1);
+    else chimeRing = 0;
+    chimeGroup.rotation.z = Math.sin(time * 1.85) * 0.12 * wind + Math.sin(time * 7.8) * chimeRing * 0.5;
+    chimeGroup.rotation.x = Math.cos(time * 1.35) * 0.07 * wind + Math.cos(time * 6.6 + 0.5) * chimeRing * 0.34;
 
     // Tea steam rising gently above the veranda teacup
     const stAttr = steamGeo.attributes.position as THREE.BufferAttribute;
@@ -2530,6 +2571,9 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
 
   const houseLanternWorld = house.localToWorld(new THREE.Vector3(0.4, 2.1, 2.4));
   const dockLanternWorld = dockLantern.getWorldPosition(new THREE.Vector3());
+  const gardenLanternWorld = gardenLantern.getWorldPosition(new THREE.Vector3());
+  gardenLanternWorld.y += 0.94;
+  const chimeWorld = chimeGroup.getWorldPosition(new THREE.Vector3());
   const waterfallWorld = root.localToWorld(waterfallLocal.clone());
 
   return {
@@ -2543,9 +2587,14 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     eaveCorners,
     houseLanternWorld,
     dockLanternWorld,
+    gardenLanternWorld,
+    chimeWorld,
     boatState,
     waterfallWorld,
     pokeBoat,
+    setBrush,
+    toggleLanterns,
+    ringChime,
     update,
   };
 }

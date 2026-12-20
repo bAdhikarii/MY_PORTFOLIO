@@ -183,8 +183,6 @@ export default function App() {
   mutedRef.current = muted;
   const soundOnRef = useRef(soundOn);
   soundOnRef.current = soundOn;
-  const seasonRef = useRef(season);
-  seasonRef.current = season;
 
   /* ------------------------------ audio ------------------------------ */
   const toggleSound = useCallback(() => {
@@ -264,13 +262,9 @@ export default function App() {
           onWater: (strength) => audio.drip(strength),
           onStone: () => audio.stone(),
           onHall: () => audio.chime(),
-          onTreeShort: () => {
-            const next = (seasonRef.current + 1) % 4;
-            seasonRef.current = next;
-            setSeason(next);
-            audio.pluck(0.3);
-          },
+          onTreeShake: () => audio.pluck(0.24),
           onTreeLong: () => audio.pluck(0.3, true),
+          onCrane: () => audio.craneCall(),
         },
       });
       handleRef.current = handle;

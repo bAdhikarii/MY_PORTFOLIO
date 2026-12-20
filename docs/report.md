@@ -3,6 +3,35 @@
 > **Scope:** all 22 `src/garden/*.ts` modules + `audio.ts` + keeper GLB binary. **Method:** 6 parallel deep audits + independent verification (typecheck passes; **zero tests in repo**; seeded-layout confirmed).
 > **One-line verdict:** Rendering is production-grade; simulation is a presentation layer. Almost every living thing is a stateless function `f(time)` on an authored rail — the keeper is the *only* true agent. Reaching a "real-world-like simulated world" means building a simulation core **underneath** the existing renderers, not adding more shader tricks on top.
 
+## Changelog — post-report changes (current state, 2026-12-20)
+
+The following changes were made **after** this report was written. Where older sections below describe the pre-change state (notably the water plane size, distant islets, and Appendix A screenshot evidence), this changelog supersedes them.
+
+- **Background mountains removed entirely (owner decision).** `src/garden/backdrop.ts` deleted — all ridge rings and the far-shore landmass are gone. Engine wiring removed from `src/garden/engine.ts` (import, creation, per-frame `backdrop.update`, dispose). The scene is now deliberately **two islands on open ocean** with a clean sky-to-water horizon.
+- **Distant islets removed.** Section 8 of `src/garden/worldLife.ts` (distant misty pine islets group, incl. the earlier stepped-cylinder and mound versions) deleted, along with its header comment line. No background landmasses remain between the islands and the horizon.
+- **Water plane enlarged 4400×4400 → 10000×10000 m** (`src/garden/water.ts:773`, 1×1 segments). The plane now runs past the camera far plane (3600) and fogs fully into the sky-horizon colour, so the horizon is seamless — the hard straight seam and pale mirror band from the pre-fix captures are gone.
+- **Noon atmosphere deepened** (`src/garden/config.ts` NOON anchor): `skyHorizon #bcdcf0 → #a9cbe6`, `fogColor #c7dcec → #aecfe2`.
+- **Verified:** `npm run typecheck` passes; production build succeeds; headless screenshots at noon / dusk / pavilion close-up (`?clean=1&clock=noon|dusk&weather=clear[&view=pavilion]`) confirm: no mountains, no grey-white mountain reflections in the water, no horizon seam, islands reflecting only themselves near their shores. Dev server: `npm run dev` → http://127.0.0.1:5173/.
+- **Superseded statements below:** Part 1 water row (plane size, fixed in place), Part 2.11 (line refs), Part 4 missing-components list ("far shore/tree-line horizon" is now an intentional design choice, not a gap), Appendix A.1/A.2 row 5 (islet/mountain reflections describe the pre-fix state). All other findings (Parts 2, 3, 5, 6, 7, Appendix tasks T1–T10) remain current.
+
+### Implemented since the audit (2026-12-20, second pass — code changes)
+
+Started working through the report one element at a time. Details & acceptance criteria for the interactions live in **Appendix B**.
+
+- **✅ Part 7 quick-win #1 — lily-pad frame-rate bug fixed** (`src/garden/lilies.ts` `update()`): pads were decomposing the previous matrix and accumulating `+=` drift / `*=` tilt with no `dt` (60 Hz ≠ 144 Hz spin). Now composed fresh from `padData` each frame as a bounded `f(time)` sine drift (±5 cm × wind) + per-frame tilt quaternion, matching the estate pad pattern.
+- **✅ 7 player interactions implemented** (owner-approved; see Appendix B): feed the koi, brush the world, knock bells & lanterns, shake trees & skip pebbles, call the cranes, pet the swan, water the herbs.
+  - `fauna.ts`: `attractAt` (koi pellet feed), `shakeAt` (season-aware petal/leaf/snow burst pool, 64 particles).
+  - `flora.ts` + `estate.ts`: `setBrush` + new grass-shader brush uniform (pointer bends blades away, springs back).
+  - `worldLife.ts`: `disturbAt` (swans paddle away, insects scatter), `petSwan` (neck-turn + habituation; 3 rapid clicks spook), `callKeeperSky`, `waterHerbs`, `herbWorld`.
+  - `pavilion.ts`: `ringBells` (eave-bell impulse + decay), `toggleLanterns`; roof clicks ring bells, body click still toggles focus.
+  - `estate.ts`: `toggleLanterns` (all estate lanterns/windows/light), `ringChime`, `gardenLanternWorld`, `chimeWorld`; chime swing impulse.
+  - `keeper.ts`: `callSky` (wave + upward gaze), `waterHerbs` (herb droplet pool + per-plant perc/grow envelope), `herbWorld`; herb plants animated from `herbPlants` list.
+  - `birds.ts`: `callToward(x,z)` — crane flock banks toward the call point and descends for ~6 s fly-by.
+  - `engine.ts`: pick proxies for lanterns/chime/herbs; hold-on-water (380 ms) feeds koi; sky click calls cranes; shore-rim stone click skips a pebble (4 bounces × 2 ripple rings = 8 water ripple slots); brush now works over both islands' grass/swans/insects (no longer disabled near shores); callbacks `onTreeShake` + `onCrane` (tree short-click now shakes the canopy instead of cycling the season).
+- **✅ Tune after owner feedback — hover no longer scares wildlife; flee motion is smooth:** the hover brush was calling `fauna.scareAt` / `worldLife.disturbAt` on *every* mouse-move tick with the offset applied as an instant positional add re-triggered every 0.16 s (so fauna jumped when the cursor merely passed near them). Fixes: (a) `engine.brush()` now only disturbs fauna on a **deliberate fast swish** (`swish = clamp((speed − 900 px/s) / 1500, 0, 1)`); ordinary cursor travel only bends grass + faint water rings; (b) brush uses the true **ground hit** (`terrain.mesh`, `estate.terrain`) under the cursor, so grass bends at the cursor rather than at a water-plane point behind the island; (c) flee/feed/scatter offsets are **spring-damped integrated states** — koi `fx/fz/fvx/fvz` (`fauna.ts`, K=28 C=9.5), swans `swanFlee[2]` (`worldLife.ts`, K=16 C=6.4), flyers `sx/sz/svx/svz` (K=24 C=8) — so animals glide away and settle back instead of teleporting; koi dive depth, tail beat and heading now use the smoothed displacement; swans steer their heading with the smoothed offset.
+  - `App.tsx`: callbacks rewired (`onTreeShake` → pluck; `onCrane` → `audio.craneCall()`); unused `seasonRef` removed. `i18n.ts` hint updated.
+- **Runtime verification:** `npm run typecheck` clean; temp production build succeeds; headless Edge CDP interaction test (synthetic pointer events on the live dev server at `?clean=1&clock=noon&weather=clear`): tree shake produced visible petal burst, hold-on-water produced feed rings, swan click produced pet ring, water click ripple — **0 runtime exceptions, 0 console errors**.
+
 ---
 
 ## Part 1 — Complete inventory of living elements
@@ -23,7 +52,7 @@
 | **Aquatic plants** | **3 duplicated systems** (`lilies.ts`, `terrain.ts:541`, `estate.ts:1006`) | Independent sine bobbing; lotus = 9+7+5 petals or bud |
 | **Shoreline reeds + cattails** | ~1,400 instances (`worldLife.ts:847-952`) | Wind sway shader |
 | **Weather particles** | rain ~2,100 streaks + 135 splashes + 36 eave drips (`rain.ts`); petals 170 / leaves 110 / **snow 1,850** (`fauna.ts`); drift 200 (`drift.ts`) | GPU `f(time)` rain/drift; dt-integrated fauna particles |
-| **Water** | 4400×4400 m flat plane, 1×1 segments (`water.ts:771`); 8 wave octaves, shore-train, caustics, wakes | Normals-only in fragment shader; geometry never moves |
+| **Water** | 10000×10000 m flat plane, 1×1 segments (`water.ts:773`; enlarged from 4400 — see Changelog); 8 wave octaves, shore-train, caustics, wakes | Normals-only in fragment shader; geometry never moves |
 | **Vehicles/props** | Sampan (keeper), moored skiff, 12 floating paper lanterns, bridge, pavilion bells, estate door/noren, tea steam, chimney smoke | Boat: kinematic velocity model; rest: springs/sines |
 
 ---
@@ -81,7 +110,7 @@ Rooted to one boulder forever; **no wings, tail, eyes, or toes — egg on sticks
 - **Duplication:** identical `growthCurve` copied 4× (`flora.ts:627`, `blooms.ts:575`, `estate.ts:2184`, `lilies.ts:237`); wind-sway GLSL injected copy-pasted ≥7 times with different constants; estate re-implements terrain/rock/flora/lotus wholesale (≈2,550 lines).
 
 ### 2.11 Water (`water.ts`, 972 lines — most elaborate system)
-- **🔴 Flat geometry, normals-only:** 1×1 plane, vertex shader passes y=0 (`771`; `64-74`). Waves exist only as fragment-shader normal perturbation (8 octaves, LEAN variance, shore-train with Green's-law shoaling/breaking cap, caustics, Beer–Lambert — physically literate shading, but **display-only**).
+- **🔴 Flat geometry, normals-only:** 1×1 plane (10000×10000 m since the post-report enlargement — see Changelog), vertex shader passes y=0 (`773`; `64-74`). Waves exist only as fragment-shader normal perturbation (8 octaves, LEAN variance, shore-train with Green's-law shoaling/breaking cap, caustics, Beer–Lambert — physically literate shading, but **display-only**).
 - **🔴 Nothing samples it:** no JS wave-height function exists. Sampan bob (`keeper.ts:1799`), skiff (`estate.ts:2425`), swans (`worldLife.ts:1222`), pads, floating lanterns, bobber — five independent sine recipes, mutually uncorrelated; crests pass through hulls. Depth is fabricated (`clamp(shoreDist*4.8,0,3.2)`, `:576`).
 - **🔴 Wind disagreement:** water `WIND_DIR=(0.357,0.934)` hardcoded (`111`); every other system uses shared slowly-turning `windDirection()` (`config.ts:206`). Waves and vegetation routinely disagree.
 - Wakes rigidly attached to boats (`uBoats[4]` = pos+heading only) — no history, persistence, or displacement; Kelvin angle ~19.5° is right but transverse wavelength fixed, not `λ∝v²/g`; click ripples fixed 1.65 m/s regardless of depth (`358`). Caps: `MAX_KOI=10`, `MAX_BOATS=4`, `MAX_RIPPLES=8` — 11th koi silently loses its wake.
@@ -151,7 +180,7 @@ Reflection pass renders **entire scene twice per frame** at 0.38–0.8× res (`e
 
 **Species/agents completely missing** (habitat-priority order): 🐸 frogs + tadpoles (#1 pond animal — egret's natural prey) · pond turtle · small fish community (medaka schools, fry in shallows) · water striders · snails · **bees** (only pollinator that visits flowers) · moths at lanterns · ducks (dabbling pair) · kingfisher · songbirds in shrubs · owl · bats · mobile grey heron · damselflies, beetles, mantis, newt · cat as resident. *Not* recommended: deer (12–15 m islands can't support them).
 
-**Environment components missing:** lake ice + frozen waterfall + icicle thaw · water-level dynamics/mudflat · inflow stream, puddles, runoff · soil/litter/compost · submerged vegetation · far shore/tree-line horizon · dawn radiation-mist banks, dew · canopy strata, vines, deadwood/snags, cavities · wind-pollen clouds, seed dispersal · sound/mic reactivity · gardening verbs (plant/prune/rake/feed).
+**Environment components missing:** lake ice + frozen waterfall + icicle thaw · water-level dynamics/mudflat · inflow stream, puddles, runoff · soil/litter/compost · submerged vegetation · ~~far shore/tree-line horizon~~ (intentionally removed — open-ocean horizon by owner decision, see Changelog) · dawn radiation-mist banks, dew · canopy strata, vines, deadwood/snags, cavities · wind-pollen clouds, seed dispersal · sound/mic reactivity · gardening verbs (plant/prune/rake/feed).
 
 ---
 
@@ -230,7 +259,7 @@ src/view/         existing renderers consume sim records (waterHeightAt CPU twin
 ## A.1 Screenshot evidence (what to look for)
 
 - **Reference:** single pavilion island fills frame diagonally; deep-blue night water with soft mist bands over the surface; pavilion reflected wavily in lake; blurred foreground leaves frame bottom corners (real DOF); cranes upper-right; warm fireflies near island; distant water dissolves into blur; photographic grain/vignette.
-- **This project:** wide two-island shot, islands small; **hard horizontal sky/water seam** across frame; distant islets (`worldLife.ts` distant-islets group) render as black stepped pyramids floating in pink haze + mirror-sharp reflections; blown-out white sun/moon glitter blob bottom-left; flat yellow-green wash from ~13 point lights, no contact occlusion; white specks uniform over sky *and* water; bottom third empty dark water.
+- **This project (pre-fix capture; seam/islets/mountains since removed — see Changelog):** wide two-island shot, islands small; **hard horizontal sky/water seam** across frame; distant islets (`worldLife.ts` distant-islets group) render as black stepped pyramids floating in pink haze + mirror-sharp reflections; blown-out white sun/moon glitter blob bottom-left; flat yellow-green wash from ~13 point lights, no contact occlusion; white specks uniform over sky *and* water; bottom third empty dark water.
 
 ## A.2 The 12 root-cause differences (agent: treat each row as a defect to close)
 
@@ -240,7 +269,7 @@ src/view/         existing renderers consume sim records (waterHeightAt CPU twin
 | 2 | **Unified lighting model** | One shared uniforms object spread into **every** material: `lightCycle` (vec4 dawn/day/dusk/night), `climate` (vec3), `sunDisc`, `moonDisc`, `lumens`, `weatherFilm` (wetness), `moonPhase`; global `illuminate(state)` recomputes all from date. One sun direction drives arch/water/plants/fish | Patchwork: `MeshStandardMaterial` defaults + 4-anchor atmosphere (`config.ts:477-571`) with `lightDir` **deliberately decorrelated from visible sun** (`config.ts:568-571`); water hardcodes `WIND_DIR` (`water.ts:111`); sway injectors copy-pasted ≥7×. ~13 point lights wash ground yellow-green | Tasks T2, T3 |
 | 3 | **Real sun/moon ephemeris** | Astronomy lib: true topocentric azimuth/elevation from real `Date`; moon disc phase-accurate (terminator `smoothstep(-.072,.07,dot)`, maria noise, `moonPhase*2-1`), aureole glitter path colored lunar-blue vs solar-amber | Interpolated anchor directions; sky-shader moon disc; glitter = unshaped GGX blowing out to white blob (visible in capture) | Task T3 |
 | 4 | **Shader-generated materials** | Architecture fragment shader: per-`finish` params (`sheen`, `polish` 32–57), triplanar grain at constant world size (*"Three projections keep the mineral grains the same size on the flat paving, curved column drums and vertical bench supports"*), kiln/moss/lime noise, furrow; **height-aware exposure from `roofline` heightfield texture**: `height = 11.9*(1-textureLod(roofline,...).r)`, snow/wet-film coverage by `height - p.y` per pixel | Canvas textures (`textures.ts`, cache `getTexturePack()`) + vertex colors; snow = instanced blobs (`terrain.ts:514-539`); wetness = one global scalar (`engine.ts:840-846`); pavilion roof gets no snow at all | Tasks T4, T8 |
-| 5 | **Water reflection/glitter** | Water samples rendered reflection RT; comment: *"View the actual topocentric sky in the reflected ray"* (cumulus included); glitter = shaped path: rim + path sparkle `fragments*1.14` + disc aureole, energy-bounded; moon phase shapes reflection disc | Planar reflection exists (`water.ts:893-960`, half-res) but glitter unclamped (white blob), reflections of black islets mirror-sharp, water wind ignores shared `windDirection()` | Tasks T2, T3 |
+| 5 | **Water reflection/glitter** | Water samples rendered reflection RT; comment: *"View the actual topocentric sky in the reflected ray"* (cumulus included); glitter = shaped path: rim + path sparkle `fragments*1.14` + disc aureole, energy-bounded; moon phase shapes reflection disc | Planar reflection exists (`water.ts:893-960`, half-res) but glitter unclamped (white blob), reflections of black islets mirror-sharp (islets since removed — see Changelog), water wind ignores shared `windDirection()` | Tasks T2, T3 |
 | 6 | **Atmosphere/mist** | Mist integrated **in final pass**: ray-march shallow slab above water, depth buffer stops rays at real geometry (*"stops each ray at the actual leaf, stone or wave in front of it"*), DOF blurs distance | Global `FogExp2` (`engine.ts:128`) + 18 mist sprites (`rain.ts:454-488`). Hard horizon seam + sharp pink distance are the direct result | Task T1 (mist term in composite) |
 | 7 | **Pointer interaction physics** | Raycast vs spatial-hash triangle grid (136-step DDA); grass **stems are spring-damper particles** (substep 0.009 s, `v -= (x·k² + 2·damp·v)·dt`) bent by brush velocity; fauna APIs: `disturb(p, amt)`, `attract(p)`, `startle(p)`, `scatter(p, dir, amt)`; brush speed thresholds trigger scatter | Brush over water = silent ripples, no scare (`engine.ts:529-550`); grass sway ignores pointer (shader-only); keyboard `B` poke omits `scareAt` (`engine.ts:700` vs `479`); moving sampan has no click proxy | Task T6 |
 | 8 | **Creature shading** | Fish vertex shader integrates travelling spine angle (*"so hard turns don't stretch it"*, `traits.x==2 paddle`, tail wave `sin(beat-6*d+...)`); fragment: pigment pattern noise, scale sparkle, fin-ray strands with `fwidth` AA, underwater clarity fade. Capture presets include `closeUp:"koi"` | Koi = deformed sphere + flat triangle fins, no eyes/mouth/gills, 1.7–2.45 m (vs 0.74 m swans); insects = bodiless planes; egret has no wings | Tasks T7 + report §2.5–2.8 |
@@ -321,4 +350,61 @@ msedge --headless --user-data-dir=<temp-profile> --use-angle=swiftshader \
 Also verify the pre-existing quick-wins from Part 7 of the main report (lily-pad bug `lilies.ts:305-319`, rope rebuild `keeper.ts:492`, blink/smile `avatarRig.ts:325-335`, fauna rescale) — T7 assumes the rescale is done.
 
 **Order summary:** T2+T5 (S, coherence+framing) → T1 (the transformation) → T3 (glitter/moon discipline) → T4 (height-aware surfaces) → T6 (touch physics) → T7/T8 (close-up survival) → T9/T10 (polish/scale). After T1–T5, a side-by-side screenshot against the reference should be close enough that remaining differences are content (species roster, §Part 4 missing list), not rendering.
+
+---
+
+# APPENDIX B — Player Interactions (implemented, with acceptance criteria)
+
+> **For the implementing/maintaining agent:** Seven player interactions were approved by the owner and implemented on top of the living-world report. Each entry lists the gesture, wiring, files, current behavior and acceptance criteria. All are additive and reuse existing systems (fauna koi scares, water ripple ring buffer, grass sway shader, lantern update loops, bell/pivot animations). Sound uses the existing `GardenCallbacks` bridge into `src/audio.ts`.
+
+## B.0 Shared touch points (edit here when extending)
+
+| Layer | Where | What to know |
+|---|---|---|
+| Callbacks | `src/garden/engine.ts` `GardenCallbacks` | `onWater(strength)` → drip; `onStone()` → stone knock; `onHall()` → chime; `onTreeShake()` → pluck; `onTreeLong()` → pluck low (regrow); `onCrane()` → `craneCall()`. Wired in `src/App.tsx` callbacks block. |
+| Pick proxies | `engine.ts` `makeProxy(...)` + `pickables[]` + `HOT_PICKS` | Invisible low-poly meshes on layer 1; `userData.pick` strings: `tree, boat, keeper, swan, house, hall, lanternPav, lanternEst, chime, herb`. Hover cursor uses `HOT_PICKS`. |
+| Ripples | `water.addRipple(x, z, strength, time, delay)` | **8-slot ring buffer** (`MAX_RIPPLES`). A sequence must use ≤ 8 rings incl. delayed ones (skip-pebble uses exactly 8). |
+| Koi | `fauna.scareAt(x,z,strength)` / `fauna.attractAt(x,z)` | Scares: 4-entry FIFO, 1.4 s life. Feed: single pellet, 7 s envelope, radius 9 m. |
+| Brush | `engine.brush()` (mouse hover, every 0.16 s) | Always bends grass (`flora.setBrush` / `estate.setBrush`, shader uniform, decay `exp(-3t)`) at the **ground hit** under the cursor; adds gentle water rings on open water (`strength·0.6`). **Fauna is disturbed only on a deliberate fast swish** (`swish = clamp((speed−900)/1500, 0, 1)` > 0.02): `worldLife.disturbAt` + `fauna.scareAt`. All flee/scatter offsets are spring-damped integrated states (koi `fx/fz/fvx/fvz`, swans `swanFlee`, flyers `sx/sz/svx/svz`), never instant adds. |
+| Hint text | `src/i18n.ts` `hint` | Describes current gestures (Drag/Scroll … Click: tree (shake), roof (bells), lanterns, swans, herbs, keeper, boat · Hold water to feed koi · Click the sky to call cranes · Keys P/O/B/E). |
+
+## B.1 Feed the koi
+- **Gesture:** pointer hold on open water ≥ 380 ms without dragging (touch & mouse; suppressed when the press is on a pickable like tree long-press/keeper/boat).
+- **Wiring:** `engine.ts update()` hold detector → `fauna.attractAt(x,z)` + 2 ripple rings + `cbs.onWater(0.3)`. `fauna.ts`: `feed {x,z,t}`, `feedEnv = smoothstep(0,0.8,t)*(1-smoothstep(5,7,t))`; koi within 9 m get a pull `(1-d/9)` toward the pellet, rise `+0.13 m` with a nibble bob, clear old scares; resume patrol when envelope ends. The pull feeds the same spring-damped koi offset as scares (`fx/fz/fvx/fvz`, K=28 C=9.5), so fish glide to the pellet and drift back smoothly; dive depth, tail beat and heading follow the smoothed displacement (`scareSm`).
+- **Acceptance:** hold on water → ripples, nearby koi converge, rise and nibble ~5–7 s, then return to their ellipses; quick click still only ripples + scares koi; holding on a tree still triggers regrow (hold detector bails when the press hits a pickable).
+
+## B.2 Brush the world
+- **Gesture:** move the mouse pointer across the scene (no button). Throttled 0.16 s. **Hovering never scares animals** — only a deliberate fast swish does.
+- **Wiring:** `engine.brush()` resolves the true **ground hit** (`terrain.mesh`, `estate.terrain`) first and falls back to the water plane, so it works everywhere within 140 m (previously skipped near shores — where the life is): `flora.setBrush` / `estate.setBrush` → uniforms `uBrushPos`, `uBrushStr` in both grass shaders — `exp(-dist²·1.4)·str·0.35·y²` fold away from pointer, decaying `exp(-dt·3)`. Fauna disturbance is gated by `swish = clamp((speed − 900 px/s) / 1500, 0, 1)`: when `swish > 0.02`, `worldLife.disturbAt(x,z,swish·1.5)` (swans paddle away radius 6 m, butterflies/dragonflies scatter radius 5 m) and, on open water, `fauna.scareAt(x,z,swish·1.2)`. Hover water rings use `strength·0.6` (subtle). All flee/scatter offsets are spring-damped integrated states (swans K=16 C=6.4; flyers K=24 C=8; koi K=28 C=9.5) so animals glide and settle smoothly — no frame-to-frame jumps when an event re-triggers.
+- **Acceptance:** moving the cursor toward swans/koi no longer makes them flee; fast swish through grass visibly parts blades that spring back; a quick flick near swans paddles them away smoothly (no jitter) and they drift back; a fast swish over water gently scatters koi; flyers glide away from a swish.
+
+## B.3 Knock bells & lanterns
+- **Gesture:** click the pavilion **roof/eaves** → all 4 eave bells swing (decaying impulse) + chime; click the pavilion roof **body** → unchanged camera focus toggle + chime. Click the **stone lantern** (pavilion) or the **estate garden / dock lanterns** → toggles that island's lanterns/windows/lights off/on (knock sound, chime when switching on). Click the estate **wind chime (furin)** → swings + chime.
+- **Wiring:** `pavilion.ts` `ringBells()`, `toggleLanterns()` (update multiplies emissive/lights by `lanternsOn`, bells add `sin(7.4t+phase)·bellRing·0.46`, `bellRing *= exp(-1.15·dt)`); `estate.ts` `toggleLanterns()` (same `eff`), `ringChime()` (`chimeRing *= exp(-1.1·dt)` added to chimeGroup rotations), `gardenLanternWorld`, `chimeWorld`; `engine.ts` playtest proxies `lanternPav`, `lanternEst` ×2, `chime`; `handleClick` routes.
+- **Acceptance:** roof click swings bells and never moves the camera; lantern clicks switch lighting on/off at any time of day (lights stay only dim when "off"); hover shows pointer cursor on all new objects.
+
+## B.4 Shake trees, skip pebbles
+- **Gesture:** tap the hero tree → canopy-petal burst (replaces the old season-cycle-on-tap; season stays in the settings panel). Click the ground near either island's **rim** (ellipse radius 0.72–1.02) → a pebble skips outward over the water.
+- **Wiring:** `fauna.shakeAt(x,y,z,str)` → queue consumed in `fauna.update`: 20–36 burst particles (`BURST_MAX=64` pool, own Points cloud, `leafFallTexture`), season-aware color (petals in spring/summer, leaves in autumn, snow-white in winter), upward kick (`vy 0.35–1.35`), gravity 1.55, drag, flutter, die on landing. `engine.skipPebble(sx,sz,dx,dz)`: 4 hops (dist 1.6→×0.76, timing 0.17+0.05i), each hop = 2 ripple rings staggered 0.13 s, strengths 0.82→→ decreasing = exactly 8 ripple slots, plus `fauna.scareAt` at start & end + `onWater`. Long-press (>1.4 s) still = regrow.
+- **Acceptance:** tapping the trunk/canopy bursts petals immediately and they flutter down ~2–4 s; clicking a mid-island stone only knocks; clicking near the shoreline sends a 4-bounce ripple trail outward with koi scattering along it.
+
+## B.5 Call the cranes
+- **Gesture:** click the open **sky** (any ray that doesn't hit a pickable or the water plane — top band of the frame above the horizon).
+- **Wiring:** `engine.handleClick()` `else` branch: `birds.callToward(tx,tz)` (point 140 m along the click ray), `worldLife.callKeeperSky()` → `keeper.callSky()` (greet wave + upward head gaze `skyUp` peaking ~0.36 rad), `cbs.onCrane()` → `audio.craneCall()`. `birds.ts`: `callT/callPX/callPZ`; `callEnv` smooth 0→1 over 0.8 s, hold, fade 3.8→6 s; flock speed ×(1+0.4·callEnv); circuit offset toward call point (≤5 m) and **−1.7 m altitude** for a closer fly-by; distant birds follow the roost offset unchanged.
+- **Acceptance:** sky click plays crane call, keeper looks up & waves, crane flock banks toward the clicked side and dips lower for ~6 s, then eases back; no effect when clicking water/islands/animals.
+
+## B.6 Pet the swan
+- **Gesture:** click a swan → gentle pet (neck turns toward the click point, small ripple, soft water sound). 3 clicks within 1.4 s → **spook** (both swans paddle + flap, ripples) instead. Habituation: each calm pet increments `swanCalm` (0–6) reducing neck-turn amplitude (`1/(1+calm·0.32)`); a spook reduces calm by 2.
+- **Wiring:** `worldLife.petSwan(index,x,z)` returns `"pet" | "spook"`; `swanPet {idx,x,z,t}`; per-swan envelope `petEnv = smoothstep(0,0.35,t)*(1-smoothstep(2.3,3.2,t))*(1-spook)`; `petYaw` clamped ±0.9 rad added to `neckPivot.rotation.y` (head dips `+0.2·petAmp`), sleep-tuck & forage suppressed while petting; engine maps proxy A/B → index 0/1, spawns ripple + `onWater(0.2)` on pet.
+- **Acceptance:** single click turns the touched swan's neck toward the cursor and dips its head; 3 rapid clicks spook the pair; repeated gentle pets yield smaller, calmer reactions; dozing swans wake and look.
+
+## B.7 Water the herbs
+- **Gesture:** click the raised herb beds on the estate island.
+- **Wiring:** `engine.ts` `herbProxy` (sphere r=1.0 at `worldLife.herbWorld` = `keeper.herbWorld`) → `worldLife.waterHerbs()` → `keeper.waterHerbs()`: `herbWaterT = 2.8 s`, `herbPerk = 1`, `herbGrowth = min(1, +0.24)`; keeper tracks `herbPlants[]` (24 icosahedron plants); per-frame update tweaks scale `1.1/0.72/1.0 × herbS(1+0.42·growth) × wobble` and vertical perk; dedicated `herbDrops` pool (10 spheres, same material as the keeper's ladle droplets) rains from `herbWorld.y+0.95` with gravity-shaped fall, visible only while `herbWaterT` runs; sound `onWater(0.35)`.
+- **Acceptance:** clicking the herb patch → droplets rain over both beds ~2.8 s, herbs wobble-perk and remain slightly larger after watering (persist until page reload); repeated clicks grow them steadily up to +42 % size; clicking elsewhere on the estate shoulder behaves as before.
+
+## B.8 Verification & known limits
+- **Verified by:** `npm run typecheck` (clean), `npx vite build --outDir <temp>` (clean), headless Edge CDP synthetic pointer test on live dev server — tree burst petals visible; hold-on-water feed rings visible; swan pet ring visible; water-click ripple visible; **0 exceptions / 0 console errors**.
+- **Not yet verified visually** (handlers execute cleanly, visual check recommended): lantern toggle darkening (best tested at `?clock=dusk`), chime swing, bell swing amplitude, herb droplet/growth visibility at default zoom, crane fly-by bank (needs a ~6 s capture sequence after a sky click), pebble skip trace.
+- **Known limits to improve later:** feed pellet is a single attraction point (no particle pellet mesh); petal/snow burst particles share one Points material size (no per-particle shrink); herb growth is per-session (no persistence/soil field yet); bell/chime/pebble use the existing callbacks rather than spatial audio (see Appendix A task T9).
 

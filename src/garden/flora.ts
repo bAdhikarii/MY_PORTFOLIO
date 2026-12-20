@@ -27,6 +27,8 @@ export interface Pad {
 export interface FloraApi {
   group: THREE.Group;
   sources: Pad[];
+  /** Pointer brush: bends nearby grass blades away from (x,z), strength 0..1. */
+  setBrush: (x: number, z: number, strength: number) => void;
   update: (time: number, seasonW: number[], wind: number, growth: number) => void;
 }
 
@@ -428,6 +430,8 @@ export function createFlora(detail = 1): FloraApi {
   const uWind = { value: 1 };
   const uWindX = { value: 1 };
   const uWindZ = { value: 0 };
+  const uBrushPos = { value: new THREE.Vector3(0, 0, 0) };
+  const uBrushStr = { value: 0 };
   const leafMat = new THREE.MeshLambertMaterial({ map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
@@ -534,8 +538,10 @@ export function createFlora(detail = 1): FloraApi {
     shader.uniforms.uWind = uWind;
     shader.uniforms.uWindX = uWindX;
     shader.uniforms.uWindZ = uWindZ;
+    shader.uniforms.uBrushPos = uBrushPos;
+    shader.uniforms.uBrushStr = uBrushStr;
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\nuniform vec3 uBrushPos;\nuniform float uBrushStr;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
@@ -548,11 +554,19 @@ export function createFlora(detail = 1): FloraApi {
           float wgt = position.y * position.y;
           transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.2 * wgt;
           transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.2 * wgt;
+          // Pointer brush: blades near the cursor fold away from it.
+          vec3 bOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+          vec2 bDir = bOrigin.xz - uBrushPos.xz;
+          float bDist = length(bDir);
+          float bFall = exp(-bDist * bDist * 1.4) * uBrushStr;
+          vec2 bMove = (bDist > 0.001 ? bDir / bDist : vec2(1.0, 0.0)) * bFall * 0.35 * wgt;
+          transformed.x += bMove.x;
+          transformed.z += bMove.y;
         #endif
         `
       );
   };
-  grassMat.customProgramCacheKey = () => "isle-grass-v1";
+  grassMat.customProgramCacheKey = () => "isle-grass-v2";
   const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, Math.max(1, blades.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -739,12 +753,20 @@ export function createFlora(detail = 1): FloraApi {
   /* ------------------------------------------------------------------ */
   /*  Update                                                             */
   /* ------------------------------------------------------------------ */
+  let brushPrevT = 0;
+  function setBrush(x: number, z: number, strength: number) {
+    uBrushPos.value.set(x, 0, z);
+    uBrushStr.value = clamp(strength, 0, 1);
+  }
+
   function update(time: number, seasonW: number[], wind: number, growth: number) {
     uTime.value = time;
     uWind.value = wind;
     const wd = windDirection(time);
     uWindX.value = wd.x;
     uWindZ.value = wd.z;
+    uBrushStr.value *= Math.exp(-clamp(time - brushPrevT, 0, 0.1) * 3);
+    brushPrevT = time;
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);
@@ -757,5 +779,5 @@ export function createFlora(detail = 1): FloraApi {
     }
   }
 
-  return { group, sources, update };
+  return { group, sources, setBrush, update };
 }

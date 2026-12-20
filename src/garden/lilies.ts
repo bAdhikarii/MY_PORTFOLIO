@@ -300,19 +300,22 @@ export function createLilies(detail = 1): LiliesApi {
       paint(seasonW, growth, winter);
     }
     // Bob on the swell, lean and drift a little with the shared wind.
+    // Compose fresh from base pad data every frame (pure f(time)): the old
+    // code decomposed the previous matrix and accumulated += drift and
+    // *= tilt with no dt, so pads spun/drifted at a frame-rate-dependent
+    // rate (60 Hz ≠ 144 Hz) until the next paint() reset them.
     const wd = windDirection(time);
     const windAmt = clamp(wind, 0.4, 2.6);
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];
-      padMesh.getMatrixAt(i, _m4);
-      _m4.decompose(_pos, _q, _sc);
       const bob = Math.sin(time * 0.9 + p.ph) * 0.012;
-      _pos.y = 0.045 + bob - windAmt * 0.003;
-      _pos.x += wd.x * windAmt * (0.012 + bob * 0.3);
-      _pos.z += wd.z * windAmt * (0.012 + bob * 0.3);
+      const drift = Math.sin(time * 0.11 + p.ph * 1.7) * windAmt * 0.05;
+      _pos.set(p.x + wd.x * drift, 0.045 + bob - windAmt * 0.003, p.z + wd.z * drift);
+      _q.setFromEuler(_euler.set(0, p.rot, 0));
       const tilt = windAmt * 0.05 + Math.sin(time * 1.1 + p.ph) * 0.012 * windAmt;
       _tiltQ.setFromEuler(_euler.set(tilt * wd.z, 0, -tilt * wd.x));
       _q.multiply(_tiltQ);
+      _sc.set(p.s, p.s, p.s);
       _m4.compose(_pos, _q, _sc);
       padMesh.setMatrixAt(i, _m4);
     }

@@ -68,5 +68,5 @@ export const STRINGS: Strings = {
   exitFullscreen: "Exit full screen",
   close: "Close",
   wallpaper: "Download as desktop wallpaper",
-  hint: "Drag to orbit · Scroll to zoom · Click the tree, boat, hall or keeper · Keys: P hall, O house, B boat, E keeper",
+  hint: "Drag to orbit · Scroll to zoom · Click: tree (shake), roof (bells), lanterns, swans, herbs, keeper, boat · Hold water to feed koi · Click the sky to call cranes · Keys: P, O, B, E",
 };

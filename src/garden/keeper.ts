@@ -51,6 +51,12 @@ export interface KeeperApi {
   getLanternBoost: () => { estate: number; pavilion: number; bridge: number };
   getDoorOpen: () => number;
   greet: () => void;
+  /** Called when the player calls the cranes from the sky: wave + gaze up. */
+  callSky: () => void;
+  /** World position of the raised herb beds (for the click proxy). */
+  herbWorld: THREE.Vector3;
+  /** Player waters the herb beds: droplets fall and the herbs grow slightly. */
+  waterHerbs: () => void;
   update: (env: KeeperEnv) => void;
 }
 
@@ -397,6 +403,7 @@ export function createKeeper(): KeeperApi {
   habitat.add(netRack);
 
   // B) Raised Herb / Vegetable Garden Beds behind the tsukubai basin
+  const herbPlants: THREE.Mesh[] = [];
   const herbBeds = new THREE.Group();
   herbBeds.position.set(HERB_PATCH_WORLD.x, estateHeight(HERB_PATCH_LOCAL.x, HERB_PATCH_LOCAL.z) - 0.04, HERB_PATCH_WORLD.z);
   herbBeds.rotation.y = -0.15;
@@ -419,6 +426,7 @@ export function createKeeper(): KeeperApi {
         plant.position.set(-0.62 + c * 0.25, 0.3, bz - 0.17 + r * 0.34);
         plant.scale.set(1.1, 0.72, 1.0);
         plant.castShadow = true;
+        herbPlants.push(plant);
         herbBeds.add(plant);
       }
     }
@@ -890,6 +898,29 @@ export function createKeeper(): KeeperApi {
     d.visible = false;
     group.add(d);
     waterDrops.push(d);
+  }
+
+  // Player watering action: a second droplet pool that rains over the raised
+  // herb beds when the player clicks them; the herbs perk up and grow a little.
+  const herbDrops: THREE.Mesh[] = [];
+  for (let i = 0; i < 10; i++) {
+    const d = new THREE.Mesh(dropGeo, dropMat);
+    d.visible = false;
+    group.add(d);
+    herbDrops.push(d);
+  }
+  let herbGrowth = 0; // 0..1 accumulated growth from the player's waterings
+  let herbWaterT = 0; // seconds of watering still to play
+  let herbPerk = 0; // decaying perk/bounce impulse
+  const herbWorld = new THREE.Vector3(
+    HERB_PATCH_WORLD.x,
+    estateHeight(HERB_PATCH_LOCAL.x, HERB_PATCH_LOCAL.z) + 0.32,
+    HERB_PATCH_WORLD.z
+  );
+  function waterHerbs() {
+    herbWaterT = 2.8;
+    herbPerk = 1;
+    herbGrowth = Math.min(1, herbGrowth + 0.24);
   }
 
   const heldBroom = new THREE.Group();
@@ -1621,6 +1652,11 @@ export function createKeeper(): KeeperApi {
   function greet() {
     greetTimer = 2.6;
   }
+  let skyGazeT = 0;
+  function callSky() {
+    greetTimer = 2.6;
+    skyGazeT = 2.6;
+  }
 
   /** Distance-coupled biomechanically accurate human walk cycle (zero foot-sliding, correct swing-phase knee bend & heel-toe roll!) */
   function poseWalk(distMoved: number, slope: number, carryLantern: boolean, carryWood: boolean, rainHuddle: number) {
@@ -1765,6 +1801,34 @@ export function createKeeper(): KeeperApi {
       towels[i].rotation.x = Math.abs(Math.sin(time * 1.4 + i * 0.9)) * 0.18 * wind + 0.04;
     }
 
+    // Herb beds: watering droplets fall, herbs perk up and stay slightly grown.
+    if (herbWaterT > 0) herbWaterT = Math.max(0, herbWaterT - dt);
+    if (herbPerk > 0.001) herbPerk *= Math.exp(-dt * 1.5);
+    else herbPerk = 0;
+    const herbS = 1 + herbGrowth * 0.42;
+    for (let i = 0; i < herbPlants.length; i++) {
+      const wob = 1 + Math.sin(time * 7.0 + i * 0.8) * 0.07 * herbPerk;
+      const s = herbS * wob;
+      herbPlants[i].scale.set(1.1 * s, 0.72 * s * (1 + herbPerk * 0.3), 1.0 * s);
+    }
+    for (let i = 0; i < herbDrops.length; i++) {
+      const d = herbDrops[i];
+      if (herbWaterT <= 0.02) {
+        d.visible = false;
+        continue;
+      }
+      const p = (time * 1.7 + i / herbDrops.length) % 1;
+      const fade = clamp(herbWaterT / 0.5, 0, 1);
+      d.visible = p < fade;
+      const ox = Math.sin(i * 2.1) * 0.72;
+      const oz = Math.cos(i * 1.7) * 0.52 + ((i % 2) - 0.5) * 0.5;
+      d.position.set(
+        herbWorld.x + ox * 0.95,
+        herbWorld.y + 0.95 - p * p * 1.12,
+        herbWorld.z + oz
+      );
+    }
+
     // Always keep Keeper visible & door shut outside the enter_house sequence!
     if (!(state === "perform_chore" && chore === "enter_house")) {
       keeperGroup.visible = true;
@@ -1817,6 +1881,9 @@ export function createKeeper(): KeeperApi {
     // Track whether user clicked him to greet (applied context-aware so we NEVER freeze the boat or stand through tables!)
     const greeting = greetTimer > 0;
     if (greeting) greetTimer = Math.max(0, greetTimer - dt);
+    if (skyGazeT > 0) skyGazeT = Math.max(0, skyGazeT - dt);
+    // Upward head tilt (radians) while looking toward the cranes overhead.
+    const skyUp = skyGazeT > 0 ? Math.sin(clamp((2.6 - greetTimer) / 2.0, 0, 1) * Math.PI) * 0.36 : 0;
 
     const boatRoll = waveRoll - turnRate * 0.14;
     const oarSurge = isAtBoat && boat.oarEffort > 0.15 ? Math.max(0, Math.cos(boat.oarPhase)) * boat.oarEffort : 0;
@@ -1909,7 +1976,7 @@ export function createKeeper(): KeeperApi {
       if (greeting) {
         const lookYaw = shortestAngleDiff(kYaw, Math.atan2(cameraPos.x - kPos.x, cameraPos.z - kPos.z));
         tHeadY = clamp(lookYaw, -1.1, 1.1);
-        tHeadX = -0.05;
+        tHeadX = -0.05 - skyUp;
         tArmRShX = -2.18;
         tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.22;
         tArmRElX = -0.32;
@@ -1926,7 +1993,7 @@ export function createKeeper(): KeeperApi {
       kYaw = dampAngle(kYaw, lookYaw, 8.5, dt);
       const bow = Math.sin(clamp((2.6 - greetTimer) / 1.1, 0, 1) * Math.PI);
       tTorsoX = bow * 0.22;
-      tHeadX = bow * 0.18;
+      tHeadX = bow * 0.18 - skyUp;
       tHatX = bow * 0.08;
       tArmRShX = -2.28;
       tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.22;
@@ -2012,6 +2079,7 @@ export function createKeeper(): KeeperApi {
       tArmLElX = -0.48;
       if (greeting) {
         tHeadY = clamp(shortestAngleDiff(kYaw, Math.atan2(cameraPos.x - kPos.x, cameraPos.z - kPos.z)), -1.1, 1.1);
+        tHeadX = -skyUp;
       }
       const bite = fishingBiteAt(time, 3.2);
       const bobW = new THREE.Vector3(0, 0, -4.8).applyMatrix4(sampan.matrix);
@@ -2521,6 +2589,7 @@ export function createKeeper(): KeeperApi {
         tLegRKneeX = 1.9;
         if (greeting) {
           tHeadY = clamp(shortestAngleDiff(kYaw, Math.atan2(cameraPos.x - kPos.x, cameraPos.z - kPos.z)), -1.1, 1.1);
+          tHeadX = -skyUp;
           tArmRShX = -2.05;
           tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.2;
           tArmRElX = -0.35;
@@ -2665,6 +2734,9 @@ export function createKeeper(): KeeperApi {
     getLanternBoost,
     getDoorOpen,
     greet,
+    callSky,
+    herbWorld,
+    waterHerbs,
     update,
   };
 }
