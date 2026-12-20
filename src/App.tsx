@@ -114,8 +114,18 @@ function formatHour(hour: number) {
 }
 
 function rainLevelFor(weather: WeatherName, season: number) {
-  const base = weather === "clear" ? 0 : weather === "mist" ? 0.08 : weather === "drizzle" ? 0.4 : weather === "rain" ? 1 : 0.25;
+  const base =
+    weather === "clear" || weather === "windy" ? 0 : weather === "mist" ? 0.08 : weather === "drizzle" ? 0.4 : weather === "rain" ? 1 : 0.25;
   return season === WINTER ? base * 0.28 : base;
+}
+
+const HINT_KEY = "isle.hint.v1";
+function hintDismissed() {
+  try {
+    return window.localStorage.getItem(HINT_KEY) === "off";
+  } catch {
+    return false;
+  }
 }
 
 const rangeStyle = (v: number) => ({ "--value": `${v}%` }) as React.CSSProperties;
@@ -144,6 +154,20 @@ export default function App() {
     const q = new URLSearchParams(window.location.search);
     return !(q.get("clean") === "1" || q.get("hud") === "0");
   });
+  const [hintVisible, setHintVisible] = useState(() => !hintDismissed());
+
+  const dismissHint = useCallback(() => {
+    setHintVisible((v) => {
+      if (v) {
+        try {
+          window.localStorage.setItem(HINT_KEY, "off");
+        } catch {
+          /* storage can be unavailable */
+        }
+      }
+      return false;
+    });
+  }, []);
 
   const [audio] = useState(() => new GardenAudio());
 
@@ -325,6 +349,15 @@ export default function App() {
   }, [audio, weather, season]);
 
   useEffect(() => {
+    // Ambience cues: crickets at night in warm seasons, crane calls by day, chime in wind.
+    const h = ((hour % 24) + 24) % 24;
+    const night = h >= 12 ? clamp01((h - 18.6) / 1.6, 0) : clamp01((5.8 - h) / 1.6, 0);
+    const wind =
+      weather === "windy" ? 1 : weather === "rain" ? 0.6 : weather === "drizzle" ? 0.35 : weather === "auto" ? 0.3 : 0.1;
+    audio.setAmbience(night, wind, season === WINTER ? 0 : 1, rainLevelFor(weather, season));
+  }, [audio, hour, season, weather]);
+
+  useEffect(() => {
     return () => audio.dispose();
   }, [audio]);
 
@@ -350,11 +383,25 @@ export default function App() {
       return;
     }
     try {
-      window.localStorage.setItem(STORE_KEY, JSON.stringify({ clock, weather, quality, volume, notes, muted }));
+      window.localStorage.setItem(STORE_KEY, JSON.stringify({ clock, weather, quality, season, volume, notes, muted }));
     } catch {
       /* ignore */
     }
-  }, [clock, weather, quality, volume, notes, muted]);
+  }, [clock, weather, quality, season, volume, notes, muted]);
+
+  /* ----------------------------- first-run hint ----------------------- */
+  useEffect(() => {
+    if (!ready || !hintVisible) return;
+    const onGesture = () => dismissHint();
+    window.addEventListener("pointerdown", onGesture, { capture: true, passive: true });
+    window.addEventListener("keydown", onGesture);
+    const timer = window.setTimeout(dismissHint, 14000);
+    return () => {
+      window.removeEventListener("pointerdown", onGesture, { capture: true });
+      window.removeEventListener("keydown", onGesture);
+      window.clearTimeout(timer);
+    };
+  }, [ready, hintVisible, dismissHint]);
 
   /* --------------------------- fullscreen state ----------------------- */
   useEffect(() => {
@@ -517,6 +564,11 @@ export default function App() {
       <canvas ref={canvasRef} id="garden" aria-label={t.canvasLabel} tabIndex={0} />
       <canvas ref={fgRef} className="fg-layer" aria-hidden="true" />
       <div className="vignette" aria-hidden="true" />
+      {hintVisible && hudVisible && (
+        <div className="hint" role="note">
+          {t.hint}
+        </div>
+      )}
 
       <div className="tools" ref={toolsRef}>
         <div className="switches">

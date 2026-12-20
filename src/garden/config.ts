@@ -6,12 +6,12 @@ import { clamp, lerp, smoothstep } from "./utils";
 /* ------------------------------------------------------------------ */
 
 export type ClockName = "local" | "dawn" | "noon" | "dusk" | "night";
-export type WeatherName = "auto" | "clear" | "mist" | "drizzle" | "rain";
+export type WeatherName = "auto" | "clear" | "mist" | "drizzle" | "rain" | "windy";
 export type QualityName = "standard" | "high" | "ultra";
 export type SeasonName = "spring" | "summer" | "autumn" | "winter";
 
 export const CLOCK_ORDER: ClockName[] = ["local", "dawn", "noon", "dusk", "night"];
-export const WEATHER_ORDER: WeatherName[] = ["auto", "clear", "mist", "drizzle", "rain"];
+export const WEATHER_ORDER: WeatherName[] = ["auto", "clear", "mist", "drizzle", "rain", "windy"];
 export const QUALITY_ORDER: QualityName[] = ["standard", "high", "ultra"];
 export const SEASON_KEYS: SeasonName[] = ["spring", "summer", "autumn", "winter"];
 
@@ -23,33 +23,36 @@ export const CLOCK_HOURS: Record<Exclude<ClockName, "local">, number> = {
   night: 22.4,
 };
 
-/** Fixed weather presets mapped to the three weather channels. */
+/** Fixed weather presets mapped to the four weather channels. */
 export const WEATHER_PRESETS: Record<
   Exclude<WeatherName, "auto">,
-  { mist: number; drizzle: number; rain: number }
+  { mist: number; drizzle: number; rain: number; gust: number }
 > = {
-  clear: { mist: 0, drizzle: 0, rain: 0 },
-  mist: { mist: 1, drizzle: 0, rain: 0 },
-  drizzle: { mist: 0, drizzle: 1, rain: 0 },
-  rain: { mist: 0, drizzle: 0, rain: 1 },
+  clear: { mist: 0, drizzle: 0, rain: 0, gust: 0 },
+  mist: { mist: 1, drizzle: 0, rain: 0, gust: 0 },
+  drizzle: { mist: 0, drizzle: 1, rain: 0, gust: 0.15 },
+  rain: { mist: 0, drizzle: 0, rain: 1, gust: 0.35 },
+  windy: { mist: 0, drizzle: 0, rain: 0, gust: 1 },
 };
 
 /** Auto weather follows the original garden's 90-minute passing-shower cycle. */
 const AUTO_SCHEDULE: { at: number; w: WeatherVec }[] = [
-  { at: 0, w: { mist: 0, drizzle: 0, rain: 0 } },
-  { at: 20, w: { mist: 1, drizzle: 0, rain: 0 } },
-  { at: 29, w: { mist: 0, drizzle: 0, rain: 0 } },
-  { at: 44, w: { mist: 0, drizzle: 1, rain: 0 } },
-  { at: 53, w: { mist: 0, drizzle: 0, rain: 1 } },
-  { at: 58, w: { mist: 0, drizzle: 1, rain: 0 } },
-  { at: 63, w: { mist: 1, drizzle: 0, rain: 0 } },
-  { at: 70, w: { mist: 0, drizzle: 0, rain: 0 } },
+  { at: 0, w: { mist: 0, drizzle: 0, rain: 0, gust: 0 } },
+  { at: 20, w: { mist: 1, drizzle: 0, rain: 0, gust: 0 } },
+  { at: 29, w: { mist: 0, drizzle: 0, rain: 0, gust: 0 } },
+  { at: 44, w: { mist: 0, drizzle: 1, rain: 0, gust: 0.1 } },
+  { at: 53, w: { mist: 0, drizzle: 0, rain: 1, gust: 0.3 } },
+  { at: 58, w: { mist: 0, drizzle: 1, rain: 0, gust: 0.1 } },
+  { at: 63, w: { mist: 1, drizzle: 0, rain: 0, gust: 0 } },
+  { at: 70, w: { mist: 0, drizzle: 0, rain: 0, gust: 0 } },
 ];
 
 export interface WeatherVec {
   mist: number;
   drizzle: number;
   rain: number;
+  /** Dry wind strength: sways plants, boosts petal and leaf drift, no rain. */
+  gust: number;
 }
 
 export function targetWeather(name: WeatherName, localHour: number): WeatherVec {
@@ -65,6 +68,7 @@ export function targetWeather(name: WeatherName, localHour: number): WeatherVec 
     mist: lerp(a.w.mist, b.w.mist, t),
     drizzle: lerp(a.w.drizzle, b.w.drizzle, t),
     rain: lerp(a.w.rain, b.w.rain, t),
+    gust: lerp(a.w.gust, b.w.gust, t),
   };
 }
 
@@ -134,6 +138,16 @@ export const VILLAGE_ROADS = {
     [3.4, 0.45],
     [2.35, 0.15],
   ] as [number, number][],
+  /** Island 1: pavilion front -> north shoulder -> Scholar Rock overlook bench. */
+  i1PavilionToOverlook: [
+    [2.35, 0.15],
+    [2.6, 1.4],
+    [1.2, 2.3],
+    [-1.0, 2.4],
+    [-3.4, 2.1],
+    [-5.3, 1.4],
+    [-6.25, 0.98],
+  ] as [number, number][],
   /** Island 2: Moon Bridge east abutment -> north of herb garden & tsukubai -> Villa House front door! */
   i2BridgeToHouse: [
     [17.45, -5.85],
@@ -182,7 +196,18 @@ function distToPolyline(x: number, z: number, pts: [number, number][]): number {
 }
 
 export function isOnIsland1Road(x: number, z: number, margin = 0): boolean {
-  return distToPolyline(x, z, VILLAGE_ROADS.i1BridgeToPavilion) < 0.78 + margin;
+  if (distToPolyline(x, z, VILLAGE_ROADS.i1BridgeToPavilion) < 0.78 + margin) return true;
+  if (distToPolyline(x, z, VILLAGE_ROADS.i1PavilionToOverlook) < 0.68 + margin) return true;
+  return false;
+}
+
+const _windDirOut = { x: 1, z: 0 };
+/** Shared slow-turning wind direction. Every sway and drift system reads this. */
+export function windDirection(time: number) {
+  const a = 0.36 + Math.sin(time * 0.05) * 0.34;
+  _windDirOut.x = Math.cos(a);
+  _windDirOut.z = Math.sin(a);
+  return _windDirOut;
 }
 
 export function isOnIsland2Road(worldX: number, worldZ: number, margin = 0): boolean {
@@ -303,7 +328,7 @@ const DAWN: Anchor = {
 
 const NOON: Anchor = {
   skyTop: C("#2c66ab"),
-  skyHorizon: C("#bcdcf0"),
+  skyHorizon: C("#a9cbe6"),
   cloudLit: C("#ffffff"),
   cloudShade: C("#93a9c6"),
   sunColor: C("#fff4e2"),
@@ -317,7 +342,7 @@ const NOON: Anchor = {
   hemiSky: C("#bcd8f4"),
   hemiGround: C("#56654b"),
   hemiIntensity: 0.95,
-  fogColor: C("#c7dcec"),
+  fogColor: C("#aecfe2"),
   fogDensity: 0.00095,
   waterDeep: C("#16405f"),
   waterShallow: C("#3f7fa6"),
@@ -436,6 +461,7 @@ export function createAtmo(): Atmo {
 const MIST_TINT = C("#b9c2cc");
 const _grey = new THREE.Color();
 const _tint = new THREE.Color();
+const _front = new THREE.Vector3();
 
 function desatTo(color: THREE.Color, amount: number) {
   if (amount <= 0) return;
@@ -505,9 +531,13 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.hemiSky.lerp(_tint, overcast * 0.22);
   out.hemiGround.lerp(_tint, overcast * 0.08);
 
-  out.fogColor.lerp(out.skyHorizon, overcast * 0.55);
+  out.fogColor.lerp(out.skyHorizon, clamp(overcast * 0.55 + 0.28, 0, 1));
   out.fogDensity =
-    lerp(A.fogDensity, B.fogDensity, k) * (1 + winter * 0.3) + w.mist * 0.0025 + w.drizzle * 0.0007 + w.rain * 0.0013;
+    lerp(A.fogDensity, B.fogDensity, k) * (1 + winter * 0.3) +
+    w.mist * 0.0025 +
+    w.drizzle * 0.0007 +
+    w.rain * 0.0013 +
+    w.gust * 0.00025;
 
   out.waterDeep.lerp(out.fogColor, overcast * 0.32);
   out.waterShallow.lerp(out.fogColor, overcast * 0.22);
@@ -521,23 +551,22 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.sunVis = (out.sunIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.93, 0, 1);
   out.moonVis = (out.moonIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.85, 0, 1);
 
-  out.wind = 1 + w.mist * 0.2 + w.drizzle * 0.55 + w.rain * 0.95 + winter * 0.12;
+  out.wind = 1 + w.mist * 0.2 + w.drizzle * 0.55 + w.rain * 0.95 + w.gust * 1.25 + winter * 0.12;
   out.rain = w.drizzle * 0.38 + w.rain;
   out.mist = w.mist;
-  out.reflectivity = 0.5 * clamp(1 - w.mist * 0.12 - w.drizzle * 0.2 - w.rain * 0.3, 0, 1);
+  out.reflectivity = 0.5 * clamp(1 - w.mist * 0.12 - w.drizzle * 0.2 - w.rain * 0.3 - w.gust * 0.06, 0, 1);
 
-  const front = new THREE.Vector3();
   if (out.sunIntensity >= out.moonIntensity) {
     out.lightColor.copy(out.sunColor);
     out.lightIntensity = out.sunIntensity;
-    front.copy(out.sunDir);
+    _front.copy(out.sunDir);
   } else {
     out.lightColor.copy(out.moonColor);
     out.lightIntensity = out.moonIntensity;
-    front.copy(out.moonDir);
+    _front.copy(out.moonDir);
   }
   // The visible disc lives in the sky dome ahead of the island, but for the
   // health of the planting we swing the key light around to the front-right
   // so the side facing the viewer is richly lit.
-  out.lightDir.set(front.x * 0.7 + 0.18, Math.max(0.42, front.y), 0.62).normalize();
+  out.lightDir.set(_front.x * 0.7 + 0.18, Math.max(0.42, _front.y), 0.62).normalize();
 }

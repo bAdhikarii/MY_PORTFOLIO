@@ -768,7 +768,9 @@ export class Water {
   private fallbackTex: THREE.DataTexture;
 
   constructor(skyUniforms: SkyUniforms) {
-    const geometry = new THREE.PlaneGeometry(4400, 4400, 1, 1);
+    // Open-ocean horizon: the plane runs past the camera's far plane and
+    // fogs fully into the sky-horizon colour, so water meets sky seamlessly.
+    const geometry = new THREE.PlaneGeometry(10000, 10000, 1, 1);
     geometry.rotateX(-Math.PI / 2);
     const data = new Uint8Array([0, 0, 0, 0]);
     this.fallbackTex = new THREE.DataTexture(data, 1, 1);

@@ -15,7 +15,9 @@ export class GardenAudio {
   notes = 0.58;
   private master: GainNode | null = null;
   private rainGain: GainNode | null = null;
+  private cricketGain: GainNode | null = null;
   private pendingRain = 0.25;
+  private amb = { night: 0, wind: 0, warm: 0, rain: 0 };
   private timer: number | null = null;
   private buffers = new Map<string, AudioBuffer>();
 
@@ -104,6 +106,24 @@ export class GardenAudio {
     rain.start();
     this.rainGain = rg;
 
+    // Summer night crickets: a high tremolo tone, silent until night falls.
+    const crTone = ctx.createOscillator();
+    crTone.type = "sine";
+    crTone.frequency.value = 4150;
+    const crTrem = ctx.createOscillator();
+    crTrem.frequency.value = 27;
+    const crTremGain = ctx.createGain();
+    crTremGain.gain.value = 0.5;
+    const crMod = ctx.createGain();
+    crMod.gain.value = 0.5;
+    crTrem.connect(crTremGain).connect(crMod.gain);
+    const crOut = ctx.createGain();
+    crOut.gain.value = 0;
+    crTone.connect(crMod).connect(crOut).connect(master);
+    crTone.start();
+    crTrem.start();
+    this.cricketGain = crOut;
+
     this.rainGain.gain.value = 0.018 + this.pendingRain * 0.24;
     this.applyMaster();
   }
@@ -138,9 +158,26 @@ export class GardenAudio {
   /** 0 (clear) … 1 (downpour) */
   setWeather(rain: number) {
     this.pendingRain = rain;
+    this.amb.rain = rain;
     if (this.rainGain && this.ctx) {
       this.rainGain.gain.setTargetAtTime(0.018 + rain * 0.24, this.ctx.currentTime, 1.4);
     }
+    this.applyCrickets();
+  }
+
+  /** Night crickets (evening, warm season, dry air), wind level and rain for ambience events. */
+  setAmbience(night: number, wind: number, warm: number, rain: number) {
+    this.amb.night = Math.max(0, Math.min(1, night));
+    this.amb.wind = Math.max(0, Math.min(1, wind));
+    this.amb.warm = Math.max(0, Math.min(1, warm));
+    this.amb.rain = Math.max(0, Math.min(1, rain));
+    this.applyCrickets();
+  }
+
+  private applyCrickets() {
+    if (!this.cricketGain || !this.ctx) return;
+    const target = this.amb.night * this.amb.warm * Math.max(0, 1 - this.amb.rain * 1.3) * 0.016;
+    this.cricketGain.gain.setTargetAtTime(target, this.ctx.currentTime, 1.2);
   }
 
   private schedule() {
@@ -150,6 +187,9 @@ export class GardenAudio {
       if (this.enabled && this.ctx && !this.muted) {
         if (Math.random() < 0.35 + this.notes * 0.5) this.pluck(0.045 + this.notes * 0.075, Math.random() < 0.35);
         if (Math.random() < 0.14 + this.notes * 0.16) this.pluck(0.03 + this.notes * 0.05, false);
+        // Daytime cranes call now and then on calm days; windy weather rings the chime.
+        if (this.amb.night < 0.25 && this.amb.rain < 0.4 && Math.random() < 0.22) this.craneCall();
+        if (this.amb.wind > 0.55 && Math.random() < 0.4) this.chime();
       }
       this.schedule();
     }, 2100 + Math.random() * 4200);
@@ -223,6 +263,27 @@ export class GardenAudio {
     this.playBuffer(this.stringBuffer(1174.66, 1.8), g, 5200);
     this.playBuffer(this.stringBuffer(1760.0, 1.4), g * 0.6, 6200, 0.16);
     this.playBuffer(this.stringBuffer(880.0, 2.2), g * 0.5, 3000, 0.05);
+  }
+
+  /** A soft distant crane call: a low, gentle two-part falling tone. */
+  craneCall() {
+    const ctx = this.ctx;
+    if (!ctx || !this.master || !this.enabled) return;
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(740 + Math.random() * 90, t);
+    osc.frequency.exponentialRampToValueAtTime(510, t + 0.55);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.03, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.72);
+    const f = ctx.createBiquadFilter();
+    f.type = "lowpass";
+    f.frequency.value = 1500;
+    osc.connect(f).connect(g).connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.78);
   }
 
   drip(strength = 1) {

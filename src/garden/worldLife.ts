@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, VILLAGE_ROADS } from "./config";
+import { ESTATE, VILLAGE_ROADS, windDirection } from "./config";
 import { Rng, TAU, clamp, lerp, smoothstep, softCircleTexture } from "./utils";
 import { islandHeight } from "./terrain";
 import { estateHeight } from "./estate";
@@ -11,13 +11,11 @@ import { createKeeper } from "./keeper";
  *  - Arched timber-and-stone moon bridge spanning the channel between islands
  *  - Fully articulated Island Keeper / Ferryman (with sampan, daily habits,
  *    island chores, weather rain cape, lantern lighting rounds & habitat props)
- *  - Contemplating visitor inside the octagonal pavilion
  *  - Seated tea drinker on the estate villa's east veranda
  *  - Pair of white swans gliding gracefully across the front channel with wakes
  *  - Floating paper water lanterns (toro nagashi) drifting across the cove at dusk/night
  *  - Shoreline reeds & cattails swaying along both islands' shallows
  *  - Spring/summer butterflies & dragonflies fluttering around blooms & reeds
- *  - Distant misty pine islets scattered far out in the lake for atmospheric depth
  */
 
 export interface WorldLifeApi {
@@ -29,7 +27,13 @@ export interface WorldLifeApi {
   getSampanSpeed: () => number;
   getLanternBoost: () => { estate: number; pavilion: number; bridge: number };
   getDoorOpen: () => number;
+  /** How visible the tea drinker on the veranda is (0..1). Used to fade the tea steam. */
+  getTeaVis: () => number;
+  /** Current keeper world position, used to move the click proxy. */
+  getKeeperPos: () => THREE.Vector3;
   greetKeeper: () => void;
+  /** Spurs the two swans to swim away and flap when the player clicks them. */
+  spookSwans: () => void;
   update: (
     time: number,
     dt: number,
@@ -55,84 +59,153 @@ function islandEdgeLocal(th: number) {
   );
 }
 
-/** Graceful low-poly serene human figure (fits the poetic diorama aesthetic). */
+/** Serene low-poly figure dressed like the keeper: layered kimono, obi, collar, sleeves and hands. */
 function buildFigure(robeHex: string, hatHex?: string, sitting = false) {
   const g = new THREE.Group();
   const robeMat = new THREE.MeshStandardMaterial({ color: robeHex, roughness: 0.86 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(robeHex).multiplyScalar(0.72),
+    roughness: 0.9,
+  });
   const skinMat = new THREE.MeshStandardMaterial({ color: "#e5c5aa", roughness: 0.75 });
   const sashMat = new THREE.MeshStandardMaterial({ color: "#2d2a2a", roughness: 0.9 });
   const hairMat = new THREE.MeshStandardMaterial({ color: "#231e1c", roughness: 0.82 });
+  const collarMat = new THREE.MeshStandardMaterial({ color: "#e9e2d2", roughness: 0.85 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: "#4a3524", roughness: 0.86 });
+
+  const put = (mesh: THREE.Mesh, x: number, y: number, z: number, shadow = false) => {
+    mesh.position.set(x, y, z);
+    if (shadow) mesh.castShadow = true;
+    g.add(mesh);
+    return mesh;
+  };
+
+  // Layered V collar shared by both poses.
+  const addCollar = (y: number, z: number) => {
+    for (const s of [-1, 1]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.2, 0.02), collarMat);
+      band.position.set(s * 0.042, y, z);
+      band.rotation.z = s * 0.42;
+      g.add(band);
+    }
+  };
+
+  // Head with hair cap, ears and topknot (or straw hat when asked).
+  const buildHead = () => {
+    const headPivot = new THREE.Group();
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), skinMat);
+    head.position.y = 0.05;
+    headPivot.add(head);
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.022, 6, 6), skinMat);
+      ear.position.set(s * 0.092, 0.04, 0);
+      headPivot.add(ear);
+    }
+    if (hatHex) {
+      const hatMat = new THREE.MeshStandardMaterial({ color: hatHex, roughness: 0.88 });
+      const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.15, 16), hatMat);
+      hat.position.y = 0.16;
+      hat.castShadow = true;
+      headPivot.add(hat);
+    } else {
+      const hair = new THREE.Mesh(new THREE.SphereGeometry(0.103, 12, 8, 0, TAU, 0, Math.PI * 0.6), hairMat);
+      hair.position.set(0, 0.06, -0.008);
+      headPivot.add(hair);
+      const bun = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), hairMat);
+      bun.position.set(0, 0.115, -0.03);
+      headPivot.add(bun);
+      const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.022, 8), collarMat);
+      tie.position.set(0, 0.095, -0.03);
+      headPivot.add(tie);
+    }
+    return headPivot;
+  };
 
   if (sitting) {
-    // Folded kimono base sitting peacefully on zabuton
-    const lap = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.25, 0.24, 10), robeMat);
-    lap.position.y = 0.12;
-    lap.scale.set(1.05, 1.0, 1.15);
-    lap.castShadow = true;
-    g.add(lap);
+    // Crossed legs in hakama, seated on the cushion.
+    const base = put(new THREE.Mesh(new THREE.SphereGeometry(0.25, 12, 8), robeMat), 0, 0.13, 0.02, true);
+    base.scale.set(1.05, 0.52, 1.0);
+    for (const s of [-1, 1]) {
+      const knee = put(new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), robeMat), s * 0.19, 0.12, 0.14, true);
+      knee.scale.set(1.0, 0.8, 1.0);
+      const foot = put(new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), skinMat), s * 0.1, 0.06, 0.27);
+      foot.scale.set(0.9, 0.7, 1.4);
+    }
+    put(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.25, 0.14, 12), trimMat), 0, 0.19, 0);
 
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.44, 10), robeMat);
-    torso.position.y = 0.42;
-    torso.castShadow = true;
-    g.add(torso);
+    // Torso, obi and collar.
+    const obi = put(new THREE.Mesh(new THREE.CylinderGeometry(0.152, 0.168, 0.1, 12), sashMat), 0, 0.32, 0, true);
+    obi.castShadow = true;
+    const torso = put(new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.148, 0.4, 12), robeMat), 0, 0.52, 0, true);
+    addCollar(0.63, 0.085);
 
-    const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.7, 0);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), skinMat);
-    head.position.y = 0.04;
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.102, 10, 8, 0, TAU, 0, Math.PI * 0.58), hairMat);
-    hair.position.set(0, 0.055, -0.01);
-    const bun = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), hairMat);
-    bun.position.set(0, 0.08, -0.085);
-    headPivot.add(head, hair, bun);
+    const headPivot = buildHead();
+    headPivot.position.set(0, 0.715, 0);
     g.add(headPivot);
 
+    // Both arms rest toward the lap; armR pivots at the shoulder for the tea nod.
     const armR = new THREE.Group();
-    armR.position.set(0.14, 0.54, 0.04);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.058, 0.26, 7), robeMat);
-    sleeve.position.set(0, -0.08, 0.06);
-    sleeve.rotation.x = Math.PI * 0.38;
-    armR.add(sleeve);
+    armR.position.set(0.145, 0.65, 0.02);
+    const sleeveR = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.068, 0.27, 8), robeMat);
+    sleeveR.position.set(0, -0.09, 0.06);
+    sleeveR.rotation.x = Math.PI * 0.4;
+    sleeveR.castShadow = true;
+    const handR = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), skinMat);
+    handR.position.set(0, -0.17, 0.15);
+    // Small tea cup held in the hand so the sip reads clearly.
+    const cup = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.03, 0.024, 0.055, 8),
+      new THREE.MeshStandardMaterial({ color: "#9c4d35", roughness: 0.55 })
+    );
+    cup.position.set(0, -0.155, 0.19);
+    armR.add(sleeveR, handR, cup);
     g.add(armR);
+
+    const armL = new THREE.Group();
+    armL.position.set(-0.145, 0.65, 0.02);
+    const sleeveL = sleeveR.clone();
+    sleeveL.position.x = 0;
+    const handL = handR.clone();
+    armL.add(sleeveL, handL);
+    g.add(armL);
 
     return { group: g, torso, headPivot, armR };
   }
 
-  // Standing cloaked figure
-  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.22, 0.88, 10), robeMat);
-  skirt.position.y = 0.44;
-  skirt.castShadow = true;
-  g.add(skirt);
-
-  const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.142, 0.142, 0.09, 10), sashMat);
-  sash.position.y = 0.82;
-  g.add(sash);
-
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.14, 0.48, 10), robeMat);
-  torso.position.y = 1.06;
-  torso.castShadow = true;
-  g.add(torso);
-
-  const headPivot = new THREE.Group();
-  headPivot.position.set(0, 1.34, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8), skinMat);
-  head.position.y = 0.06;
-  headPivot.add(head);
-
-  if (hatHex) {
-    const hatMat = new THREE.MeshStandardMaterial({ color: hatHex, roughness: 0.88 });
-    const hat = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.15, 16), hatMat);
-    hat.position.y = 0.16;
-    hat.castShadow = true;
-    headPivot.add(hat);
-  } else {
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.106, 10, 8, 0, TAU, 0, Math.PI * 0.6), hairMat);
-    hair.position.set(0, 0.072, -0.01);
-    headPivot.add(hair);
+  // Standing figure: geta sandals, hakama, obi with back bow, samue sleeves.
+  for (const s of [-1, 1]) {
+    put(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.035, 0.18), woodMat), s * 0.075, 0.018, 0.02, true);
+    const foot = put(new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), skinMat), s * 0.075, 0.055, 0.02);
+    foot.scale.set(0.9, 0.65, 1.45);
   }
+
+  const skirt = put(new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.245, 0.86, 14), robeMat), 0, 0.48, 0, true);
+  skirt.castShadow = true;
+  put(new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.255, 0.035, 14), trimMat), 0, 0.06, 0);
+  put(new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.162, 0.1, 14), sashMat), 0, 0.88, 0, true);
+  put(new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.08, 0.06), trimMat), 0, 0.89, -0.145, true);
+
+  const torso = put(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.15, 0.46, 14), robeMat), 0, 1.14, 0, true);
+  addCollar(1.26, 0.1);
+  for (const s of [-1, 1]) {
+    put(new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), robeMat), s * 0.15, 1.33, 0, true);
+    const arm = new THREE.Group();
+    arm.position.set(s * 0.165, 1.32, 0);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.075, 0.32, 10), robeMat);
+    sleeve.position.set(s * 0.015, -0.14, 0.02);
+    sleeve.rotation.z = -s * 0.08;
+    sleeve.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), skinMat);
+    hand.position.set(s * 0.035, -0.32, 0.03);
+    arm.add(sleeve, hand);
+    g.add(arm);
+  }
+
+  const headPivot = buildHead();
+  headPivot.position.set(0, 1.38, 0);
   g.add(headPivot);
 
-  return { group: g, torso, headPivot, armR: null };
+  return { group: g, torso, headPivot, armR: null as THREE.Group | null };
 }
 
 /** Graceful white swan mesh. */
@@ -149,6 +222,7 @@ function buildSwan() {
   g.add(body);
 
   // Arched folded wing puffs
+  const wings: THREE.Mesh[] = [];
   for (const s of [-1, 1]) {
     const wing = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), whiteMat);
     wing.scale.set(0.42, 0.75, 1.25);
@@ -156,6 +230,7 @@ function buildSwan() {
     wing.rotation.z = s * -0.18;
     wing.rotation.x = 0.22;
     g.add(wing);
+    wings.push(wing);
   }
   const tail = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 7), whiteMat);
   tail.rotation.x = -Math.PI * 0.34;
@@ -182,7 +257,7 @@ function buildSwan() {
   neckPivot.add(neck, head, knob, beak);
   g.add(neckPivot);
 
-  return { group: g, neckPivot };
+  return { group: g, neckPivot, wings };
 }
 
 export function createWorldLife(
@@ -665,9 +740,9 @@ export function createWorldLife(
   }
   villagePathGroup.add(bench);
 
-  // D) Woven flower basket & ceramic watering jar tucked cleanly beside Pavilion plinth (1.6, -0.25)
+  // D) Woven flower basket & ceramic watering jar tucked cleanly beside Pavilion plinth, well off the road (-1.55, -0.4)
   const pavProps = new THREE.Group();
-  pavProps.position.set(1.6, pathSurfaceY(1.6, -0.25), -0.25);
+  pavProps.position.set(-1.55, pathSurfaceY(-1.55, -0.4), -0.4);
   const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.24, 9), stakeMat);
   basket.position.y = 0.12;
   basket.castShadow = true;
@@ -681,7 +756,8 @@ export function createWorldLife(
 
   // E) Small timber viewing bench cleanly past the end of the Waterfall Overlook trail (41.1, -11.35)
   const wfBench = new THREE.Group();
-  wfBench.position.set(41.1, pathSurfaceY(41.1, -11.35), -11.35);
+  // Bench sits on the bank beside the path, not in the walking line.
+  wfBench.position.set(40.35, pathSurfaceY(40.35, -10.95), -10.95);
   wfBench.rotation.y = 1.25;
   const wfSeat = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.08, 0.38), woodDeck);
   wfSeat.position.y = 0.42;
@@ -703,7 +779,7 @@ export function createWorldLife(
   group.add(keeper.group);
 
   /* ------------------------------------------------------------------ */
-  /*  3. Serene Character on Tea Veranda (I2) — Pavilion kept open!      */
+  /*  3. Serene Character on Tea Veranda (I2) — Pavilion stays open      */
   /* ------------------------------------------------------------------ */
   const teaDrinker = buildFigure("#4b5f52", undefined, true);
   // Placed inside world coords matching estate house wing cushion at (-0.14, 0.46, 0.44)
@@ -718,6 +794,16 @@ export function createWorldLife(
   teaDrinker.group.rotation.y = Math.PI * 0.45 + houseYaw;
   teaDrinker.group.scale.setScalar(0.92);
   group.add(teaDrinker.group);
+  // Collect materials so the drinker can fade in and out smoothly.
+  const teaMats: THREE.Material[] = [];
+  teaDrinker.group.traverse((o) => {
+    const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (mat && !teaMats.includes(mat)) {
+      mat.transparent = true;
+      teaMats.push(mat);
+    }
+  });
+  let teaVis = 1;
 
   /* ------------------------------------------------------------------ */
   /*  4. Pair of White Swans gliding in the front cove channel           */
@@ -726,6 +812,13 @@ export function createWorldLife(
   const swanB = buildSwan();
   swanB.group.scale.setScalar(0.88);
   group.add(swanA.group, swanB.group);
+  for (const sw of [swanA, swanB]) {
+    sw.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.userData.pick = "swan";
+    });
+  }
+  let spookT = 0;
+  let swanPhase = 0;
 
   /* ------------------------------------------------------------------ */
   /*  5. Floating Paper Water Lanterns (toro nagashi) at dusk/night      */
@@ -756,6 +849,8 @@ export function createWorldLife(
   /* ------------------------------------------------------------------ */
   const reedTime = { value: 0 };
   const reedWind = { value: 1 };
+  const reedWindX = { value: 1 };
+  const reedWindZ = { value: 0 };
   const reedCount = Math.round(240 * detail);
   const reedGeo = new THREE.PlaneGeometry(0.08, 1.0, 1, 5);
   reedGeo.translate(0, 0.5, 0);
@@ -763,24 +858,52 @@ export function createWorldLife(
   reedMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = reedTime;
     shader.uniforms.uWind = reedWind;
+    shader.uniforms.uWindX = reedWindX;
+    shader.uniforms.uWindZ = reedWindZ;
     shader.vertexShader =
-      "uniform float uTime; uniform float uWind;\n" +
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 rOrig = instanceMatrix[3].xyz;
-          float rPh = dot(rOrig.xz, vec2(0.45, 0.31));
+          float rPh = dot(rOrig.xz, vec2(0.45, 0.31)) - dot(rOrig.xz, vec2(uWindX, uWindZ)) * 0.15;
           float hgt = position.y * position.y;
-          transformed.x += (sin(uTime * 1.45 + rPh) * 0.65 + sin(uTime * 2.5 + rPh * 1.8) * 0.35) * uWind * 0.22 * hgt;
-          transformed.z += cos(uTime * 1.15 + rPh) * uWind * 0.14 * hgt;
+          float rSw = sin(uTime * 1.45 + rPh) * 0.65 + sin(uTime * 2.5 + rPh * 1.8) * 0.35;
+          float rSw2 = cos(uTime * 1.15 + rPh);
+          transformed.x += (rSw * uWindX + rSw2 * uWindZ * 0.6) * uWind * 0.22 * hgt;
+          transformed.z += (rSw * uWindZ - rSw2 * uWindX * 0.6) * uWind * 0.22 * hgt;
         #endif`
       );
   };
-  reedMat.customProgramCacheKey = () => "shore-reeds-v1";
+  reedMat.customProgramCacheKey = () => "shore-reeds-v2";
   const reedMesh = new THREE.InstancedMesh(reedGeo, reedMat, reedCount);
   const cattailGeo = new THREE.CylinderGeometry(0.032, 0.032, 0.24, 6);
   const cattailMat = new THREE.MeshStandardMaterial({ color: "#4d3221", roughness: 0.92 });
+  // Cattail heads ride the same wind sway as the reed stems under them.
+  cattailMat.onBeforeCompile = (shader: any) => {
+    shader.uniforms.uTime = reedTime;
+    shader.uniforms.uWind = reedWind;
+    shader.uniforms.uWindX = reedWindX;
+    shader.uniforms.uWindZ = reedWindZ;
+    shader.vertexShader =
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 rOrig = instanceMatrix[3].xyz;
+          float rPh = dot(rOrig.xz, vec2(0.45, 0.31)) - dot(rOrig.xz, vec2(uWindX, uWindZ)) * 0.15;
+          float stemH = instanceMatrix[3].y + 0.18;
+          float hgt = stemH * stemH;
+          float rSw = sin(uTime * 1.45 + rPh) * 0.65 + sin(uTime * 2.5 + rPh * 1.8) * 0.35;
+          float rSw2 = cos(uTime * 1.15 + rPh);
+          transformed.x += (rSw * uWindX + rSw2 * uWindZ * 0.6) * uWind * 0.22 * hgt;
+          transformed.z += (rSw * uWindZ - rSw2 * uWindX * 0.6) * uWind * 0.22 * hgt;
+        #endif`
+      );
+  };
+  cattailMat.customProgramCacheKey = () => "shore-cattails-v2";
   const cattailMesh = new THREE.InstancedMesh(cattailGeo, cattailMat, Math.round(reedCount * 0.35));
 
   const dummy = new THREE.Object3D();
@@ -893,45 +1016,7 @@ export function createWorldLife(
     });
   }
 
-  /* ------------------------------------------------------------------ */
-  /*  8. Distant Misty Pine Islets (adds deep atmospheric horizon scale) */
-  /* ------------------------------------------------------------------ */
-  const isletGroup = new THREE.Group();
-  isletGroup.name = "distant-islets";
-  const isletRockMat = new THREE.MeshStandardMaterial({ color: "#4e5d6b", roughness: 0.96, flatShading: true });
-  const isletPineMat = new THREE.MeshStandardMaterial({ color: "#2d433e", roughness: 0.92, flatShading: true });
-  const isletSpecs = [
-    { x: -48, z: -92, s: 12.5, h: 7.5 },
-    { x: 18, z: -118, s: 16.0, h: 9.8 },
-    { x: 86, z: -96, s: 13.8, h: 8.2 },
-    { x: 112, z: -36, s: 11.2, h: 6.4 },
-    { x: -78, z: -28, s: 10.5, h: 5.8 },
-  ];
-  for (const sp of isletSpecs) {
-    const g = new THREE.Group();
-    g.position.set(sp.x, -0.4, sp.z);
-    const crag = new THREE.Mesh(new THREE.ConeGeometry(sp.s, sp.h, 8), isletRockMat);
-    crag.position.y = sp.h * 0.42;
-    crag.scale.set(1.25, 1.0, 0.72);
-    g.add(crag);
-    const shoulder = new THREE.Mesh(new THREE.ConeGeometry(sp.s * 0.65, sp.h * 0.62, 7), isletRockMat);
-    shoulder.position.set(sp.s * 0.58, sp.h * 0.24, sp.s * 0.14);
-    shoulder.scale.set(1.1, 1.0, 0.8);
-    g.add(shoulder);
-
-    for (let p = 0; p < 7; p++) {
-      const ph = rng.range(2.2, 4.4);
-      const px = rng.range(-sp.s * 0.55, sp.s * 0.75);
-      const pz = rng.range(-sp.s * 0.2, sp.s * 0.25);
-      const py = sp.h * clamp(0.68 - Math.abs(px) / (sp.s * 1.1), 0.18, 0.75);
-      const pine = new THREE.Mesh(new THREE.ConeGeometry(rng.range(0.95, 1.6), ph, 6), isletPineMat);
-      pine.position.set(px, py + ph * 0.35, pz);
-      g.add(pine);
-    }
-    isletGroup.add(g);
-  }
-  group.add(isletGroup);
-
+  
   // Subtle ambient warm glow sprites around water lanterns so they shimmer at dusk
   const glowTex = softCircleTexture();
   const wGlowMats: THREE.SpriteMaterial[] = [];
@@ -978,6 +1063,9 @@ export function createWorldLife(
   ) {
     reedTime.value = time;
     reedWind.value = wind;
+    const reedWd = windDirection(time);
+    reedWindX.value = reedWd.x;
+    reedWindZ.value = reedWd.z;
 
     const lBoost = keeper.getLanternBoost();
     const flicker = 0.94 + Math.sin(time * 6.1) * 0.035 + Math.sin(time * 12.7) * 0.025;
@@ -1020,22 +1108,32 @@ export function createWorldLife(
     });
     wakeStates[0].copy(keeper.sampanWakeState);
 
-    // 2. Tea Drinker nods warmly when Keeper joins & retires indoors in heavy rain or deep night!
+    // 2. Tea Drinker: fades in/out, sips from a real cup, nods when Keeper joins.
+    spookT = Math.max(0, spookT - dt);
     const teaJoin = keeper.isKeeperAtTea();
     const teaAway = (rain > 0.55 || lantern > 0.92) && !teaJoin;
-    teaDrinker.group.visible = !teaAway;
+    teaVis += ((teaAway ? 0 : 1) - teaVis) * (1 - Math.exp(-dt * 3.2));
+    teaDrinker.group.visible = teaVis > 0.02;
+    for (const m of teaMats) m.opacity = teaVis;
     teaDrinker.headPivot.rotation.y = Math.sin(time * 0.34 + 1.2) * (teaJoin ? 0.12 : 0.22);
     teaDrinker.headPivot.rotation.x = teaJoin ? Math.sin(time * 1.4) * 0.08 + 0.06 : 0;
     if (teaDrinker.armR) {
-      teaDrinker.armR.rotation.x = Math.max(0, Math.sin(time * 0.42)) * -0.45;
+      const sip = Math.pow(Math.max(0, Math.sin(time * 0.42)), 2.2);
+      teaDrinker.armR.rotation.x = -0.12 - sip * 0.95;
+      teaDrinker.headPivot.rotation.x += sip * 0.12;
     }
 
-    // 3. Pair of White Swans — free-roaming with boat avoidance, foraging head-dips & calm rain/night shelter!
+    // 3. Pair of White Swans — roam, avoid the boat, doze with tucked necks at dusk,
+    //    and spook into a quick paddle and wing flap when clicked!
     const bxS = wakeStates[0].x;
     const bzS = wakeStates[0].y;
-    const calmRest = clamp(smoothstep(0.3, 0.85, lantern) + smoothstep(0.25, 0.6, rain), 0, 1);
+    const spook = clamp(spookT / 1.6, 0, 1);
+    const calmRest =
+      clamp(smoothstep(0.3, 0.85, lantern) + smoothstep(0.25, 0.6, rain), 0, 1) * (1 - spook * 0.85);
+    swanPhase += dt * (0.095 - calmRest * 0.065 + spook * 0.16);
+    const sleepTuck = smoothstep(0.72, 0.96, lantern) * (1 - spook);
     for (let i = 0; i < 2; i++) {
-      const th = time * (0.095 - calmRest * 0.065) - i * 0.62;
+      const th = swanPhase - i * 0.62;
       let cx = lerp(14.5 + Math.cos(th) * 4.4 + Math.sin(th * 2.1) * 1.4, 10.6 + i * 1.05, calmRest);
       let cz = lerp(11.6 + Math.sin(th) * 3.1 + Math.cos(th * 1.7) * 0.9, 6.2 + i * 0.72, calmRest);
       // Avoid passing sampan gracefully!
@@ -1051,13 +1149,21 @@ export function createWorldLife(
       const dz = Math.cos(th) * 3.1;
       const h = Math.atan2(dx + (dB < 4.5 ? dxB : 0), dz + (dB < 4.5 ? dzB : 0));
       const sw = i === 0 ? swanA : swanB;
-      sw.group.position.set(cx, 0.02 + Math.sin(time * 1.1 + i) * 0.015, cz);
+      sw.group.position.set(cx, 0.02 + Math.sin(time * 1.1 + i) * 0.015 + spook * 0.025, cz);
       sw.group.rotation.y = h;
-      // Periodic graceful foraging head-dip underwater!
+      // Periodic graceful foraging head-dip underwater (paused while spooked or dozing).
       const dipCyc = (time * 0.12 + i * 0.45) % 1.0;
-      const forageDip = dipCyc > 0.8 && dipCyc < 0.95 && calmRest < 0.5 ? Math.sin(((dipCyc - 0.8) / 0.15) * Math.PI) : 0;
-      sw.neckPivot.rotation.x = Math.sin(time * 0.72 + i * 2.0) * 0.1 + forageDip * 0.85;
-      sw.neckPivot.rotation.y = Math.sin(time * 0.45 + i * 1.4) * 0.18;
+      const forageDip =
+        dipCyc > 0.8 && dipCyc < 0.95 && calmRest < 0.5
+          ? Math.sin(((dipCyc - 0.8) / 0.15) * Math.PI) * (1 - spook)
+          : 0;
+      sw.neckPivot.rotation.x =
+        Math.sin(time * 0.72 + i * 2.0) * 0.1 * (1 - sleepTuck) + forageDip * 0.85 + sleepTuck * 1.25 - spook * 0.18;
+      sw.neckPivot.rotation.y = Math.sin(time * 0.45 + i * 1.4) * 0.18 * (1 - sleepTuck * 0.8);
+      // Folded wings ruffle and lift a little during a spook.
+      const flap = spook * Math.abs(Math.sin(time * 15 + i * 1.7));
+      sw.wings[0].rotation.z = 0.18 * (1 + flap * 2.2);
+      sw.wings[1].rotation.z = -0.18 * (1 + flap * 2.2);
       wakeStates[i + 1].set(cx, cz, Math.sin(h), Math.cos(h));
     }
 
@@ -1103,17 +1209,17 @@ export function createWorldLife(
         f.wL.rotation.z = flap;
         f.wR.rotation.z = -flap;
       } else {
-        // Butterfly erratic figure-8 flutter with brief calm resting pause!
+        // Butterfly erratic figure-8 flutter with a smooth resting descent and wing-fan pause.
         const restCyc = (time * 0.18 + f.ph) % 1.0;
-        const resting = restCyc > 0.84;
+        const restBlend = smoothstep(0.82, 0.86, restCyc) * (1 - smoothstep(0.94, 0.98, restCyc));
         const t = time * f.sp + f.ph;
-        const moveScale = resting ? 0.08 : 1.0;
+        const moveScale = 1 - restBlend * 0.94;
         const fx = f.cx + Math.sin(t) * f.r * moveScale + Math.sin(t * 2.7) * 0.45 * moveScale;
         const fz = f.cz + Math.sin(t * 1.7) * f.r * 0.72 * moveScale;
-        const fy = f.cy + (resting ? -0.35 : Math.sin(t * 2.3 + f.ph) * 0.42);
+        const fy = f.cy + lerp(Math.sin(t * 2.3 + f.ph) * 0.42, -0.35, restBlend);
         f.root.position.set(fx, fy, fz);
-        if (!resting) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
-        const flap = resting ? 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12 : Math.sin(time * 19 + f.ph) * 0.98;
+        if (restBlend < 0.5) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
+        const flap = lerp(Math.sin(time * 19 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, restBlend);
         f.wL.rotation.z = flap;
         f.wR.rotation.z = -flap;
       }
@@ -1121,6 +1227,12 @@ export function createWorldLife(
   }
 
   update(0, 0.016, [0, 1, 0, 0], 0, 1, 0, 0, 1, defaultCamPos);
+
+  const spookSwans = () => {
+    spookT = 1.6;
+    opts?.onWaterRipple?.(wakeStates[1].x, wakeStates[1].y, 0.5);
+    opts?.onWaterRipple?.(wakeStates[2].x, wakeStates[2].y, 0.45);
+  };
 
   return {
     group,
@@ -1130,7 +1242,10 @@ export function createWorldLife(
     getSampanSpeed: keeper.getSampanSpeed,
     getLanternBoost: keeper.getLanternBoost,
     getDoorOpen: keeper.getDoorOpen,
+    getTeaVis: () => teaVis,
+    getKeeperPos: keeper.getKeeperPos,
     greetKeeper: keeper.greet,
+    spookSwans,
     update,
   };
 }

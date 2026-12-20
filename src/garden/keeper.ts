@@ -1065,8 +1065,8 @@ export function createKeeper(): KeeperApi {
   const avatar = createAvatarRig("./models/keeper.glb", 1.69);
   keeperGroup.add(avatar.root);
   avatar.onReady(() => {
-    // Swap out procedural mannequin seamlessly for the rigged human avatar!
-    proceduralBody.visible = false;
+    // The rigged human avatar fades in over the procedural mannequin; the
+    // mannequin is hidden in the update loop once the fade completes.
     // Re-parent traditional bamboo hat, rain cape, and all work props onto aligned bone sockets
     const headSocket = avatar.createBoneSocket("Head", new THREE.Vector3(0, 0.19, -0.005));
     if (headSocket) {
@@ -1405,6 +1405,7 @@ export function createKeeper(): KeeperApi {
         envTimeNow,
         dt
       );
+      proceduralBody.visible = !avatar.isFadedIn();
     }
   }
 
@@ -1535,7 +1536,7 @@ export function createKeeper(): KeeperApi {
           { x: I1_PIER_END.x, z: I1_PIER_END.z, speed: 1.15, face: I1_DOCK_ROT },
         ];
       case "waterfall_overlook":
-        return [...upStairs, ...roadWaypoints(VILLAGE_ROADS.i2HouseToWaterfall, 1.35), { x: 41.1, z: -11.35, speed: 1.18, face: 1.25 }];
+        return [...upStairs, ...roadWaypoints(VILLAGE_ROADS.i2HouseToWaterfall, 1.35), { x: 41.25, z: -11.25, speed: 1.18, face: 1.25 }];
       case "tea_break":
       case "shelter_rain":
         return [
@@ -1605,7 +1606,10 @@ export function createKeeper(): KeeperApi {
     return downStairs;
   }
 
-  function pickNextChore(lantern: number, rain: number, winter = 0): ChoreKind {
+  function pickNextChore(lantern: number, rain: number, winter = 0, daylight = 1): ChoreKind {
+    // Night routine comes first: once the light fades, go inside and sleep until dawn,
+    // even if it is raining.
+    if (daylight < 0.2) return "enter_house";
     if (rain > 0.45) return "shelter_rain";
     if (lantern > 0.35) return choreIdx++ % 2 === 0 ? "light_lanterns" : "tea_break";
     const list = winter > 0.45 ? winterChores : dayChores;
@@ -2303,7 +2307,7 @@ export function createKeeper(): KeeperApi {
         tArmRShX = -1.1;
       }
       if (t >= 1) {
-        chore = pickNextChore(lantern, rain, env.seasonW[3]);
+        chore = pickNextChore(lantern, rain, env.seasonW[3], env.daylight);
         path = buildChoreRoute(chore);
         pathIdx = 0;
         pauseLeft = 0;
@@ -2528,11 +2532,22 @@ export function createKeeper(): KeeperApi {
         }
       }
 
-      const holdDur = chore === "shelter_rain" && rain > 0.4 ? 999 : getChoreDuration(chore);
+      // Deep night: stay inside the house (asleep) until daylight returns,
+      // then play the normal door-open and exit sequence.
+      const sleeping =
+        chore === "enter_house" && stateT >= 18.5 && stateT < 20.6 && env.daylight < 0.22;
+      if (sleeping) {
+        doorOpen = 0;
+        keeperGroup.visible = false;
+        shadowDisc.visible = false;
+        stateT = 18.5;
+      }
+      const holdDur =
+        chore === "shelter_rain" && rain > 0.4 ? 999 : sleeping ? 999 : getChoreDuration(chore);
       if (stateT > holdDur) {
         if (landChoresLeft > 0 && rain < 0.45 && chore !== "fish_pier") {
           landChoresLeft--;
-          chore = pickNextChore(lantern, rain, env.seasonW[3]);
+          chore = pickNextChore(lantern, rain, env.seasonW[3], env.daylight);
           const fullRoute = buildChoreRoute(chore);
           path = chore === "fish_pier" ? fullRoute : fullRoute.slice(Math.min(5, fullRoute.length - 1));
           pathIdx = 0;
@@ -2605,7 +2620,7 @@ export function createKeeper(): KeeperApi {
         if (landChoresLeft > 0 && rain < 0.45) {
           // Stay on land for multiple rich chores (house, back fishing dock, herbs, bridge, monastery!) before rowing again!
           landChoresLeft--;
-          chore = pickNextChore(lantern, rain, env.seasonW[3]);
+          chore = pickNextChore(lantern, rain, env.seasonW[3], env.daylight);
           path = buildChoreRoute(chore);
           pathIdx = 0;
           pauseLeft = 0;

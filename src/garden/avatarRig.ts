@@ -47,6 +47,8 @@ interface BoneRecord {
 export interface AvatarRig {
   root: THREE.Group;
   isReady: () => boolean;
+  /** True once the GLB is fully visible (keeps the procedural rig in place during the fade). */
+  isFadedIn: () => boolean;
   onReady: (cb: () => void) => void;
   createBoneSocket: (boneName: string, offset?: THREE.Vector3) => THREE.Group | null;
   getBoneWorldPosition: (boneName: string, out: THREE.Vector3) => boolean;
@@ -88,6 +90,13 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
   let nextBlinkT = 2.8;
   let blinkVal = 0;
 
+  // Fade-in state: the GLB pops in after the procedural rig, so fade it in
+  // smoothly over a short interval to hide the swap.
+  let fadeT = 0;
+  let fading = false;
+  let fadeSwapped = false; // procedural rig takes over once the avatar is fully in
+  const fadeMats: Array<{ mat: THREE.Material; transparent: boolean }> = [];
+
   function applyCharEuler(name: string, rx: number, ry: number, rz: number) {
     const rec = bones.get(name);
     if (!rec) return;
@@ -127,6 +136,11 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
         rec.bone.quaternion.copy(rec.restLocalQ).multiply(qLocalDelta);
       }
     }
+  }
+
+  /** True once the GLB is fully faded in (safe to hide the procedural rig). */
+  function isFadedIn() {
+    return ready && (!fading || fadeSwapped);
   }
 
   function setMorph(key: string, weight: number) {
@@ -175,6 +189,12 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
                 sm.roughness = Math.max(sm.roughness, 0.72);
               }
             }
+            if (!fadeMats.some((f) => f.mat === mat)) {
+              fadeMats.push({ mat, transparent: mat.transparent });
+              mat.transparent = true;
+              mat.opacity = 0;
+              mat.needsUpdate = true;
+            }
           }
         }
         if (obj.name) {
@@ -213,6 +233,8 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
       }
 
       ready = true;
+      fadeT = 0;
+      fading = true;
       root.visible = true;
       for (const cb of readyCbs) cb();
       readyCbs = [];
@@ -248,6 +270,22 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
 
   function applyPose(pose: AvatarPose, time: number, dt: number) {
     if (!ready) return;
+    if (fading) {
+      fadeT = Math.min(1, fadeT + dt / 0.7);
+      const k = fadeT * fadeT * (3 - 2 * fadeT);
+      for (const f of fadeMats) {
+        (f.mat as THREE.MeshStandardMaterial).opacity = k;
+      }
+      if (fadeT >= 1) {
+        fading = false;
+        fadeSwapped = true;
+        for (const f of fadeMats) {
+          f.mat.opacity = 1;
+          f.mat.transparent = f.transparent;
+          f.mat.needsUpdate = true;
+        }
+      }
+    }
 
     // 1. Hips position offset (walking bob, stair crouch, veranda sitting!)
     const hips = bones.get("Hips");
@@ -300,6 +338,7 @@ export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69
   return {
     root,
     isReady: () => ready,
+    isFadedIn,
     onReady: (cb) => {
       if (ready) cb();
       else readyCbs.push(cb);

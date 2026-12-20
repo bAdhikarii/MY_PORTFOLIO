@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
+import { ESTATE, ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU, fbm2, petalTexture, makeTexture } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
 import { estateHeight, canPlantEstate } from "./estate";
@@ -16,27 +16,31 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 const uTime = { value: 0 };
 const uWind = { value: 1 };
+const uWindX = { value: 1 };
+const uWindZ = { value: 0 };
 
 /** Injects a gentle instance-origin-phased sway into a material's vertex stage. */
 function applySway(mat: THREE.Material, key: string, amp: number, mode: "none" | "y" | "y2") {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uWind = uWind;
+    shader.uniforms.uWindX = uWindX;
+    shader.uniforms.uWindZ = uWindZ;
     const wgt = mode === "none" ? "1.0" : mode === "y" ? "position.y" : "position.y * position.y";
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
         #include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 bOrigin = instanceMatrix[3].xyz;
-          float bph = dot(bOrigin.xz, vec2(0.43, 0.27));
+          float bph = dot(bOrigin.xz, vec2(0.43, 0.27)) - dot(bOrigin.xz, vec2(uWindX, uWindZ)) * 0.15;
           float bw = sin(uTime * 1.5 + bph) * 0.62 + sin(uTime * 2.6 + bph * 1.8 + position.y * 2.1) * 0.3;
           float bw2 = cos(uTime * 1.2 + bph * 1.3) * 0.55 + sin(uTime * 2.2 + bph) * 0.24;
           float bwgt = ${wgt};
-          transformed.x += bw * uWind * ${amp.toFixed(4)} * bwgt;
-          transformed.z += bw2 * uWind * ${(amp * 0.6).toFixed(4)} * bwgt;
+          transformed.x += (bw * uWindX + bw2 * uWindZ * 0.6) * uWind * ${amp.toFixed(4)} * bwgt;
+          transformed.z += (bw * uWindZ - bw2 * uWindX * 0.6) * uWind * ${amp.toFixed(4)} * bwgt;
         #endif
         `
       );
@@ -701,6 +705,9 @@ export function createBlooms(detail = 1): BloomsApi {
   function update(time: number, seasonW: number[], wind: number, growth: number) {
     uTime.value = time;
     uWind.value = wind;
+    const wd = windDirection(time);
+    uWindX.value = wd.x;
+    uWindZ.value = wd.z;
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);

@@ -24,6 +24,7 @@ import { createBirds } from "./birds";
 import { createRain } from "./rain";
 import { createLilies } from "./lilies";
 import { createWorldLife } from "./worldLife";
+import { createDrift } from "./drift";
 import { Foreground } from "./foreground";
 
 export interface GardenCallbacks {
@@ -67,9 +68,11 @@ interface CamState {
   house: number;
 }
 
-const HOME: CamState = { yaw: 0, tilt: 0.285, zoom: 1, focus: 0, house: 0 };
+// Tilt values sit just under half the vertical field of view (15 deg = 0.262 rad),
+// so the top of the frame reaches a thin band of sky above the lake horizon.
+const HOME: CamState = { yaw: 0, tilt: 0.222, zoom: 1, focus: 0, house: 0 };
 const CLOSE: CamState = { yaw: 0.132, tilt: 0.205, zoom: 0.423, focus: 1, house: 0 };
-const HOUSE_VIEW: CamState = { yaw: 0.07, tilt: 0.268, zoom: 0.92, focus: 0, house: 1 };
+const HOUSE_VIEW: CamState = { yaw: 0.07, tilt: 0.232, zoom: 0.92, focus: 0, house: 1 };
 
 function localHour() {
   const d = new Date();
@@ -152,7 +155,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   pavilion.group.traverse((o: any) => {
     if (o.isMesh) o.userData.pick = "hall";
   });
-  const estate = createEstate(detail);
+  const estate = createEstate(detail, {
+    onRipple: (x, z, s) => spawnRipple(x, z, s),
+  });
   scene.add(estate.group);
   estate.house.traverse((o: any) => {
     if (o.isMesh) o.userData.pick = "house";
@@ -183,6 +188,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     onWaterRipple: (x, z, s) => spawnRipple(x, z, s),
   });
   scene.add(worldLife.group);
+  const drift = createDrift(detail);
+  scene.add(drift.group);
+  const eaveAll = [...pavilion.eaveCorners, ...estate.eaveCorners];
 
   const sky = createSky();
   scene.add(sky.mesh);
@@ -200,6 +208,24 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   treeProxy.userData.pick = "tree";
   treeProxy.frustumCulled = false;
   scene.add(treeProxy);
+
+  // Invisible low-poly pick proxies replace raycasting the full detail meshes.
+  const pickMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false });
+  const makeProxy = (geo: THREE.BufferGeometry, kind: string, x: number, y: number, z: number) => {
+    const m = new THREE.Mesh(geo, pickMat);
+    m.position.set(x, y, z);
+    m.layers.set(1);
+    m.userData.pick = kind;
+    m.frustumCulled = false;
+    scene.add(m);
+    return m;
+  };
+  const hallProxy = makeProxy(new THREE.CylinderGeometry(3.2, 3.5, 5.4, 8), "hall", PAVILION.x, PAVILION.y + 2.1, PAVILION.z);
+  const houseProxy = makeProxy(new THREE.BoxGeometry(9.5, 7.5, 8.5), "house", ESTATE.x, ESTATE.houseY + 3.2, ESTATE.z + ESTATE.houseZ);
+  const boatProxy = makeProxy(new THREE.BoxGeometry(1.3, 0.8, 2.9), "boat", ESTATE.x, 0.35, ESTATE.z);
+  const keeperProxy = makeProxy(new THREE.CylinderGeometry(0.75, 0.85, 1.9, 8), "keeper", 0, 1, 0);
+  const swanProxyA = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
+  const swanProxyB = makeProxy(new THREE.SphereGeometry(0.85, 8, 6), "swan", 0, 0.3, 0);
 
   const foreground = opts.fgCanvas ? new Foreground(opts.fgCanvas, coarse) : null;
 
@@ -224,6 +250,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   let rainAcc = 0;
   const rainRng = new Rng(9182);
   const foamColor = new THREE.Color();
+  const foamBase = new THREE.Color("#ffffff");
   const focusTarget = new THREE.Vector3(0, 1.8, 0);
 
   /* ------------------------------ camera ------------------------------ */
@@ -285,7 +312,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   }
   function applyDrag(dx: number, dy: number) {
     camGoal.yaw -= (dx * 4.85) / Math.max(520, viewW);
-    camGoal.tilt = clamp(camGoal.tilt + (dy * 1.62) / Math.max(1, viewH), 0.27, 1.25);
+    camGoal.tilt = clamp(camGoal.tilt + (dy * 1.62) / Math.max(1, viewH), 0.18, 1.25);
   }
   function setZoom(z: number) {
     camGoal.zoom = z;
@@ -369,12 +396,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     ty = lerp(ty, ESTATE.houseY + 1.35, hf);
     camTargetV.set(tx, ty, tz);
 
-    // Keep every camera state below the waterline: the top of the frame must
-    // hit open water before the plane's far edge, so the sky/horizon strip
-    // can never enter the view — all ocean, at any yaw, zoom or focus.
-    const camY = ty + dist * Math.sin(camCur.tilt);
-    const edgeDist = Math.max(400, 2176 - dist * Math.cos(camCur.tilt));
-    const minTilt = Math.PI / 12 + Math.atan2(Math.max(1, camY), edgeDist) + 0.008;
+    // Keep the top edge of the frame a little above the horizon so a thin band
+    // of sky (time of day, stars, sun or moon glow) shows at every yaw and zoom.
+    // Water still fills the rest of the frame.
+    const halfFov = THREE.MathUtils.degToRad(camera.fov) * 0.5;
+    const minTilt = halfFov - 0.045;
     if (camCur.tilt < minTilt) camCur.tilt = minTilt;
     if (camGoal.tilt < minTilt) camGoal.tilt = minTilt;
 
@@ -404,13 +430,14 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const ndc = new THREE.Vector2();
   const hitPoint = new THREE.Vector3();
   const pickables: THREE.Object3D[] = [
-    pavilion.group,
-    estate.group,
-    worldLife.group,
+    hallProxy,
+    houseProxy,
+    boatProxy,
+    keeperProxy,
+    swanProxyA,
+    swanProxyB,
     terrain.mesh,
     treeProxy,
-    ...terrain.rocks,
-    ...estate.rocks,
   ];
   treeProxy.layers.set(1);
 
@@ -450,7 +477,13 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         estate.pokeBoat();
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
+        fauna.scareAt(estate.boatState.x, estate.boatState.y, 0.9);
         cbs.onWater?.(0.75);
+        return;
+      }
+      if (kind === "swan") {
+        worldLife.spookSwans();
+        cbs.onWater?.(0.4);
         return;
       }
       if (kind === "keeper") {
@@ -485,6 +518,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       const strength = 0.95;
       spawnRipple(hitPoint.x, hitPoint.z, strength);
       spawnRipple(hitPoint.x, hitPoint.z, 0.36, 0.28);
+      fauna.scareAt(hitPoint.x, hitPoint.z, 1);
       cbs.onWater?.(strength);
     }
   }
@@ -533,12 +567,42 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     }
   }
 
+  /* Hover cursor over clickable scene objects (tree, boat, keeper, hall, house). */
+  const HOT_PICKS = new Set(["tree", "boat", "keeper", "house", "hall", "swan"]);
+  let hoverCheckT = -10;
+  let lastHoverX = -1;
+  let lastHoverY = -1;
+  function updateHoverCursor(clientX: number, clientY: number) {
+    if (down) return;
+    if (time - hoverCheckT < 0.09 && clientX === lastHoverX && clientY === lastHoverY) return;
+    hoverCheckT = time;
+    lastHoverX = clientX;
+    lastHoverY = clientY;
+    rayFromScreen(clientX, clientY);
+    const hits = raycaster.intersectObjects(pickables, true);
+    let hot = false;
+    for (const h of hits) {
+      const kind = h.object.userData.pick;
+      if (kind && HOT_PICKS.has(kind)) {
+        hot = true;
+        break;
+      }
+    }
+    canvas.style.cursor = hot ? "pointer" : "";
+  }
+  function onPointerLeave() {
+    if (!down) canvas.style.cursor = "";
+  }
+
   function onPointerMove(e: PointerEvent) {
     pointerNX = clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
     pointerNY = clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
     const p = pointers.get(e.pointerId);
     if (!p) {
-      if (e.pointerType === "mouse") brush(e.clientX, e.clientY);
+      if (e.pointerType === "mouse") {
+        updateHoverCursor(e.clientX, e.clientY);
+        brush(e.clientX, e.clientY);
+      }
       return;
     }
     const dx = e.clientX - p.x;
@@ -619,6 +683,30 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       case "-":
         setZoom(camGoal.zoom * 1.14);
         break;
+      // Keyboard access to the clickable scene objects.
+      case "p":
+      case "P":
+        cbs.onHall?.();
+        toggleFocus();
+        break;
+      case "o":
+      case "O":
+        cbs.onHall?.();
+        toggleHouseFocus();
+        break;
+      case "b":
+      case "B": {
+        estate.pokeBoat();
+        spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
+        spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
+        cbs.onWater?.(0.75);
+        break;
+      }
+      case "e":
+      case "E":
+        worldLife.greetKeeper();
+        cbs.onHall?.();
+        break;
       default:
         return;
     }
@@ -634,6 +722,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   canvas.addEventListener("pointerup", endPointer);
   canvas.addEventListener("pointercancel", onPointerCancel);
   canvas.addEventListener("lostpointercapture", onPointerCancel as unknown as EventListener);
+  canvas.addEventListener("pointerleave", onPointerLeave);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.addEventListener("contextmenu", onContextMenu);
   window.addEventListener("keydown", onKeyDown);
@@ -665,7 +754,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
     sky.update(atmo, time);
 
-    foamColor.copy(atmo.fogColor).lerp(new THREE.Color("#ffffff"), 0.55);
+    foamColor.copy(atmo.fogColor).lerp(foamBase, 0.55);
     water.update({
       time,
       deep: atmo.waterDeep,
@@ -712,6 +801,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     weatherCur.mist += (wt.mist - weatherCur.mist) * wk;
     weatherCur.drizzle += (wt.drizzle - weatherCur.drizzle) * wk;
     weatherCur.rain += (wt.rain - weatherCur.rain) * wk;
+    weatherCur.gust += (wt.gust - weatherCur.gust) * wk;
 
     evaluateAtmosphere(hourCur, weatherCur, seasonW[3], atmo);
     applyAtmosphere();
@@ -734,6 +824,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     flora.update(time, seasonW, atmo.wind, growth);
     blooms.update(time, seasonW, atmo.wind, growth);
     lilies.update(time, seasonW, atmo.wind, growth);
+    drift.update({ time, dt, seasonW, wind: atmo.wind, gust: weatherCur.gust });
 
     const winter = seasonW[3];
     const frozen = smoothstep(0.3, 0.9, winter);
@@ -749,8 +840,17 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const effectiveWet = wetness * (1 - frozen);
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
-    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen());
+    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis());
     worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position);
+
+    // Move the dynamic pick proxies with their owners.
+    const kp = worldLife.getKeeperPos();
+    keeperProxy.position.set(kp.x, kp.y + 0.95, kp.z);
+    const bs = estate.boatState;
+    boatProxy.position.set(bs.x, 0.35, bs.y);
+    boatProxy.rotation.y = Math.atan2(bs.z, bs.w);
+    swanProxyA.position.set(worldLife.wakeStates[1].x, 0.3, worldLife.wakeStates[1].y);
+    swanProxyB.position.set(worldLife.wakeStates[2].x, 0.3, worldLife.wakeStates[2].y);
 
     fauna.update({
       time,
@@ -792,7 +892,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       fogColor: atmo.fogColor,
       camera,
       focusTarget: camTargetV,
-      eaveCorners: [...pavilion.eaveCorners, ...estate.eaveCorners],
+      eaveCorners: eaveAll,
     });
 
     // Occasional larger gust raindrops add dispersive waves on top of the
@@ -861,19 +961,18 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   function capture(): string {
     const w = 1920;
     const h = 1080;
-    const prevW = renderer.domElement.width;
-    const prevH = renderer.domElement.height;
-    const prevPixelRatio = renderer.getPixelRatio();
+    const rScale = quality === "standard" ? 0.38 : quality === "high" ? 0.55 : 0.8;
+    // Render the wallpaper through the full pipeline (planar reflection pass +
+    // main pass) at 1920x1080 so reflections match the live view.
     renderer.setPixelRatio(1);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    water.setSize(w, h, rScale);
+    render();
     const url = renderer.domElement.toDataURL("image/png");
-    renderer.setPixelRatio(prevPixelRatio);
-    renderer.setSize(prevW, prevH, false);
-    camera.aspect = renderer.domElement.width / renderer.domElement.height;
-    camera.updateProjectionMatrix();
+    // resize() restores pixel ratio, canvas size, camera aspect and water size.
+    resize();
     return url;
   }
 
@@ -914,6 +1013,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       canvas.removeEventListener("pointerup", endPointer);
       canvas.removeEventListener("pointercancel", onPointerCancel);
       canvas.removeEventListener("lostpointercapture", onPointerCancel as unknown as EventListener);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("keydown", onKeyDown);
@@ -925,12 +1025,21 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       scene.traverse((o: any) => {
         if (o.geometry) o.geometry.dispose?.();
         const m = o.material;
-        if (m) {
-          if (Array.isArray(m)) m.forEach((x: any) => x.dispose?.());
-          else {
-            if (m.map) m.map.dispose?.();
-            m.dispose?.();
+        if (!m) return;
+        const mats = Array.isArray(m) ? m : [m];
+        for (const x of mats) {
+          // Dispose every texture the material holds (maps, normal maps, uniforms, etc.).
+          for (const key of Object.keys(x)) {
+            const val = (x as any)[key];
+            if (val && val.isTexture) val.dispose?.();
           }
+          if (x.uniforms) {
+            for (const u of Object.values(x.uniforms) as any[]) {
+              const val = u?.value;
+              if (val && val.isTexture) val.dispose?.();
+            }
+          }
+          x.dispose?.();
         }
       });
       renderer.dispose();

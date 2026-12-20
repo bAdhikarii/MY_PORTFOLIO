@@ -45,12 +45,14 @@ export interface BirdsApi {
 
 function createFeatherMaterial(
   baseUniforms: Record<string, { value: unknown }>,
-  options: { translucency?: number; doubleSide?: boolean } = {}
+  options: { translucency?: number; doubleSide?: boolean; fade?: boolean } = {}
 ) {
   return new THREE.ShaderMaterial({
     uniforms: {
       ...baseUniforms,
       uTranslucency: { value: options.translucency ?? 0.35 },
+      // All bird materials share the flock's uFade uniform, so cranes and distant birds fade together.
+      uFade: baseUniforms.uFade ?? { value: 1 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 color;
@@ -86,6 +88,7 @@ function createFeatherMaterial(
       uniform float uFogDensity;
       uniform float uNight;
       uniform float uTranslucency;
+      uniform float uFade;
 
       void main() {
         vec3 N = normalize(vNormalW);
@@ -125,12 +128,14 @@ function createFeatherMaterial(
         float distFade = smoothstep(22.0, 125.0, vFogDist) * 0.28;
         lit = mix(lit, uFogColor, clamp(fogF + distFade, 0.0, 0.88));
 
-        gl_FragColor = vec4(max(lit, vec3(0.0)), 1.0);
+        gl_FragColor = vec4(max(lit, vec3(0.0)), uFade);
+        if (uFade < 0.01) discard;
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `,
     side: options.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+    transparent: !!options.fade,
   });
 }
 
@@ -352,11 +357,12 @@ export function createBirds(): BirdsApi {
     uFogColor: { value: new THREE.Color("#b8838e") },
     uFogDensity: { value: 0.0012 },
     uNight: { value: 0.0 },
+    uFade: { value: 1.0 },
   };
 
-  const bodyMat = createFeatherMaterial(sharedUniforms, { translucency: 0.22, doubleSide: false });
-  const wingMat = createFeatherMaterial(sharedUniforms, { translucency: 0.55, doubleSide: true });
-  const darkMat = createFeatherMaterial(sharedUniforms, { translucency: 0.36, doubleSide: true });
+  const bodyMat = createFeatherMaterial(sharedUniforms, { translucency: 0.22, doubleSide: false, fade: true });
+  const wingMat = createFeatherMaterial(sharedUniforms, { translucency: 0.55, doubleSide: true, fade: true });
+  const darkMat = createFeatherMaterial(sharedUniforms, { translucency: 0.36, doubleSide: true, fade: true });
   const distantMat = createFeatherMaterial(sharedUniforms, { translucency: 0.48, doubleSide: true });
 
   /* -------- Shared crane geometries (built once, reused per bird) -------- */
@@ -553,13 +559,12 @@ export function createBirds(): BirdsApi {
     { leadLag: -0.62, latOffset: 4.6, altOffset: 0.15, scale: 0.86, freq: 1.26, phase: 5.1, seed: 5.2 },
   ];
 
-  // Smooth broad figure-eight soaring curve centered around the upper-right sky area
+  // Smooth broad soaring curve over both islands (not behind them).
   function leaderPosAt(s: number, rain: number, out: THREE.Vector3) {
-    // Broad lazy soaring ellipse drifting gracefully over the channel & sky between both islands
     const altScale = lerp(1.0, 0.78, rain);
-    const x = 15.2 + Math.sin(s) * 11.6 + Math.sin(s * 0.5 + 0.8) * 2.6;
-    const z = -16.2 + Math.cos(s) * 6.8 + Math.sin(s * 2.0) * 1.5;
-    const y = (10.4 + Math.sin(s * 1.0 + 0.4) * 1.2 + Math.cos(s * 2.0) * 0.45) * altScale;
+    const x = 16.4 + Math.sin(s) * 12.2 + Math.sin(s * 0.5 + 0.8) * 2.2;
+    const z = -2.4 + Math.cos(s) * 7.4 + Math.sin(s * 2.0) * 1.2;
+    const y = (11.0 + Math.sin(s * 1.0 + 0.4) * 1.15 + Math.cos(s * 2.0) * 0.45) * altScale;
     return out.set(x, y, z);
   }
 
@@ -649,12 +654,13 @@ export function createBirds(): BirdsApi {
     ph: number;
     scale: number;
   }
+  // Kept inside the visible lake bounds so they never pop at the edge of the view.
   const distantSpecs = [
-    { cx: -16, cy: 13.5, cz: -46, rx: 14, rz: 7, s0: 0.4, speed: 0.14, flapFreq: 2.3, scale: 0.72 },
-    { cx: -13.5, cy: 14.1, cz: -49, rx: 13.5, rz: 6.5, s0: 0.55, speed: 0.14, flapFreq: 2.6, scale: 0.65 },
-    { cx: -18, cy: 12.9, cz: -52, rx: 15, rz: 7.5, s0: 0.28, speed: 0.135, flapFreq: 2.1, scale: 0.62 },
-    { cx: 22, cy: 14.8, cz: -54, rx: 12, rz: 6, s0: 2.6, speed: 0.11, flapFreq: 1.9, scale: 0.58 },
-    { cx: 24.5, cy: 14.2, cz: -57, rx: 13, rz: 6.5, s0: 2.8, speed: 0.11, flapFreq: 2.0, scale: 0.52 },
+    { cx: -10, cy: 12.8, cz: -26, rx: 11, rz: 5.5, s0: 0.4, speed: 0.14, flapFreq: 2.3, scale: 0.72 },
+    { cx: -8.5, cy: 13.4, cz: -30, rx: 10.5, rz: 5, s0: 0.55, speed: 0.14, flapFreq: 2.6, scale: 0.65 },
+    { cx: -12, cy: 12.4, cz: -34, rx: 11.5, rz: 5.5, s0: 0.28, speed: 0.135, flapFreq: 2.1, scale: 0.62 },
+    { cx: 18, cy: 14.0, cz: -30, rx: 10, rz: 5, s0: 2.6, speed: 0.11, flapFreq: 1.9, scale: 0.58 },
+    { cx: 20.5, cy: 13.6, cz: -35, rx: 10.5, rz: 5, s0: 2.8, speed: 0.11, flapFreq: 2.0, scale: 0.52 },
   ];
   const distantBirds: DistantBird[] = distantSpecs.map((d, i) => {
     const root = new THREE.Group();
@@ -726,10 +732,19 @@ export function createBirds(): BirdsApi {
     sharedUniforms.uFogDensity.value = env.fogDensity;
     sharedUniforms.uNight.value = night;
 
-    // At deep night cranes roost/glide softly out toward the misty horizon
+    // Cranes fade out softly as deep night falls (instead of a hard cut).
     const roostFade = 1.0 - smoothstep(0.55, 0.92, night);
-    group.visible = roostFade > 0.03;
-    if (!group.visible) return;
+    sharedUniforms.uFade.value = roostFade;
+    // At dusk the flock climbs and flies off toward the far ridge while it fades.
+    const roostFly = smoothstep(0.42, 0.82, night);
+    const roostDX = roostFly * 26;
+    const roostDY = roostFly * 16;
+    const roostDZ = roostFly * 20;
+    if (roostFade <= 0.01) {
+      for (const d of distantBirds) d.root.visible = false;
+      return;
+    }
+    for (const d of distantBirds) d.root.visible = true;
 
     // Flock advances smoothly along soaring curve; slightly brisker in wind/rain
     const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35);
@@ -775,9 +790,9 @@ export function createBirds(): BirdsApi {
 
       const weaveLat = Math.sin(time * 0.28 + c.seed * 1.7) * 0.48;
       const weaveAlt = Math.sin(time * 0.36 + c.seed * 2.1) * 0.24;
-      const x = _p0.x + _lat.x * (c.latOffset + weaveLat);
-      const y = _p0.y + c.altOffset + weaveAlt;
-      const z = _p0.z + _lat.z * (c.latOffset + weaveLat);
+      const x = _p0.x + _lat.x * (c.latOffset + weaveLat) + roostDX;
+      const y = _p0.y + c.altOffset + weaveAlt + roostDY;
+      const z = _p0.z + _lat.z * (c.latOffset + weaveLat) + roostDZ;
 
       // Compute actual velocity & curvature-based bank angle
       const vx = x - c.prevX;
@@ -834,7 +849,7 @@ export function createBirds(): BirdsApi {
       const y = d.cy + Math.sin(time * 0.35 + d.ph) * 0.85;
       const dx = -Math.sin(th) * d.rx;
       const dz = Math.cos(th) * d.rz;
-      d.root.position.set(x, y, z);
+      d.root.position.set(x + roostDX * 0.45, y + roostDY * 0.45, z + roostDZ * 0.45);
       d.root.rotation.set(0.0, Math.atan2(dx, dz), Math.sin(time * 0.4 + d.ph) * 0.14);
 
       const glide = smoothstep(0.25, 0.72, Math.sin(time * 0.34 + d.ph));

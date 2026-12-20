@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ISLAND, LEAF_PALETTES, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, TAU, leafTexture, bladeTexture, bladeGeometry } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
+import { isOnIsland1Road, windDirection } from "./config";
 
 /**
  * Everything green: a sculpted old tree leaning over the pavilion, several
@@ -216,6 +217,8 @@ export function createFlora(detail = 1): FloraApi {
 
   /* --------------------------- smaller trees --------------------------- */
   const tree = (bx: number, bz: number, trunkPts: [number, number, number][], branches: [number, number, number][][], pads: [number, number, number, number, number, number, number][]) => {
+    // Never let a tree trunk stand inside a road corridor.
+    if (isOnIsland1Road(bx, bz, 0.7)) return;
     const by = ground(bx, bz) - 0.06;
     const pts = [V(bx, by, bz), ...trunkPts.map((p) => V(p[0], p[1], p[2]))];
     taperedTube(pts, 0.26, 0.075, 7, 16, bx * 1.7 + bz);
@@ -227,77 +230,77 @@ export function createFlora(detail = 1): FloraApi {
     }
   };
 
-  // right-hand tree rising beside the stair
+  // right-hand tree rising beside the stair (kept 1.7m+ clear of the road)
   tree(
-    7.35,
-    -0.1,
+    7.55,
+    0.55,
     [
-      [7.25, 2.7, -0.05],
-      [7.0, 3.6, -0.1],
-      [6.9, 4.3, -0.2],
+      [7.45, 2.7, 0.6],
+      [7.2, 3.6, 0.55],
+      [7.1, 4.3, 0.45],
     ],
     [
       [
-        [7.0, 3.6, -0.12],
-        [7.9, 4.15, -0.2],
-        [8.35, 4.55, -0.22],
+        [7.2, 3.6, 0.53],
+        [8.1, 4.15, 0.45],
+        [8.55, 4.55, 0.43],
       ],
       [
-        [7.05, 3.5, -0.1],
-        [6.4, 4.0, 0.05],
-        [6.05, 4.4, 0.12],
+        [7.25, 3.5, 0.55],
+        [6.6, 4.0, 0.7],
+        [6.25, 4.4, 0.77],
       ],
     ],
     [
-      [7.0, 4.78, -0.15, 1.65, 1.05, 1.4, 740],
-      [8.05, 4.18, -0.3, 1.0, 0.75, 0.9, 270],
-      [6.2, 4.08, 0.15, 0.85, 0.65, 0.8, 220],
+      [7.2, 4.78, 0.5, 1.65, 1.05, 1.4, 740],
+      [8.25, 4.18, 0.35, 1.0, 0.75, 0.9, 270],
+      [6.4, 4.08, 0.8, 0.85, 0.65, 0.8, 220],
     ]
   );
-  // little tree behind the right side of the pavilion
+  // little tree behind the right side of the pavilion (moved off the road)
   tree(
-    4.6,
-    -0.6,
+    4.3,
+    -1.3,
     [
-      [4.75, 3.2, -0.55],
-      [4.6, 4.0, -0.45],
+      [4.45, 3.2, -1.25],
+      [4.3, 4.0, -1.15],
     ],
     [
       [
-        [4.75, 3.2, -0.55],
-        [5.35, 3.8, -0.45],
-        [5.5, 4.1, -0.42],
+        [4.45, 3.2, -1.25],
+        [5.05, 3.8, -1.15],
+        [5.2, 4.1, -1.12],
       ],
     ],
     [
-      [4.6, 4.52, -0.42, 1.35, 0.9, 1.15, 540],
-      [5.45, 4.06, -0.42, 0.9, 0.7, 0.8, 250],
+      [4.3, 4.52, -1.12, 1.35, 0.9, 1.15, 540],
+      [5.15, 4.06, -1.12, 0.9, 0.7, 0.8, 250],
     ]
   );
-  // tall tree at the right rear
+  // tall tree at the right rear (moved clear of the road)
   tree(
-    8.15,
-    -2.7,
+    8.35,
+    -3.0,
     [
-      [8.0, 3.3, -2.55],
-      [7.7, 4.15, -2.35],
+      [8.2, 3.3, -2.85],
+      [7.9, 4.15, -2.65],
     ],
     [
       [
-        [8.0, 3.3, -2.55],
-        [8.75, 3.9, -2.65],
-        [8.95, 4.05, -2.62],
+        [8.2, 3.3, -2.85],
+        [8.95, 3.9, -2.95],
+        [9.15, 4.05, -2.92],
       ],
       [
-        [7.85, 3.5, -2.45],
-        [6.95, 3.95, -2.1],
-        [6.75, 4.08, -2.0],
+        [8.05, 3.5, -2.75],
+        [7.15, 3.95, -2.4],
+        [6.95, 4.08, -2.3],
       ],
     ],
     [
-      [7.7, 4.62, -2.3, 1.65, 1.05, 1.35, 690],
-      [8.75, 4.02, -2.62, 0.95, 0.7, 0.85, 250],
-      [6.8, 4.08, -2.0, 0.9, 0.65, 0.8, 220],
+      [7.9, 4.62, -2.6, 1.65, 1.05, 1.35, 690],
+      [8.95, 4.02, -2.92, 0.95, 0.7, 0.85, 250],
+      [7.0, 4.08, -2.3, 0.9, 0.65, 0.8, 220],
     ]
   );
   // soft tree behind the pavilion roof
@@ -409,6 +412,8 @@ export function createFlora(detail = 1): FloraApi {
   for (const s of shrubSpots) {
     const [x, z, rx, ry, rz, cnt] = s;
     if (!canPlant(x, z, 0.05)) continue;
+    // Use the real canopy radius so no bush hangs over the road.
+    if (isOnIsland1Road(x, z, Math.max(rx, rz) + 0.15)) continue;
     const h = ground(x, z);
     if (h < 0.15) continue;
     addPad({ x, y: h + ry * 0.5 + 0.05, z, rx, ry, rz }, cnt, 0.26, 0.47, 0.5);
@@ -421,12 +426,16 @@ export function createFlora(detail = 1): FloraApi {
   leafGeo.translate(0, 0.46, 0);
   const uTime = { value: 0 };
   const uWind = { value: 1 };
+  const uWindX = { value: 1 };
+  const uWindZ = { value: 0 };
   const leafMat = new THREE.MeshLambertMaterial({ map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uWind = uWind;
+    shader.uniforms.uWindX = uWindX;
+    shader.uniforms.uWindZ = uWindZ;
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
@@ -434,9 +443,12 @@ export function createFlora(detail = 1): FloraApi {
         #ifdef USE_INSTANCING
           vec3 iOrigin = instanceMatrix[3].xyz;
           float ph = dot(iOrigin.xz, vec2(0.37, 0.21));
-          float swayA = sin(uTime * 1.25 + ph) * 0.62 + sin(uTime * 2.35 + ph * 1.9 + position.y * 2.0) * 0.3;
-          transformed.x += swayA * uWind * 0.055 * position.y;
-          transformed.z += cos(uTime * 1.05 + ph) * uWind * 0.024 * position.y;
+          // Gust front travels along the wind direction, so leaves sway in a wave.
+          float gustPh = ph - dot(iOrigin.xz, vec2(uWindX, uWindZ)) * 0.12;
+          float swayA = sin(uTime * 1.25 + gustPh) * 0.62 + sin(uTime * 2.35 + ph * 1.9 + position.y * 2.0) * 0.3;
+          float swayB = cos(uTime * 1.05 + gustPh);
+          transformed.x += (swayA * uWindX + swayB * uWindZ * 0.45) * uWind * 0.055 * position.y;
+          transformed.z += (swayA * uWindZ - swayB * uWindX * 0.45) * uWind * 0.055 * position.y;
         #endif
         `
       );
@@ -520,20 +532,22 @@ export function createFlora(detail = 1): FloraApi {
   grassMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uWind = uWind;
+    shader.uniforms.uWindX = uWindX;
+    shader.uniforms.uWindZ = uWindZ;
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
         #include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 gOrigin = instanceMatrix[3].xyz;
-          float gph = dot(gOrigin.xz, vec2(0.29, 0.17));
+          float gph = dot(gOrigin.xz, vec2(0.29, 0.17)) - dot(gOrigin.xz, vec2(uWindX, uWindZ)) * 0.16;
           float gw = sin(uTime * 1.7 + gph) * 0.6 + sin(uTime * 2.9 + gph * 1.83 + position.y * 2.6) * 0.32;
           float gw2 = sin(uTime * 1.35 + gph * 0.7) * 0.5 + sin(uTime * 2.4 + gph * 2.1) * 0.2;
           float wgt = position.y * position.y;
-          transformed.x += gw * uWind * 0.2 * wgt;
-          transformed.z += gw2 * uWind * 0.15 * wgt;
+          transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.2 * wgt;
+          transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.2 * wgt;
         #endif
         `
       );
@@ -728,6 +742,9 @@ export function createFlora(detail = 1): FloraApi {
   function update(time: number, seasonW: number[], wind: number, growth: number) {
     uTime.value = time;
     uWind.value = wind;
+    const wd = windDirection(time);
+    uWindX.value = wd.x;
+    uWindZ.value = wd.z;
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);

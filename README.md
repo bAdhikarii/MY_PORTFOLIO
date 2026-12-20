@@ -11,12 +11,16 @@ you like as a desktop wallpaper, right from the browser.
 
 ## Features
 
-- **Time of day** — local clock, dawn, noon, dusk and night with matching light
-- **Weather** — clear, mist, drizzle and rain (with wet-surface response)
-- **Four seasons** — spring blossoms, summer greens, autumn warmth, winter snow
+- **Time of day** — local clock, dawn, noon, dusk and night with matching light,
+  plus a thin band of sky and horizon above the lake, and a far ring of
+  snow-capped mountain ridges (real meshes, so they also show in the water)
+- **Weather** — clear, mist, drizzle, rain and dry wind (with wet-surface response)
+- **Four seasons** — spring blossoms with drifting petals, summer greens, autumn warmth with falling leaves, winter snow
 - **Quality tiers** — standard / high / ultra (shadow resolution & pixel budget)
-- **Procedural everything** — terrain, pavilion, lotus colonies, lilies, pines,
-  scholar rock, koi, cranes, clouds: zero external 3D assets, instant load
+- **Procedural scene** — terrain, pavilion, lotus colonies, lilies, pines,
+  scholar rock, koi, cranes, clouds, ridge backdrop are all generated in code. The only external
+  asset is the keeper avatar (`public/models/keeper.glb`, about 0.9 MB); the
+  scene falls back to a procedural keeper if it fails to load.
 - **Soundscape** — generative ambient audio with volume and note-density mixes
 - **Wallpaper export** — one click renders a 1920×1080 PNG of the current view
 - **Responsive** — compact touch controls on phones, `?clean=1` for chrome-free views

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ISLAND } from "./config";
+import { ISLAND, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 import { buildLotus, makeLotusMesh, type LotusInst } from "./lotus";
@@ -288,7 +288,9 @@ export function createLilies(detail = 1): LiliesApi {
 
   paint(lastW, 1, 0);
 
-  function update(time: number, seasonW: number[], _wind: number, growth: number) {
+  const _tiltQ = new THREE.Quaternion();
+  const _euler = new THREE.Euler();
+  function update(time: number, seasonW: number[], wind: number, growth: number) {
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);
@@ -297,12 +299,20 @@ export function createLilies(detail = 1): LiliesApi {
       lastGrowth = growth;
       paint(seasonW, growth, winter);
     }
-    // bob: nudge pad matrices with a sine swell (pads only — few instances)
+    // Bob on the swell, lean and drift a little with the shared wind.
+    const wd = windDirection(time);
+    const windAmt = clamp(wind, 0.4, 2.6);
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];
       padMesh.getMatrixAt(i, _m4);
       _m4.decompose(_pos, _q, _sc);
-      _pos.y = 0.045 + Math.sin(time * 0.9 + p.ph) * 0.012;
+      const bob = Math.sin(time * 0.9 + p.ph) * 0.012;
+      _pos.y = 0.045 + bob - windAmt * 0.003;
+      _pos.x += wd.x * windAmt * (0.012 + bob * 0.3);
+      _pos.z += wd.z * windAmt * (0.012 + bob * 0.3);
+      const tilt = windAmt * 0.05 + Math.sin(time * 1.1 + p.ph) * 0.012 * windAmt;
+      _tiltQ.setFromEuler(_euler.set(tilt * wd.z, 0, -tilt * wd.x));
+      _q.multiply(_tiltQ);
       _m4.compose(_pos, _q, _sc);
       padMesh.setMatrixAt(i, _m4);
     }

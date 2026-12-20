@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR, isOnIsland2Road } from "./config";
+import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR, isOnIsland2Road, windDirection } from "./config";
 import {
   Rng,
   TAU,
@@ -63,7 +63,8 @@ export interface EstateApi {
     growth?: number,
     sampanPos?: THREE.Vector4,
     lanternBoost?: number,
-    doorOpen?: number
+    doorOpen?: number,
+    teaVisible?: number
   ) => void;
 }
 
@@ -460,7 +461,7 @@ function curvedRoofSlope(width: number, run: number, rise: number, sign: 1 | -1,
   return g;
 }
 
-export function createEstate(detail = 1): EstateApi {
+export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: number, strength: number) => void }): EstateApi {
   const root = new THREE.Group();
   root.name = "house-island";
   root.position.set(ESTATE.x, 0, ESTATE.z);
@@ -1930,26 +1931,31 @@ export function createEstate(detail = 1): EstateApi {
   willowGeo.translate(0, -0.5, 0);
   const estateTime = { value: 0 };
   const estateWind = { value: 1 };
+  const estateWindX = { value: 1 };
+  const estateWindZ = { value: 0 };
   const willowMat = new THREE.MeshLambertMaterial({ color: "#80a858", side: THREE.DoubleSide });
   willowMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = estateTime;
     shader.uniforms.uWind = estateWind;
+    shader.uniforms.uWindX = estateWindX;
+    shader.uniforms.uWindZ = estateWindZ;
     shader.vertexShader =
-      "uniform float uTime; uniform float uWind;\n" +
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 wOrig = instanceMatrix[3].xyz;
-          float wPh = dot(wOrig.xz, vec2(0.5, 0.35));
+          float wPh = dot(wOrig.xz, vec2(0.5, 0.35)) - dot(wOrig.xz, vec2(uWindX, uWindZ)) * 0.14;
           float hang = clamp(-position.y, 0.0, 1.0);
           float sw = sin(uTime * 1.15 + wPh) * 0.6 + sin(uTime * 2.1 + wPh * 1.7 + hang * 2.5) * 0.35;
-          transformed.x += sw * uWind * 0.28 * hang * hang;
-          transformed.z += cos(uTime * 0.92 + wPh) * uWind * 0.16 * hang * hang;
+          float sw2 = cos(uTime * 0.92 + wPh);
+          transformed.x += (sw * uWindX + sw2 * uWindZ * 0.55) * uWind * 0.28 * hang * hang;
+          transformed.z += (sw * uWindZ - sw2 * uWindX * 0.55) * uWind * 0.28 * hang * hang;
         #endif`
       );
   };
-  willowMat.customProgramCacheKey = () => "willow-fronds-v1";
+  willowMat.customProgramCacheKey = () => "willow-fronds-v2";
   const willowMesh = new THREE.InstancedMesh(willowGeo, willowMat, Math.max(1, willowFronds.length));
   for (let i = 0; i < willowFronds.length; i++) {
     const f = willowFronds[i];
@@ -1963,6 +1969,29 @@ export function createEstate(detail = 1): EstateApi {
   root.add(willowMesh);
 
   // 4. Bamboo Grove behind the villa's east rear garden (strictly clear of EVERY path!)
+  // Stalks bend with the same wind as their leaves instead of staying rigid.
+  const bambooCulmMat = bambooMat.clone();
+  bambooCulmMat.onBeforeCompile = (shader: any) => {
+    shader.uniforms.uTime = estateTime;
+    shader.uniforms.uWind = estateWind;
+    shader.uniforms.uWindX = estateWindX;
+    shader.uniforms.uWindZ = estateWindZ;
+    shader.vertexShader =
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 cOrig = instanceMatrix[3].xyz;
+          float cPh = dot(cOrig.xz, vec2(0.41, 0.23)) - dot(cOrig.xz, vec2(uWindX, uWindZ)) * 0.13;
+          float bend = sin(uTime * 1.05 + cPh) * 0.7 + sin(uTime * 1.9 + cPh * 1.6) * 0.3;
+          float cw = position.y * position.y;
+          transformed.x += bend * uWindX * uWind * 0.16 * cw;
+          transformed.z += bend * uWindZ * uWind * 0.16 * cw;
+        #endif`
+      );
+  };
+  bambooCulmMat.customProgramCacheKey = () => "estate-bamboo-culms-v1";
   const bambooCulms: { x: number; y: number; z: number; h: number; leanX: number; leanZ: number }[] = [];
   for (let i = 0; i < 24; i++) {
     const bx = rng.range(5.4, 9.8);
@@ -1978,7 +2007,7 @@ export function createEstate(detail = 1): EstateApi {
   }
   const culmGeo = new THREE.CylinderGeometry(0.045, 0.068, 1.0, 6);
   culmGeo.translate(0, 0.5, 0);
-  const bambooMesh = new THREE.InstancedMesh(culmGeo, bambooMat, Math.max(1, bambooCulms.length));
+  const bambooMesh = new THREE.InstancedMesh(culmGeo, bambooCulmMat, Math.max(1, bambooCulms.length));
   bambooMesh.castShadow = true;
   bambooMesh.receiveShadow = true;
   for (let i = 0; i < bambooCulms.length; i++) {
@@ -2015,6 +2044,8 @@ export function createEstate(detail = 1): EstateApi {
   ];
   for (const [sx, sz, rx, ry, rz, cnt] of shrubSpots) {
     if (!canPlantEstate(sx, sz, 0.05)) continue;
+    // Use the real canopy radius so no bush hangs over the road.
+    if (isOnIsland2Road(sx + ESTATE.x, sz + ESTATE.z, Math.max(rx, rz) + 0.15)) continue;
     const h = estateHeight(sx, sz);
     if (h < 0.15) continue;
     addCanopy(sx, h + ry * 0.5 + 0.05, sz, rx, ry, rz, cnt);
@@ -2026,21 +2057,24 @@ export function createEstate(detail = 1): EstateApi {
   leafMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = estateTime;
     shader.uniforms.uWind = estateWind;
+    shader.uniforms.uWindX = estateWindX;
+    shader.uniforms.uWindZ = estateWindZ;
     shader.vertexShader =
-      "uniform float uTime; uniform float uWind;\n" +
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 estateOrigin = instanceMatrix[3].xyz;
-          float estatePhase = dot(estateOrigin.xz, vec2(0.39, 0.23));
+          float estatePhase = dot(estateOrigin.xz, vec2(0.39, 0.23)) - dot(estateOrigin.xz, vec2(uWindX, uWindZ)) * 0.14;
           float sway = sin(uTime * 1.28 + estatePhase) * 0.6 + sin(uTime * 2.3 + estatePhase * 1.8 + position.y * 2.0) * 0.3;
-          transformed.x += sway * uWind * 0.052 * position.y;
-          transformed.z += cos(uTime * 1.06 + estatePhase) * uWind * 0.024 * position.y;
+          float sway2 = cos(uTime * 1.06 + estatePhase);
+          transformed.x += (sway * uWindX + sway2 * uWindZ * 0.46) * uWind * 0.052 * position.y;
+          transformed.z += (sway * uWindZ - sway2 * uWindX * 0.46) * uWind * 0.052 * position.y;
         #endif`
       );
   };
-  leafMat.customProgramCacheKey = () => "estate-leaves-v2";
+  leafMat.customProgramCacheKey = () => "estate-leaves-v3";
   const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, leaves.length));
   leafMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   leafMesh.frustumCulled = false;
@@ -2077,26 +2111,28 @@ export function createEstate(detail = 1): EstateApi {
     });
   }
   const grassMat = new THREE.MeshLambertMaterial({ map: bladeTexture(), alphaTest: 0.22, side: THREE.DoubleSide });
-  grassMat.onBeforeCompile = (shader: any) => {
+    grassMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = estateTime;
     shader.uniforms.uWind = estateWind;
+    shader.uniforms.uWindX = estateWindX;
+    shader.uniforms.uWindZ = estateWindZ;
     shader.vertexShader =
-      "uniform float uTime; uniform float uWind;\n" +
+      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 estateGrassOrigin = instanceMatrix[3].xyz;
-          float estateGrassPhase = dot(estateGrassOrigin.xz, vec2(0.29, 0.17));
+          float estateGrassPhase = dot(estateGrassOrigin.xz, vec2(0.29, 0.17)) - dot(estateGrassOrigin.xz, vec2(uWindX, uWindZ)) * 0.16;
           float gw = sin(uTime * 1.7 + estateGrassPhase) * 0.6 + sin(uTime * 2.85 + estateGrassPhase * 1.8 + position.y * 2.5) * 0.32;
           float gw2 = sin(uTime * 1.35 + estateGrassPhase * 0.7) * 0.5;
           float wgt = position.y * position.y;
-          transformed.x += gw * uWind * 0.19 * wgt;
-          transformed.z += gw2 * uWind * 0.14 * wgt;
+          transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.19 * wgt;
+          transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.19 * wgt;
         #endif`
       );
   };
-  grassMat.customProgramCacheKey = () => "estate-grass-v2";
+  grassMat.customProgramCacheKey = () => "estate-grass-v3";
   const grassMesh = new THREE.InstancedMesh(bladeGeometry(0.125, 0.6, 3), grassMat, Math.max(1, grass.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -2287,6 +2323,7 @@ export function createEstate(detail = 1): EstateApi {
   }
 
   const boatState = new THREE.Vector4(0, 0, 0, 1);
+  let egStrikePrev = 0;
   let lastT = 0;
   let lastRopeT = -1;
 
@@ -2300,12 +2337,18 @@ export function createEstate(detail = 1): EstateApi {
     growth = 1,
     sampanPos?: THREE.Vector4,
     lanternBoost = 0,
-    doorOpen = 0
+    doorOpen = 0,
+    teaVisible = 1
   ) {
     const dt = clamp(time - lastT, 0, 0.05);
     lastT = time;
     estateTime.value = time;
     estateWind.value = wind;
+    const wd = windDirection(time);
+    const wdX = wd.x;
+    const wdZ = wd.z;
+    estateWindX.value = wdX;
+    estateWindZ.value = wdZ;
     wfTime.value = time;
 
     if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002) {
@@ -2358,7 +2401,8 @@ export function createEstate(detail = 1): EstateApi {
       );
     }
     stAttr.needsUpdate = true;
-    steamMat.opacity = clamp(0.18 + seasonW[3] * 0.18, 0.14, 0.36);
+    // Steam disappears when the tea drinker leaves the veranda.
+    steamMat.opacity = clamp(0.18 + seasonW[3] * 0.18, 0.14, 0.36) * clamp(teaVisible, 0, 1);
 
     // Waterfall plunge mist
     const mAttr = mistGeo.attributes.position as THREE.BufferAttribute;
@@ -2401,6 +2445,11 @@ export function createEstate(detail = 1): EstateApi {
     const strikeDip = strikeCyc > 0.86 && strikeCyc < 0.94 && lantern < 0.4 && alert < 0.3
       ? Math.sin(((strikeCyc - 0.86) / 0.08) * Math.PI)
       : 0;
+    if (strikeDip > 0.7 && egStrikePrev <= 0.7) {
+      // Ripple ring as the egret's bill hits the shallows.
+      opts?.onRipple?.(ESTATE.x - 1.95, ESTATE.z + 8.05, 0.34);
+    }
+    egStrikePrev = strikeDip;
     const tuck = smoothstep(0.35, 0.85, lantern) * (1 - alert);
     const lookBoat = sampanPos ? Math.atan2(sampanPos.x - egWorldX, sampanPos.y - egWorldZ) - egret.rotation.y : 0;
     const scanYaw = Math.sin(time * 0.36) * 0.42 + Math.sin(time * 0.14) * 0.18;
@@ -2435,14 +2484,16 @@ export function createEstate(detail = 1): EstateApi {
       const age = (time * 0.085 + sd.phase) % 1;
       const puff = smokePuffs[i];
       puff.position.set(
-        smokeBase.x + age * 1.25 * wind + Math.sin(time * 0.48 + i * 0.9) * 0.28 * age * sd.spread,
+        smokeBase.x + age * 1.25 * wind * wdX + Math.sin(time * 0.48 + i * 0.9) * 0.28 * age * sd.spread,
         smokeBase.y + age * 3.5,
-        smokeBase.z + age * 0.42 + Math.cos(time * 0.38 + i * 1.4) * 0.22 * age * sd.sway
+        smokeBase.z + age * (0.3 + 0.85 * wind * wdZ) + Math.cos(time * 0.38 + i * 1.4) * 0.22 * age * sd.sway
       );
       const sz = lerp(0.28, 1.48, Math.pow(age, 0.72));
       puff.scale.setScalar(sz);
       const fade = Math.sin(age * Math.PI); // smoothly 0 -> 1 -> 0
-      (puff.material as THREE.SpriteMaterial).opacity = fade * fade * (0.14 + (1 - lit) * 0.06);
+      // Thinner on bright summer days, fuller at dusk, night and in winter.
+      const smokeAmt = clamp(0.5 + 0.55 * lit + 0.3 * seasonW[3], 0.3, 1.25);
+      (puff.material as THREE.SpriteMaterial).opacity = fade * fade * (0.14 + (1 - lit) * 0.06) * smokeAmt;
     }
 
     // Rain wetness response

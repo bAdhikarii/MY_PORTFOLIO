@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE } from "./config";
+import { ESTATE, windDirection } from "./config";
 import { Rng, clamp, lerp, smoothstep, TAU, fbm3 } from "./utils";
 import { petalTexture, leafFallTexture, snowTexture, softCircleTexture } from "./utils";
 import type { Pad } from "./flora";
@@ -28,6 +28,8 @@ export interface FaunaApi {
   group: THREE.Group;
   motes: THREE.Points;
   koiStates: THREE.Vector4[]; // (x, z, sinHeading, cosHeading)
+  /** Startles nearby koi away from a water click, boat poke, or splash. */
+  scareAt: (x: number, z: number, strength?: number) => void;
   update: (a: FaunaArgs) => void;
 }
 
@@ -410,8 +412,18 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
   let leapIdx = 0;
   let splashedThisLeap = false;
 
+  // Short-lived points of disturbance (water clicks, boat pokes, splashes).
+  const scares: { x: number; z: number; t: number; s: number }[] = [];
+  const SCARE_LIFE = 1.4;
+  function scareAt(x: number, z: number, strength = 1) {
+    scares.push({ x, z, t: 0, s: clamp(strength, 0, 1.4) });
+    if (scares.length > 4) scares.shift();
+  }
+
   function update(a: FaunaArgs) {
     const { time, dt, seasonW } = a;
+    for (const sc of scares) sc.t += dt;
+    while (scares.length && scares[0].t > SCARE_LIFE) scares.shift();
 
     // Occasional graceful koi leap/breach with ripple splash (skips if boat is right overhead!)
     const bx = a.boatPos?.x ?? 999;
@@ -425,6 +437,8 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
           leapIdx = cand;
           leapProgress = 0;
           splashedThisLeap = false;
+          // Takeoff splash as the koi breaks the surface.
+          opts.onKoiSplash?.(cf.g.position.x, cf.g.position.z);
         } else {
           leapTimer = 2.0;
         }
@@ -450,11 +464,24 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       const dbz = z - bz;
       const distBoat = Math.hypot(dbx, dbz);
       let scare = 0;
-      if (distBoat < 3.6 && distBoat > 0.05) {
-        scare = (1 - distBoat / 3.6);
-        x += (dbx / distBoat) * scare * 1.35;
-        z += (dbz / distBoat) * scare * 1.35;
+      let pushX = distBoat < 3.6 && distBoat > 0.05 ? (dbx / distBoat) * (1 - distBoat / 3.6) : 0;
+      let pushZ = distBoat < 3.6 && distBoat > 0.05 ? (dbz / distBoat) * (1 - distBoat / 3.6) : 0;
+      scare = distBoat < 3.6 ? 1 - distBoat / 3.6 : 0;
+      // Flee any recent disturbance (click on water, boat poke, koi splash).
+      for (const sc of scares) {
+        const sx = x - sc.x;
+        const sz = z - sc.z;
+        const sd = Math.hypot(sx, sz);
+        if (sd < 4.8 && sd > 0.05) {
+          const life = 1 - sc.t / SCARE_LIFE;
+          const k = (1 - sd / 4.8) * life * sc.s;
+          if (k > scare) scare = k;
+          pushX += (sx / sd) * k * 1.5;
+          pushZ += (sz / sd) * k * 1.5;
+        }
       }
+      x += pushX * 1.35;
+      z += pushZ * 1.35;
       let y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05 - scare * 0.12;
       let pitch = 0;
       if (i === leapIdx && leapProgress >= 0) {
@@ -469,7 +496,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       f.g.position.set(x, y, z);
       const dx = -Math.sin(th) * f.rx * f.dir;
       const dz = Math.cos(th) * f.rz * f.dir;
-      const heading = Math.atan2(dx + (distBoat < 3.6 ? dbx * scare : 0), dz + (distBoat < 3.6 ? dbz * scare : 0));
+      const heading = Math.atan2(dx + pushX * 2.4, dz + pushZ * 2.4);
       f.g.rotation.x = pitch;
       f.g.rotation.y = heading;
       f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
@@ -509,6 +536,11 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     motesMat.opacity = clamp(dayDustOp + fireflyActive * 0.82, 0.02, 0.9);
     motesMat.size = lerp(0.12, 0.26, fireflyActive);
 
+    // Shared slow-turning wind direction for every falling particle.
+    const wd = windDirection(time);
+    const wdx = wd.x;
+    const wdz = wd.z;
+
     // petals
     const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.42 + seasonW[2] * 0.22, 0, 1);
     petalMat.opacity = petalAmt * 0.95;
@@ -517,9 +549,10 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       for (let i = 0; i < petalCount; i++) {
         const d = petalSeed[i];
         d.t += dt;
-        d.px += (d.vx + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.36) * dt * (0.7 + a.wind * 0.4);
+        const pw = 0.7 + a.wind * 0.4;
+        d.px += (d.vx * 0.5 + wdx * 0.55 * a.wind + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.36) * dt * pw;
         d.py += d.vy * dt;
-        d.pz += (d.vz + Math.cos(d.t * 1.2 * d.spin + d.ph) * 0.24) * dt;
+        d.pz += (d.vz * 0.5 + wdz * 0.55 * a.wind + Math.cos(d.t * 1.2 * d.spin + d.ph) * 0.24) * dt * pw;
         if (d.t > d.life || d.py < 0.04) spawnPetal(i, false);
         pPos.setXYZ(i, d.px, d.py, d.pz);
       }
@@ -534,9 +567,10 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       for (let i = 0; i < leafCount; i++) {
         const d = fallData[i];
         d.t += dt;
-        d.px += (d.vx + Math.sin(d.t * 1.9 + d.ph) * 0.48) * dt * (0.7 + a.wind * 0.5);
+        const fw = 0.7 + a.wind * 0.5;
+        d.px += (d.vx * 0.55 + wdx * 0.7 * a.wind + Math.sin(d.t * 1.9 + d.ph) * 0.48) * dt * fw;
         d.py += d.vy * dt;
-        d.pz += (d.vz + Math.cos(d.t * 1.4 + d.ph) * 0.3) * dt;
+        d.pz += (d.vz * 0.55 + wdz * 0.7 * a.wind + Math.cos(d.t * 1.4 + d.ph) * 0.3) * dt * fw;
         if (d.t > d.life || d.py < 0.05) spawnFall(i, false);
         fPos.setXYZ(i, d.px, d.py, d.pz);
       }
@@ -552,8 +586,9 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       for (let i = 0; i < snowCount; i++) {
         const d = snowSeed[i];
         d.y -= d.vy * dt * (0.8 + a.wind * 0.2);
-        d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind) * dt;
-        d.z += Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 * dt;
+        const sw = dt * (0.8 + a.wind * 0.2);
+        d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind * wdx) * sw;
+        d.z += (Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 + 0.35 * a.wind * wdz) * sw;
         if (d.y < 0.02) {
           d.y = rng.range(15, 18.0);
           d.x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
@@ -565,5 +600,5 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     }
   }
 
-  return { group, motes, koiStates, update };
+  return { group, motes, koiStates, scareAt, update };
 }

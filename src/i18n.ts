@@ -12,6 +12,7 @@ export const ICON_PATHS: Record<string, string> = {
   mist: "M3 7h12a2.5 2.5 0 1 0-2.5-2.5M5 11.6h14a2.1 2.1 0 1 0-2.1-2.1M2 16h13a2.4 2.4 0 1 1-2.4 2.4M6 20h3",
   drizzle: "M6 14a4 4 0 0 1-.2-8 6.2 6.2 0 0 1 11.8 1.6A3.3 3.3 0 0 1 18 14M9 13l-1 2m6 1-1 2m-4 1-1 2",
   rain: "M6 14a4 4 0 0 1-.2-8 6.2 6.2 0 0 1 11.8 1.6A3.3 3.3 0 0 1 18 14M10 12l-4 8m8-8-4 8m8-4-2 4",
+  windy: "M3 8h10.5a2.8 2.8 0 1 0-2.8-2.8M3 12h16.5a2.8 2.8 0 1 1-2.8 2.8M3 16h8a2.4 2.4 0 1 1-2.4 2.4",
   flurry: "M6 14a4 4 0 0 1-.2-8 6.2 6.2 0 0 1 11.8 1.6A3.3 3.3 0 0 1 18 14M12 14v7m-3-5.3 6 3.6m-6 0 6-3.6",
   snow: "M12 2v20M3.34 7l17.32 10m-17.32 0L20.66 7M9 4l3 3 3-3M9 20l3-3 3 3M3.6 10.6l4.1-1.1-1.1-4.1m10.8 13.2-1.1-4.1 4.1-1.1m-16.8 0 4.1 1.1-1.1 4.1M17.4 5.4l-1.1 4.1 4.1 1.1",
   close: "M6 6l12 12M6 18 18 6",
@@ -28,7 +29,7 @@ export interface Strings {
   qualityTitle: string;
   times: Record<"local" | "dawn" | "noon" | "dusk" | "night", string>;
   seasons: string[];
-  weather: Record<"auto" | "clear" | "mist" | "drizzle" | "rain", string>;
+  weather: Record<"auto" | "clear" | "mist" | "drizzle" | "rain" | "windy", string>;
   winterWeather: { drizzle: string; rain: string };
   quality: Record<"standard" | "high" | "ultra", string>;
   volume: string;
@@ -41,6 +42,7 @@ export interface Strings {
   exitFullscreen: string;
   close: string;
   wallpaper: string;
+  hint: string;
 }
 
 export const STRINGS: Strings = {
@@ -53,7 +55,7 @@ export const STRINGS: Strings = {
   qualityTitle: "Quality",
   times: { local: "Local", dawn: "Dawn", noon: "Noon", dusk: "Dusk", night: "Night" },
   seasons: ["Spring", "Summer", "Autumn", "Winter"],
-  weather: { auto: "Auto", clear: "Clear", mist: "Mist", drizzle: "Drizzle", rain: "Rain" },
+  weather: { auto: "Auto", clear: "Clear", mist: "Mist", drizzle: "Drizzle", rain: "Rain", windy: "Windy" },
   winterWeather: { drizzle: "Flurry", rain: "Snow" },
   quality: { standard: "Standard", high: "High", ultra: "Ultra" },
   volume: "Volume",
@@ -66,4 +68,5 @@ export const STRINGS: Strings = {
   exitFullscreen: "Exit full screen",
   close: "Close",
   wallpaper: "Download as desktop wallpaper",
+  hint: "Drag to orbit · Scroll to zoom · Click the tree, boat, hall or keeper · Keys: P hall, O house, B boat, E keeper",
 };
