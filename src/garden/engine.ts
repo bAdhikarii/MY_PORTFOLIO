@@ -66,7 +66,7 @@ interface CamState {
   house: number;
 }
 
-const HOME: CamState = { yaw: 0, tilt: 0.304, zoom: 1, focus: 0, house: 0 };
+const HOME: CamState = { yaw: 0, tilt: 0.285, zoom: 1, focus: 0, house: 0 };
 const CLOSE: CamState = { yaw: 0.132, tilt: 0.205, zoom: 0.423, focus: 1, house: 0 };
 const HOUSE_VIEW: CamState = { yaw: 0.07, tilt: 0.268, zoom: 0.92, focus: 0, house: 1 };
 
@@ -271,7 +271,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   }
   function applyDrag(dx: number, dy: number) {
     camGoal.yaw -= (dx * 4.85) / Math.max(520, viewW);
-    camGoal.tilt = clamp(camGoal.tilt + (dy * 1.62) / Math.max(1, viewH), 0.226, 1.25);
+    camGoal.tilt = clamp(camGoal.tilt + (dy * 1.62) / Math.max(1, viewH), 0.27, 1.25);
   }
   function setZoom(z: number) {
     camGoal.zoom = z;
@@ -354,6 +354,15 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     let ty = lerp(tyHome, PAVILION.y + 1.62, f);
     ty = lerp(ty, ESTATE.houseY + 1.35, hf);
     camTargetV.set(tx, ty, tz);
+
+    // Keep every camera state below the waterline: the top of the frame must
+    // hit open water before the plane's far edge, so the sky/horizon strip
+    // can never enter the view — all ocean, at any yaw, zoom or focus.
+    const camY = ty + dist * Math.sin(camCur.tilt);
+    const edgeDist = Math.max(400, 2176 - dist * Math.cos(camCur.tilt));
+    const minTilt = Math.PI / 12 + Math.atan2(Math.max(1, camY), edgeDist) + 0.008;
+    if (camCur.tilt < minTilt) camCur.tilt = minTilt;
+    if (camGoal.tilt < minTilt) camGoal.tilt = minTilt;
 
     const yaw = camCur.yaw + homeYaw * homeWeight;
     const ct = Math.cos(camCur.tilt);
