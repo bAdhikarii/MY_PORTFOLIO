@@ -347,3 +347,11 @@ body {
   text-align: center;
   z-index: 20;
 }
+.isle-app #notice-detail {
+  display: block;
+  margin-top: 10px;
+  color: #b9b4a6;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, monospace;
+  opacity: 0.85;
+  word-break: break-word;
+}
