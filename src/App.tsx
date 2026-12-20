@@ -117,6 +117,7 @@ export default function App() {
   const [soundOn, setSoundOn] = useState(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [failDetail, setFailDetail] = useState("");
   const [resting, setResting] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -227,7 +228,8 @@ export default function App() {
       });
       handleRef.current = handle;
     } catch (err) {
-      console.error(err);
+      console.error("[garden] failed to start:", err);
+      setFailDetail(err instanceof Error ? err.message : String(err));
       setFailed(true);
       return;
     }
@@ -599,6 +601,7 @@ export default function App() {
       {failed && (
         <div id="notice" role="status">
           {t.notice}
+          {failDetail && <span id="notice-detail">{failDetail}</span>}
         </div>
       )}
     </div>

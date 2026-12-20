@@ -85,13 +85,29 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const reducedMotion = !!opts.reducedMotion;
   const cbs = opts.callbacks ?? {};
 
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: !coarse,
-    alpha: false,
-    powerPreference: "high-performance",
-    stencil: false,
-  });
+  // Capture the browser's own failure reason (fired synchronously by getContext),
+  // e.g. "CONTEXT_LOST_WEBGL" or a GPU-driver warning, and fold it into the error.
+  let creationStatus = "";
+  const onCreationError = (event: Event) => {
+    creationStatus = (event as Event & { statusMessage?: string }).statusMessage ?? "";
+  };
+  canvas.addEventListener("webglcontextcreationerror", onCreationError);
+
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !coarse,
+      alpha: false,
+      powerPreference: "high-performance",
+      stencil: false,
+    });
+  } catch (err) {
+    const base = err instanceof Error ? err.message : String(err);
+    throw new Error(creationStatus ? `${base} — browser: ${creationStatus}` : base);
+  } finally {
+    canvas.removeEventListener("webglcontextcreationerror", onCreationError);
+  }
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
