@@ -418,7 +418,7 @@ export function createTerrain(): TerrainApi {
     { x: -2.5, z: 5.0, sx: 1.35, sy: 0.66, sz: 1.05, sink: 0.42 },
     { x: -9.9, z: 1.4, sx: 1.4, sy: 0.8, sz: 1.2, sink: 0.4 },
     { x: -6.4, z: 4.7, sx: 1.05, sy: 0.58, sz: 0.9, sink: 0.42 },
-    { x: 4.6, z: 4.7, sx: 1.5, sy: 0.74, sz: 1.2, sink: 0.4 },
+    { x: 4.15, z: 5.17, sx: 1.5, sy: 0.74, sz: 1.2, sink: 0.4 },
     { x: 7.7, z: 3.3, sx: 1.75, sy: 0.86, sz: 1.35, sink: 0.4 },
     { x: 10.0, z: 1.2, sx: 1.35, sy: 0.78, sz: 1.15, sink: 0.4 },
     { x: 2.2, z: 5.6, sx: 0.95, sy: 0.52, sz: 0.85, sink: 0.44 },
@@ -429,7 +429,7 @@ export function createTerrain(): TerrainApi {
     { x: -7.0, z: -4.0, sx: 1.5, sy: 0.8, sz: 1.15, sink: 0.42 },
     { x: 0.6, z: 6.6, sx: 1.0, sy: 0.46, sz: 0.8, sink: 0.46 },
     { x: -3.6, z: 6.1, sx: 0.92, sy: 0.5, sz: 0.82, sink: 0.46, detail: 2 },
-    { x: 5.8, z: 4.0, sx: 0.88, sy: 0.46, sz: 0.78, sink: 0.46, detail: 2 },
+    { x: 3.57, z: 6.3, sx: 0.88, sy: 0.46, sz: 0.78, sink: 0.46, detail: 2 },
     { x: -10.9, z: -0.6, sx: 1.2, sy: 0.7, sz: 1.05, sink: 0.42, detail: 2 },
     { x: 10.9, z: 0.2, sx: 1.05, sy: 0.62, sz: 0.92, sink: 0.44, detail: 2 },
     { x: -8.6, z: 3.9, sx: 0.95, sy: 0.52, sz: 0.82, sink: 0.46, detail: 2 },
@@ -439,6 +439,9 @@ export function createTerrain(): TerrainApi {
     { x: 6.3, z: -4.5, sx: 1.05, sy: 0.58, sz: 0.9, sink: 0.45, detail: 2 },
   ];
   shoreRocks.forEach((r, i) => {
+    // never let a boulder cover the stair treads (reference: clean pale path)
+    const sl = stairLocal(r.x, r.z);
+    if (sl.t > -0.12 && sl.t < 1.18 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.44 + 0.2) return;
     const k = 0.88;
     addRock({ ...r, sx: r.sx * k, sy: r.sy * k, sz: r.sz * k }, 100 + i * 7);
   });
@@ -446,7 +449,7 @@ export function createTerrain(): TerrainApi {
   // boulders scattered over the plateau
   const topRocks: RockSpec[] = [
     { x: -1.7, z: 1.0, sx: 0.95, sy: 0.55, sz: 0.8, sink: 0.36, detail: 2 },
-    { x: 2.7, z: 1.6, sx: 0.85, sy: 0.5, sz: 0.75, sink: 0.36, detail: 2 },
+    { x: 1.83, z: 2.5, sx: 0.85, sy: 0.5, sz: 0.75, sink: 0.36, detail: 2 },
     { x: -3.5, z: 2.3, sx: 0.8, sy: 0.48, sz: 0.7, sink: 0.36, detail: 1 },
     { x: 2.9, z: -2.2, sx: 1.05, sy: 0.6, sz: 0.85, sink: 0.36, detail: 2 },
     { x: -5.1, z: 1.0, sx: 1.2, sy: 0.58, sz: 1.0, sink: 0.38, detail: 2 },
@@ -457,7 +460,11 @@ export function createTerrain(): TerrainApi {
     { x: -0.9, z: 3.4, sx: 0.8, sy: 0.44, sz: 0.7, sink: 0.4, detail: 1 },
     { x: -1.2, z: -3.6, sx: 1.2, sy: 0.62, sz: 0.95, sink: 0.36, detail: 2 },
   ];
-  topRocks.forEach((r, i) => addRock(r, 400 + i * 5));
+  topRocks.forEach((r, i) => {
+    const sl = stairLocal(r.x, r.z);
+    if (sl.t > -0.12 && sl.t < 1.18 && sl.d < STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.5 + 0.2) return;
+    addRock(r, 400 + i * 5);
+  });
 
   // low planting that spills over the rim and hides the join with the water
   for (let i = 0; i < 52; i++) {
