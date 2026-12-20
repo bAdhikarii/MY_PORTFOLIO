@@ -879,9 +879,9 @@ export function createEstate(detail = 1): EstateApi {
       for (const s of [-1, 1]) {
         const cheek = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), s > 0 ? stone : stoneDark);
         cheek.position.set(
-          px + Math.cos(stHeading) * s * (EST_STAIR.width * 0.5 + 0.16),
+          px + Math.cos(stHeading) * s * (EST_STAIR.width * 0.5 + 0.32),
           topY - 0.16,
-          pz - Math.sin(stHeading) * s * (EST_STAIR.width * 0.5 + 0.16)
+          pz - Math.sin(stHeading) * s * (EST_STAIR.width * 0.5 + 0.32)
         );
         cheek.scale.set(1.05, 0.72, 1.1);
         cheek.rotation.set(rng.range(0, 2), stHeading + rng.range(-0.3, 0.3), rng.range(0, 1));

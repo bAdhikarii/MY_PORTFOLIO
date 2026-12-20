@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { PAVILION, STAIR, stairAt } from "./config";
+import { PAVILION, STAIR, stairAt, stairLocal } from "./config";
 import { Rng, clamp, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 
@@ -72,14 +72,25 @@ export function createPavilion(): PavilionApi {
   band.rotation.y = Math.PI / 8;
   g.add(band);
 
-  // a little mossy apron of stones around the base
+  // a little mossy apron of stones around the base (never on the stair landing)
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * TAU + 0.2;
     const r = 2.25 + rng.range(-0.08, 0.2);
-    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(rng.range(0.22, 0.36), 0), rng.next() > 0.5 ? stonePlain : stoneWarm);
-    st.position.set(Math.cos(a) * r, -0.58 + rng.range(-0.06, 0.04), Math.sin(a) * r);
-    st.rotation.set(rng.range(0, 3), rng.range(0, 3), rng.range(0, 3));
-    st.scale.y = rng.range(0.45, 0.7);
+    const rr = rng.range(0.22, 0.36);
+    const tint = rng.next();
+    const yoff = rng.range(-0.06, 0.04);
+    const rx = rng.range(0, 3);
+    const ry = rng.range(0, 3);
+    const rz = rng.range(0, 3);
+    const sy = rng.range(0.45, 0.7);
+    const lx = Math.cos(a) * r;
+    const lz = Math.sin(a) * r;
+    const sl = stairLocal(PAVILION.x + lx, PAVILION.z + lz);
+    if (sl.t > -0.1 && sl.t < 1.15 && sl.d < STAIR.width * 0.5 + rr + 0.15) continue;
+    const st = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 0), tint > 0.5 ? stonePlain : stoneWarm);
+    st.position.set(lx, -0.58 + yoff, lz);
+    st.rotation.set(rx, ry, rz);
+    st.scale.y = sy;
     st.receiveShadow = true;
     st.castShadow = true;
     g.add(st);
@@ -136,19 +147,15 @@ export function createPavilion(): PavilionApi {
       m.castShadow = true;
       rail.add(m);
     };
-    addB(len, 0.085, 0.105, 0, 0.86, 0, woodDeep);
-    addB(len, 0.055, 0.07, 0, 0.5, 0, woodDeep);
-    addB(len, 0.06, 0.075, 0, 0.17, 0, woodDeep);
-    const n = Math.round(len / 0.225);
+    // fine dark-maroon lattice: slim rails + slender two-tier balusters (reference pavilion)
+    addB(len, 0.045, 0.06, 0, 0.13, 0, woodDeep); // bottom rail
+    addB(len, 0.04, 0.055, 0, 0.47, 0, woodDeep); // mid rail
+    addB(len, 0.055, 0.075, 0, 0.79, 0, woodDeep); // slim top rail
+    const n = Math.max(4, Math.round(len / 0.16));
     for (let i = 0; i <= n; i++) {
       const x = -len / 2 + (i / n) * len;
-      addB(0.045, 0.63, 0.05, x, 0.505, 0, woodRed);
-    }
-    // a little fretwork under the top rail, alternating
-    for (let i = 0; i < n; i++) {
-      if (i % 2) continue;
-      const x = -len / 2 + ((i + 0.5) / n) * len;
-      addB(0.12, 0.04, 0.045, x, 0.72, 0, woodDeep);
+      addB(0.026, 0.3, 0.034, x, 0.3, 0, woodDeep); // lower balusters
+      addB(0.026, 0.26, 0.034, x, 0.63, 0, woodDeep); // upper frieze slats
     }
     return rail;
   }
@@ -392,21 +399,18 @@ export function createPavilion(): PavilionApi {
     step.castShadow = true;
     step.receiveShadow = true;
     root.add(step);
-    // a slim stone cheek on both sides of each step, sunk into the slope
-    if (i % 2 === 0) {
-      for (const s of [-1, 1]) {
-        const cheek = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2, 0), rng.next() > 0.4 ? stoneWarm : stoneDark);
-        cheek.position.set(
-          p.x + Math.cos(heading) * s * (STAIR.width * 0.5 + 0.14),
-          topY - 0.18,
-          p.z - Math.sin(heading) * s * (STAIR.width * 0.5 + 0.14)
-        );
-        cheek.scale.set(1.0, 0.75, 1.1);
-        cheek.rotation.set(rng.range(0, 2), heading + rng.range(-0.4, 0.4), rng.range(0, 1));
-        cheek.castShadow = true;
-        cheek.receiveShadow = true;
-        root.add(cheek);
-      }
+    // pale stone sidewall segments flanking every step (reference: clean stair with stone cheeks)
+    for (const s of [-1, 1]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, segLen / steps + 0.09), s > 0 ? stonePlain : stoneWarm);
+      curb.position.set(
+        p.x + Math.cos(heading) * s * (STAIR.width * 0.5 + 0.075),
+        topY + 0.02,
+        p.z - Math.sin(heading) * s * (STAIR.width * 0.5 + 0.075)
+      );
+      curb.rotation.y = heading;
+      curb.castShadow = true;
+      curb.receiveShadow = true;
+      root.add(curb);
     }
   }
   {
