@@ -1,14 +1,16 @@
 import * as THREE from "three";
-import { ESTATE, PAVILION } from "./config";
+import { ESTATE, VILLAGE_ROADS } from "./config";
 import { Rng, TAU, clamp, lerp, smoothstep, softCircleTexture } from "./utils";
 import { islandHeight } from "./terrain";
 import { estateHeight } from "./estate";
 import { getTexturePack } from "./textures";
+import { createKeeper } from "./keeper";
 
 /**
  * World-connecting storytelling & living nature:
  *  - Arched timber-and-stone moon bridge spanning the channel between islands
- *  - Drifting bamboo-roofed sampan with a lone cloaked boatman rowing & bow lantern
+ *  - Fully articulated Island Keeper / Ferryman (with sampan, daily habits,
+ *    island chores, weather rain cape, lantern lighting rounds & habitat props)
  *  - Contemplating visitor inside the octagonal pavilion
  *  - Seated tea drinker on the estate villa's east veranda
  *  - Pair of white swans gliding gracefully across the front channel with wakes
@@ -24,7 +26,21 @@ export interface WorldLifeApi {
   bridgeLanternWorld: THREE.Vector3;
   // Wake emitters for water.ts: [sampan, swanA, swanB]
   wakeStates: [THREE.Vector4, THREE.Vector4, THREE.Vector4];
-  update: (time: number, dt: number, seasonW: number[], lantern: number, wind: number, wetness: number, daylight: number) => void;
+  getSampanSpeed: () => number;
+  getLanternBoost: () => { estate: number; pavilion: number; bridge: number };
+  getDoorOpen: () => number;
+  greetKeeper: () => void;
+  update: (
+    time: number,
+    dt: number,
+    seasonW: number[],
+    lantern: number,
+    wind: number,
+    rain: number,
+    wetness: number,
+    daylight: number,
+    cameraPos: THREE.Vector3
+  ) => void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -169,7 +185,10 @@ function buildSwan() {
   return { group: g, neckPivot };
 }
 
-export function createWorldLife(detail = 1): WorldLifeApi {
+export function createWorldLife(
+  detail = 1,
+  opts?: { onWaterRipple?: (x: number, z: number, strength: number) => void }
+): WorldLifeApi {
   const group = new THREE.Group();
   group.name = "world-life";
   const rng = new Rng(20261220);
@@ -336,105 +355,356 @@ export function createWorldLife(detail = 1): WorldLifeApi {
   const bridgeLanternWorld = bridgeGroup.localToWorld(new THREE.Vector3(bridgeW * 0.48, archPeak + 1.1, 0));
 
   /* ------------------------------------------------------------------ */
-  /*  2. Drifting Sampan & Lone Cloaked Boatman (Character #1)           */
+  /*  1b. Natural Local Village Paths Connecting Moon Bridge (NO stairs) */
   /* ------------------------------------------------------------------ */
-  const sampan = new THREE.Group();
-  sampan.name = "drifting-sampan";
-  const sHullMat = new THREE.MeshStandardMaterial({
-    color: "#7c4b32",
-    map: tex.boatWood,
-    roughness: 0.58,
+  const villagePathGroup = new THREE.Group();
+  villagePathGroup.name = "village-paths";
+
+  const dirtPathMat = new THREE.MeshStandardMaterial({
+    color: "#b89668",
+    map: tex.stone,
+    bumpMap: tex.stoneBump,
+    bumpScale: 0.036,
+    roughness: 0.94,
     side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
   });
-  const canopyMat = new THREE.MeshStandardMaterial({ color: "#9c8356", roughness: 0.88, side: THREE.DoubleSide });
-  // Tapered canoe-sampan shell built from lofted profile
-  const sN = 14;
-  const sPts: THREE.Vector3[] = [];
-  for (let i = 0; i <= sN; i++) {
-    const u = i / sN;
-    const z = lerp(-1.85, 1.85, u);
-    const r = Math.sin(u * Math.PI) * 0.62 + 0.04;
-    sPts.push(new THREE.Vector3(r, 0, z));
-  }
-  // Outer simple curved skiff hull
-  const sVerts: number[] = [];
-  const sIdx: number[] = [];
-  const P = 8;
-  for (let i = 0; i <= sN; i++) {
-    const u = i / sN;
-    const z = lerp(-1.85, 1.85, u);
-    const hb = Math.sin(u * Math.PI) * 0.58 + 0.03;
-    const sheer = 0.28 + Math.pow(Math.abs(u - 0.5) * 2, 2.2) * 0.24;
-    for (let j = 0; j <= P * 2; j++) {
-      const side = (j - P) / P;
-      sVerts.push(side * hb, lerp(-0.04, sheer, Math.pow(Math.abs(side), 2.1)), z);
+  const dirtBaseColor = dirtPathMat.color.clone();
+  const dirtSnowColor = new THREE.Color("#dce5ee");
+  const flagStoneMat = new THREE.MeshStandardMaterial({
+    color: "#c8bfad",
+    map: tex.stone,
+    bumpMap: tex.stoneBump,
+    bumpScale: 0.04,
+    roughness: 0.88,
+    flatShading: true,
+  });
+  const flagStoneMossMat = new THREE.MeshStandardMaterial({
+    color: "#989d86",
+    map: tex.stone,
+    bumpMap: tex.stoneBump,
+    bumpScale: 0.036,
+    roughness: 0.92,
+    flatShading: true,
+  });
+  const flagBaseColor = flagStoneMat.color.clone();
+  const pebbleMat = new THREE.MeshStandardMaterial({ color: "#7b786e", roughness: 0.94, flatShading: true });
+  void pebbleMat;
+  const stakeMat = new THREE.MeshStandardMaterial({ color: "#684e38", map: tex.timber, roughness: 0.88 });
+
+  const pathSurfaceY = (x: number, z: number) => {
+    const dEst = Math.hypot((x - ESTATE.x) / ESTATE.rx, (z - ESTATE.z) / ESTATE.rz);
+    if (dEst < 1.25) return Math.max(0.18, estateHeight(x - ESTATE.x, z - ESTATE.z));
+    return Math.max(0.18, islandHeight(x, z));
+  };
+
+  /** Ground-hugging civil-engineered village road: smooth packed earth + flush flat stone pavers + clear shoulder curbs (NO stairs, NO obstacles!). */
+  function buildVillagePath(
+    pts: [number, number][],
+    halfWidth = 0.56,
+    samples = 48,
+    majorRoad = false
+  ) {
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+    const verts: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    const sideCount = 3; // left edge, crown center, right edge
+    let accumLen = 0;
+    let prevPt = curve.getPoint(0);
+
+    for (let i = 0; i <= samples; i++) {
+      const t = i / samples;
+      const p = curve.getPoint(t);
+      const tan = curve.getTangent(t);
+      const nx = -tan.z;
+      const nz = tan.x;
+      const nLen = Math.hypot(nx, nz) || 1;
+      const rx = nx / nLen;
+      const rz = nz / nLen;
+      if (i > 0) accumLen += Math.hypot(p.x - prevPt.x, p.z - prevPt.z);
+      prevPt = p;
+
+      const hw = halfWidth * (majorRoad ? 0.98 + 0.04 * Math.sin(accumLen * 0.9) : 1.0);
+
+      for (let s = 0; s < sideCount; s++) {
+        const u = s / (sideCount - 1); // 0..1
+        const lat = (u - 0.5) * 2 * hw;
+        const wx = p.x + rx * lat;
+        const wz = p.z + rz * lat;
+        // Gently crowned roadbed cleanly above terrain mesh without creating artificial walls
+        const crown = s === 1 ? 0.08 : 0.025;
+        const wy = pathSurfaceY(wx, wz) + crown;
+        verts.push(wx, wy, wz);
+        uvs.push(u * 1.2, accumLen * 0.45);
+      }
+      if (i < samples) {
+        const row = i * sideCount;
+        const next = (i + 1) * sideCount;
+        // Upward (+Y) CCW winding order
+        indices.push(row, row + 1, next, row + 1, next + 1, next);
+        indices.push(row + 1, row + 2, next + 1, row + 2, next + 2, next + 1);
+      }
+    }
+
+    const laneGeo = new THREE.BufferGeometry();
+    laneGeo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+    laneGeo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    laneGeo.setIndex(indices);
+    laneGeo.computeVertexNormals();
+    const laneMesh = new THREE.Mesh(laneGeo, dirtPathMat);
+    laneMesh.receiveShadow = true;
+    villagePathGroup.add(laneMesh);
+
+    // Flush recessed flat stone pavers embedded neatly into the roadbed (never sticking up to block the path!)
+    const totalLen = curve.getLength();
+    const spacing = majorRoad ? 0.68 : 0.78;
+    const stoneCount = Math.floor(totalLen / spacing);
+    for (let i = 1; i < stoneCount; i++) {
+      const t = clamp(i / stoneCount, 0.06, 0.94);
+      const p = curve.getPoint(t);
+      const tan = curve.getTangent(t);
+      const yaw = Math.atan2(tan.x, tan.z);
+      const nx = -tan.z;
+      const nz = tan.x;
+      const nLen = Math.hypot(nx, nz) || 1;
+      const lat = rng.range(-halfWidth * 0.14, halfWidth * 0.14);
+      const sx = p.x + (nx / nLen) * lat;
+      const sz = p.z + (nz / nLen) * lat;
+      const sy = pathSurfaceY(sx, sz);
+      const hAhead = pathSurfaceY(sx + tan.x * 0.22, sz + tan.z * 0.22);
+      const hBack = pathSurfaceY(sx - tan.x * 0.22, sz - tan.z * 0.22);
+      const pitch = -Math.atan2(hAhead - hBack, 0.44);
+
+      const radX = majorRoad ? rng.range(0.32, 0.4) : rng.range(0.22, 0.28);
+      const radZ = majorRoad ? rng.range(0.22, 0.3) : rng.range(0.18, 0.24);
+      // Thin flush paver (height 0.036m, top sits neatly 0.012m above roadbed crown!)
+      const stn = new THREE.Mesh(
+        new THREE.CylinderGeometry(1, 1.04, 0.036, 8),
+        i % 3 === 0 ? flagStoneMossMat : flagStoneMat
+      );
+      stn.scale.set(radX, 1, radZ);
+      stn.position.set(sx, sy + 0.074, sz);
+      stn.rotation.order = "YXZ";
+      stn.rotation.set(pitch, yaw + rng.range(-0.14, 0.14), 0);
+      stn.receiveShadow = true;
+      villagePathGroup.add(stn);
+
+      // Subtle low-profile stone shoulder edging along middle of major roads only (never across intersections/ends!)
+      if (majorRoad && t > 0.12 && t < 0.88) {
+        for (const side of [-1, 1]) {
+          const cLat = side * (halfWidth * 0.96);
+          const cx = p.x + (nx / nLen) * cLat;
+          const cz = p.z + (nz / nLen) * cLat;
+          const curb = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 0.075, 0.34),
+            i % 2 === 0 ? flagStoneMossMat : flagStoneMat
+          );
+          curb.position.set(cx, pathSurfaceY(cx, cz) + 0.035, cz);
+          curb.rotation.order = "YXZ";
+          curb.rotation.set(pitch, yaw, 0);
+          curb.receiveShadow = true;
+          villagePathGroup.add(curb);
+        }
+      }
     }
   }
-  const stride = P * 2 + 1;
-  for (let i = 0; i < sN; i++) {
-    for (let j = 0; j < stride - 1; j++) {
-      const a = i * stride + j;
-      sIdx.push(a, a + stride, a + 1, a + 1, a + stride, a + stride + 1);
-    }
+
+  // Island 1 MAJOR ROAD: Moon Bridge west abutment -> Monastery / Pavilion front plinth (bridge side ONLY — left path removed!)
+  buildVillagePath(VILLAGE_ROADS.i1BridgeToPavilion, 0.62, 56, true);
+  // Island 2 MAJOR ROAD: Moon Bridge east abutment -> north of herb garden & tsukubai -> Villa House front door!
+  buildVillagePath(VILLAGE_ROADS.i2BridgeToHouse, 0.62, 62, true);
+  // Island 2 East Lane: Villa Front Porch -> East Tea Veranda -> Waterfall Overlook bench!
+  buildVillagePath(VILLAGE_ROADS.i2HouseToWaterfall, 0.46, 48, false);
+  // Island 2 Back-of-House Lane: curves behind east tea wing -> BACK-OF-HOUSE Fishing Dock (31.7, -14.6)!
+  buildVillagePath(VILLAGE_ROADS.i2HouseToBackDock, 0.48, 42, false);
+
+  // Broad flush gravel/flagstone welcome apron right at both Moon Bridge stone abutments
+  for (const [ax, az] of [
+    [10.55, -2.35],
+    [17.45, -5.85],
+  ]) {
+    const ay = pathSurfaceY(ax, az);
+    const apron = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.92, 0.06, 12), flagStoneMat);
+    apron.position.set(ax, ay + 0.045, az);
+    apron.receiveShadow = true;
+    villagePathGroup.add(apron);
   }
-  const sGeo = new THREE.BufferGeometry();
-  sGeo.setAttribute("position", new THREE.Float32BufferAttribute(sVerts, 3));
-  sGeo.setIndex(sIdx);
-  sGeo.computeVertexNormals();
-  const sHull = new THREE.Mesh(sGeo, sHullMat);
-  sHull.castShadow = true;
-  sampan.add(sHull);
 
-  // Curved woven bamboo cabin arch (axis along hull Z, crown pointing straight up +Y!)
-  const canopyGeo = new THREE.CylinderGeometry(0.56, 0.56, 1.38, 14, 1, true, -Math.PI * 0.45, Math.PI * 0.9);
-  canopyGeo.rotateX(-Math.PI / 2);
-  const canopy = new THREE.Mesh(canopyGeo, canopyMat);
-  canopy.position.set(0, 0.24, -0.05);
-  canopy.castShadow = true;
-  sampan.add(canopy);
+  /* ---- Shared realistic timber pier builder ---- */
+  function buildTimberDock(
+    baseX: number,
+    baseZ: number,
+    yaw: number,
+    length: number,
+    opts?: { stool?: boolean; fishTrap?: boolean; lamp?: boolean }
+  ) {
+    const dk = new THREE.Group();
+    dk.position.set(baseX, 0.34, baseZ);
+    dk.rotation.y = yaw;
+    // Stone-to-wood abutment landing lip flush against shore/stairs
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.18, 0.6), stoneMat);
+    lip.position.set(0, -0.02, -0.06);
+    lip.castShadow = true;
+    lip.receiveShadow = true;
+    dk.add(lip);
 
-  // Lone boatman standing near stern holding a long rowing/punting oar
-  const boatman = buildFigure("#34495a", "#cfb57c", false);
-  boatman.group.position.set(0, 0.08, -1.0);
-  boatman.group.scale.setScalar(0.84);
-  sampan.add(boatman.group);
+    const plankStep = 0.33;
+    const plankCount = Math.floor(length / plankStep);
+    for (let i = 0; i < plankCount; i++) {
+      const pl = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.11, 0.295), woodDeck);
+      pl.position.set(0, 0, i * plankStep + 0.12);
+      pl.rotation.y = rng.range(-0.012, 0.012);
+      pl.castShadow = true;
+      pl.receiveShadow = true;
+      dk.add(pl);
+    }
+    for (const x of [-0.66, 0.66]) {
+      const stringer = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, length), woodDark);
+      stringer.position.set(x, -0.12, length * 0.5);
+      stringer.castShadow = true;
+      dk.add(stringer);
+      const pileStops = [0.22, length * 0.45, length * 0.88];
+      for (let pi = 0; pi < pileStops.length; pi++) {
+        const pz = pileStops[pi];
+        const pile = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.105, 1.8, 8), woodDark);
+        pile.position.set(x, -0.76, pz);
+        pile.castShadow = true;
+        dk.add(pile);
+        if (pi === pileStops.length - 1) {
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.095, 0.34, 8), stakeMat);
+          cap.position.set(x, 0.18, pz);
+          dk.add(cap);
+          const coil = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.02, 6, 12), stakeMat);
+          coil.rotation.x = Math.PI / 2;
+          coil.position.set(x, 0.16, pz);
+          dk.add(coil);
+        }
+      }
+    }
+    if (opts?.stool) {
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.32, 8), woodDark);
+      st.position.set(0.32, 0.21, length - 0.85);
+      st.castShadow = true;
+      dk.add(st);
+    }
+    if (opts?.fishTrap) {
+      const trap = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.14, 0.34, 8), stakeMat);
+      trap.position.set(-0.44, 0.22, length - 1.15);
+      trap.castShadow = true;
+      dk.add(trap);
+    }
+    if (opts?.lamp) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.88, 6), woodDark);
+      post.position.set(0.62, 0.44, length - 0.28);
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.18), lanternGlow);
+      glow.position.set(0.62, 0.9, length - 0.28);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.14, 4), stoneMat);
+      roof.position.set(0.62, 1.07, length - 0.28);
+      roof.rotation.y = Math.PI / 4;
+      const pt = new THREE.PointLight("#ffbd6d", 0, 9.5, 2);
+      pt.position.set(0.62, 0.9, length - 0.28);
+      bridgeLights.push(pt);
+      dk.add(post, glow, roof, pt);
+    }
+    return dk;
+  }
 
-  const oarPivot = new THREE.Group();
-  oarPivot.position.set(0.32, 0.58, -0.82);
-  const oarShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 2.55, 6), woodDeck);
-  oarShaft.rotation.x = Math.PI * 0.32;
-  oarShaft.position.set(0.18, -0.42, -0.58);
-  const oarBlade = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.022), woodDeck);
-  oarBlade.rotation.x = Math.PI * 0.32;
-  oarBlade.position.set(0.18, -1.06, -1.48);
-  oarPivot.add(oarShaft, oarBlade);
-  sampan.add(oarPivot);
+  /* ---- Island 1 Boat Dock connecting directly to stone stair bottom (6.3, 4.9) ---- */
+  const i1StairYaw = Math.atan2(6.3 - 2.1, 4.9 - 0.82);
+  const i1BoatDock = buildTimberDock(6.3, 4.9, i1StairYaw, 4.2, { lamp: true, fishTrap: true });
+  i1BoatDock.name = "island1-boat-dock";
+  villagePathGroup.add(i1BoatDock);
 
-  // Glowing bow lantern swinging at front prow
-  const sLanternPivot = new THREE.Group();
-  sLanternPivot.position.set(0, 0.72, 1.62);
-  const sHook = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.42, 5), woodDark);
-  sHook.position.set(0, -0.2, -0.06);
-  sHook.rotation.x = 0.28;
-  sampan.add(sHook);
-  const sLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.085, 0.16, 8), lanternGlow);
-  sLamp.position.y = -0.12;
-  sLanternPivot.add(sLamp);
-  const sLight = new THREE.PointLight("#ffbd6d", 0, 8.5, 2);
-  sLight.position.y = -0.12;
-  sLanternPivot.add(sLight);
-  sampan.add(sLanternPivot);
-  group.add(sampan);
+  /* ---- Island 2 2nd Fishing & Relaxation Dock — BACK (north shore) shoreline world (31.7, -16.7), flush with path! ---- */
+  const i2Dock2 = buildTimberDock(31.7, -16.7, Math.PI, 4.2, { stool: true, fishTrap: true, lamp: true });
+  i2Dock2.name = "estate-fishing-dock-2";
+  // Smooth stone transition pad connecting the end of the village path directly onto the dock abutment lip!
+  const d2Apron = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.24, 1.05), flagStoneMat);
+  d2Apron.position.set(31.7, Math.max(0.32, pathSurfaceY(31.7, -16.4)) - 0.04, -16.4);
+  d2Apron.receiveShadow = true;
+  villagePathGroup.add(i2Dock2, d2Apron);
+
+  // B) Mossy stone way-shrine (hokora) & incense bowl tucked cleanly OFF the road shoulder (4.95, 2.0)
+  const shrine = new THREE.Group();
+  shrine.position.set(4.95, pathSurfaceY(4.95, 2.0) - 0.02, 2.0);
+  shrine.rotation.y = -0.35;
+  const shBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.52), flagStoneMossMat);
+  shBase.position.y = 0.11;
+  shBase.castShadow = true;
+  const shBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.36), flagStoneMat);
+  shBody.position.y = 0.46;
+  shBody.castShadow = true;
+  const shRoof = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.24, 4), stoneMat);
+  shRoof.rotation.y = Math.PI / 4;
+  shRoof.position.y = 0.82;
+  shRoof.castShadow = true;
+  const shGlow = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.2, 0.04), lanternGlow);
+  shGlow.position.set(0, 0.45, 0.18);
+  const incBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.06, 0.08, 8), woodDark);
+  incBowl.position.set(0, 0.26, 0.28);
+  shrine.add(shBase, shBody, shRoof, shGlow, incBowl);
+  villagePathGroup.add(shrine);
+
+  // C) Wooden resting bench at the Scholar Rock Overlook (-6.95, 0.72) right beside end of west lane
+  const bench = new THREE.Group();
+  bench.position.set(-6.95, pathSurfaceY(-6.95, 0.72), 0.72);
+  bench.rotation.y = 0.55;
+  const bSeat = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.42), woodDeck);
+  bSeat.position.y = 0.42;
+  bSeat.castShadow = true;
+  bSeat.receiveShadow = true;
+  bench.add(bSeat);
+  for (const s of [-0.52, 0.52]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 0.36), woodDark);
+    leg.position.set(s, 0.21, 0);
+    leg.castShadow = true;
+    bench.add(leg);
+  }
+  villagePathGroup.add(bench);
+
+  // D) Woven flower basket & ceramic watering jar tucked cleanly beside Pavilion plinth (1.6, -0.25)
+  const pavProps = new THREE.Group();
+  pavProps.position.set(1.6, pathSurfaceY(1.6, -0.25), -0.25);
+  const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.24, 9), stakeMat);
+  basket.position.y = 0.12;
+  basket.castShadow = true;
+  const flowerPuff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: "#e5a6b8", roughness: 0.85 }));
+  flowerPuff.position.y = 0.26;
+  const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 0.3, 10), new THREE.MeshStandardMaterial({ color: "#5d6e78", roughness: 0.48 }));
+  jar.position.set(0.32, 0.15, 0.12);
+  jar.castShadow = true;
+  pavProps.add(basket, flowerPuff, jar);
+  villagePathGroup.add(pavProps);
+
+  // E) Small timber viewing bench cleanly past the end of the Waterfall Overlook trail (41.1, -11.35)
+  const wfBench = new THREE.Group();
+  wfBench.position.set(41.1, pathSurfaceY(41.1, -11.35), -11.35);
+  wfBench.rotation.y = 1.25;
+  const wfSeat = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.08, 0.38), woodDeck);
+  wfSeat.position.y = 0.42;
+  wfSeat.castShadow = true;
+  for (const s of [-0.46, 0.46]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 0.32), woodDark);
+    leg.position.set(s, 0.21, 0);
+    wfBench.add(leg);
+  }
+  wfBench.add(wfSeat);
+  villagePathGroup.add(wfBench);
+
+  group.add(villagePathGroup);
 
   /* ------------------------------------------------------------------ */
-  /*  3. Serene Characters inside Pavilion (I1) & Tea Veranda (I2)       */
+  /*  2. Island Keeper / Ferryman & Working Sampan + Habitat Props       */
   /* ------------------------------------------------------------------ */
-  const pavVisitor = buildFigure("#6e3b46", undefined, false);
-  pavVisitor.group.position.set(PAVILION.x + 0.35, PAVILION.y + 0.04, PAVILION.z + 0.25);
-  pavVisitor.group.rotation.y = 1.05; // gazing out across the water toward the moon bridge!
-  pavVisitor.group.scale.setScalar(0.88);
-  group.add(pavVisitor.group);
+  const keeper = createKeeper();
+  group.add(keeper.group);
 
+  /* ------------------------------------------------------------------ */
+  /*  3. Serene Character on Tea Veranda (I2) — Pavilion kept open!      */
+  /* ------------------------------------------------------------------ */
   const teaDrinker = buildFigure("#4b5f52", undefined, true);
   // Placed inside world coords matching estate house wing cushion at (-0.14, 0.46, 0.44)
   const houseYaw = -0.1;
@@ -694,16 +964,27 @@ export function createWorldLife(detail = 1): WorldLifeApi {
   const reedSummer = new THREE.Color("#5a7e3a");
   const reedAutumn = new THREE.Color("#b4984c");
   const reedWinter = new THREE.Color("#8f8a74");
-  function update(time: number, _dt: number, seasonW: number[], lantern: number, wind: number, wetness: number, daylight: number) {
+  const defaultCamPos = new THREE.Vector3(15, 20, 60);
+  function update(
+    time: number,
+    dt: number,
+    seasonW: number[],
+    lantern: number,
+    wind: number,
+    rain: number,
+    wetness: number,
+    daylight: number,
+    cameraPos: THREE.Vector3
+  ) {
     reedTime.value = time;
     reedWind.value = wind;
 
+    const lBoost = keeper.getLanternBoost();
     const flicker = 0.94 + Math.sin(time * 6.1) * 0.035 + Math.sin(time * 12.7) * 0.025;
-    const lit = clamp(lantern, 0, 1.3) * flicker;
+    const lit = clamp(lantern + lBoost.bridge * 0.85, 0, 1.5) * flicker;
     lanternGlow.emissiveIntensity = 0.2 + lit * 2.5;
-    wlPaperMat.emissiveIntensity = 0.15 + lit * 2.6;
+    wlPaperMat.emissiveIntensity = 0.15 + clamp(lantern, 0, 1.3) * flicker * 2.6;
     for (const pt of bridgeLights) pt.intensity = lit * 4.8;
-    sLight.intensity = lit * 4.2;
 
     const winter = seasonW[3];
     bridgeSnow.visible = winter > 0.08;
@@ -713,83 +994,143 @@ export function createWorldLife(detail = 1): WorldLifeApi {
       reedSpring.b * seasonW[0] + reedSummer.b * seasonW[1] + reedAutumn.b * seasonW[2] + reedWinter.b * seasonW[3]
     );
 
-    // Wetness response on bridge timber
+    // Wetness & gentle winter frost response on bridge timber & local village paths
     const wet = clamp(wetness, 0, 1);
     woodDeck.color.copy(woodBase).multiplyScalar(1 - wet * 0.22);
     woodDeck.roughness = 0.82 - wet * 0.34;
     woodVerm.color.copy(vermBase).multiplyScalar(1 - wet * 0.18);
     woodVerm.roughness = 0.62 - wet * 0.26;
+    dirtPathMat.color.copy(dirtBaseColor).multiplyScalar(1 - wet * 0.28).lerp(dirtSnowColor, winter * 0.65);
+    dirtPathMat.roughness = 0.96 - wet * 0.3;
+    flagStoneMat.color.copy(flagBaseColor).multiplyScalar(1 - wet * 0.24).lerp(dirtSnowColor, winter * 0.45);
+    flagStoneMat.roughness = 0.92 - wet * 0.32;
 
-    // 1. Drifting Sampan serene front-channel loop
-    const st = time * 0.055 + 0.65;
-    const sx = 14.5 + Math.cos(st) * 14.0;
-    const sz = 14.5 + Math.sin(st) * 4.2;
-    const dsx = -Math.sin(st) * 14.0;
-    const dsz = Math.cos(st) * 4.2;
-    const sHead = Math.atan2(dsx, dsz);
-    sampan.position.set(sx, 0.04 + Math.sin(time * 0.92) * 0.032, sz);
-    sampan.rotation.set(Math.sin(time * 0.6) * 0.02, sHead, Math.sin(time * 0.78) * 0.035);
-    oarPivot.rotation.y = Math.sin(time * 1.15) * 0.32;
-    oarPivot.rotation.x = Math.cos(time * 1.15) * 0.08;
-    sLanternPivot.rotation.z = Math.sin(time * 1.25) * 0.08 * wind;
-    boatman.torso.rotation.x = Math.sin(time * 1.15) * 0.08;
-    wakeStates[0].set(sx, sz, Math.sin(sHead), Math.cos(sHead));
+    // 1. Living Island Keeper / Ferryman + Working Sampan
+    keeper.update({
+      time,
+      dt,
+      seasonW,
+      lantern,
+      wind,
+      rain,
+      wetness,
+      daylight,
+      cameraPos,
+      onWaterRipple: opts?.onWaterRipple,
+    });
+    wakeStates[0].copy(keeper.sampanWakeState);
 
-    // 2. Subtle life on pavilion & veranda characters
-    pavVisitor.headPivot.rotation.y = Math.sin(time * 0.28) * 0.28;
-    pavVisitor.torso.scale.y = 1.0 + Math.sin(time * 1.35) * 0.015;
-    teaDrinker.headPivot.rotation.y = Math.sin(time * 0.34 + 1.2) * 0.22;
+    // 2. Tea Drinker nods warmly when Keeper joins & retires indoors in heavy rain or deep night!
+    const teaJoin = keeper.isKeeperAtTea();
+    const teaAway = (rain > 0.55 || lantern > 0.92) && !teaJoin;
+    teaDrinker.group.visible = !teaAway;
+    teaDrinker.headPivot.rotation.y = Math.sin(time * 0.34 + 1.2) * (teaJoin ? 0.12 : 0.22);
+    teaDrinker.headPivot.rotation.x = teaJoin ? Math.sin(time * 1.4) * 0.08 + 0.06 : 0;
     if (teaDrinker.armR) {
       teaDrinker.armR.rotation.x = Math.max(0, Math.sin(time * 0.42)) * -0.45;
     }
 
-    // 3. Pair of Swans gliding smoothly in open cove channel
+    // 3. Pair of White Swans — free-roaming with boat avoidance, foraging head-dips & calm rain/night shelter!
+    const bxS = wakeStates[0].x;
+    const bzS = wakeStates[0].y;
+    const calmRest = clamp(smoothstep(0.3, 0.85, lantern) + smoothstep(0.25, 0.6, rain), 0, 1);
     for (let i = 0; i < 2; i++) {
-      const th = time * 0.14 - i * 0.55;
-      const cx = 15.2 + Math.cos(th) * 2.5 + i * 0.42;
-      const cz = 8.4 + Math.sin(th) * 1.9 + i * 0.35;
-      const dx = -Math.sin(th) * 2.5;
-      const dz = Math.cos(th) * 1.9;
-      const h = Math.atan2(dx, dz);
+      const th = time * (0.095 - calmRest * 0.065) - i * 0.62;
+      let cx = lerp(14.5 + Math.cos(th) * 4.4 + Math.sin(th * 2.1) * 1.4, 10.6 + i * 1.05, calmRest);
+      let cz = lerp(11.6 + Math.sin(th) * 3.1 + Math.cos(th * 1.7) * 0.9, 6.2 + i * 0.72, calmRest);
+      // Avoid passing sampan gracefully!
+      const dxB = cx - bxS;
+      const dzB = cz - bzS;
+      const dB = Math.hypot(dxB, dzB);
+      if (dB < 4.5 && dB > 0.05) {
+        const push = (1 - dB / 4.5) * 2.4;
+        cx += (dxB / dB) * push;
+        cz += (dzB / dB) * push;
+      }
+      const dx = -Math.sin(th) * 4.4;
+      const dz = Math.cos(th) * 3.1;
+      const h = Math.atan2(dx + (dB < 4.5 ? dxB : 0), dz + (dB < 4.5 ? dzB : 0));
       const sw = i === 0 ? swanA : swanB;
       sw.group.position.set(cx, 0.02 + Math.sin(time * 1.1 + i) * 0.015, cz);
       sw.group.rotation.y = h;
-      sw.neckPivot.rotation.x = Math.sin(time * 0.72 + i * 2.0) * 0.1;
+      // Periodic graceful foraging head-dip underwater!
+      const dipCyc = (time * 0.12 + i * 0.45) % 1.0;
+      const forageDip = dipCyc > 0.8 && dipCyc < 0.95 && calmRest < 0.5 ? Math.sin(((dipCyc - 0.8) / 0.15) * Math.PI) : 0;
+      sw.neckPivot.rotation.x = Math.sin(time * 0.72 + i * 2.0) * 0.1 + forageDip * 0.85;
       sw.neckPivot.rotation.y = Math.sin(time * 0.45 + i * 1.4) * 0.18;
       wakeStates[i + 1].set(cx, cz, Math.sin(h), Math.cos(h));
     }
 
-    // 4. Floating Water Lanterns glowing at dusk/night
+    // 4. Floating Water Lanterns pushed gently aside by the passing sampan's bow/wake!
     const showWL = smoothstep(0.08, 0.65, lantern);
     for (let i = 0; i < wLanternCount; i++) {
       const w = wLanterns[i];
       w.g.visible = showWL > 0.02;
       if (!w.g.visible) continue;
-      const wx = w.bx + Math.sin(time * w.sp + w.ph) * w.driftR;
-      const wz = w.bz + Math.cos(time * w.sp * 0.8 + w.ph) * w.driftR * 0.7;
+      let wx = w.bx + Math.sin(time * w.sp + w.ph) * w.driftR;
+      let wz = w.bz + Math.cos(time * w.sp * 0.8 + w.ph) * w.driftR * 0.7;
+      const lxB = wx - bxS;
+      const lzB = wz - bzS;
+      const dl = Math.hypot(lxB, lzB);
+      if (dl < 3.4 && dl > 0.05) {
+        const push = (1 - dl / 3.4) * 1.15;
+        wx += (lxB / dl) * push;
+        wz += (lzB / dl) * push;
+      }
       w.g.position.set(wx, 0.02 + Math.sin(time * 1.1 + w.ph) * 0.018, wz);
       w.g.rotation.y = w.ph + Math.sin(time * 0.4 + w.ph) * 0.4;
       wGlowMats[i].opacity = showWL * (0.42 + Math.sin(time * 3.8 + w.ph) * 0.08);
     }
 
-    // 5. Butterflies & Dragonflies (active in spring/summer daylight, sleep in winter/night)
-    const bfVis = clamp((seasonW[0] + seasonW[1] * 1.1 + seasonW[2] * 0.35) * daylight, 0, 1);
+    // 5. Butterflies (erratic flutter + brief rests) & Dragonflies (authentic hover-dart-hover!), sheltered in rain/gale!
+    const calmBugWeather = clamp(1 - rain * 2.8, 0, 1) * clamp(1 - Math.max(0, wind - 1.35) * 1.6, 0, 1);
+    const bfVis = clamp((seasonW[0] + seasonW[1] * 1.1 + seasonW[2] * 0.35) * daylight * calmBugWeather, 0, 1);
     for (const f of flyers) {
-      f.root.visible = bfVis > 0.12 && (f.isDragonfly ? seasonW[1] + seasonW[0] * 0.4 > 0.25 : true);
+      f.root.visible = bfVis > 0.14 && (f.isDragonfly ? seasonW[1] + seasonW[0] * 0.4 > 0.25 : true);
       if (!f.root.visible) continue;
-      const t = time * f.sp + f.ph;
-      const fx = f.cx + Math.sin(t) * f.r + Math.sin(t * 2.3) * 0.45;
-      const fz = f.cz + Math.cos(t * 0.85) * f.r * 0.82;
-      const fy = f.cy + Math.sin(t * 1.9 + f.ph) * (f.isDragonfly ? 0.18 : 0.48);
-      f.root.position.set(fx, fy, fz);
-      f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, -Math.sin(t * 0.85) * f.r * 0.82);
-      const flap = Math.sin(time * (f.isDragonfly ? 42 : 18) + f.ph) * (f.isDragonfly ? 0.35 : 0.95);
-      f.wL.rotation.z = flap;
-      f.wR.rotation.z = -flap;
+      if (f.isDragonfly) {
+        // Authentic dragonfly flight: freeze hovering, then dart sharply to a new spot!
+        const cyc = (time * 0.42 + f.ph) % 1.0;
+        const stepIdx = Math.floor(time * 0.42 + f.ph);
+        const p0x = f.cx + Math.sin(stepIdx * 2.1 + f.ph) * f.r;
+        const p0z = f.cz + Math.cos(stepIdx * 1.7 + f.ph) * f.r * 0.85;
+        const p1x = f.cx + Math.sin((stepIdx + 1) * 2.1 + f.ph) * f.r;
+        const p1z = f.cz + Math.cos((stepIdx + 1) * 1.7 + f.ph) * f.r * 0.85;
+        const dart = smoothstep(0.0, 0.22, cyc);
+        f.root.position.set(lerp(p0x, p1x, dart), f.cy + Math.sin(time * 2.6 + f.ph) * 0.08, lerp(p0z, p1z, dart));
+        f.root.rotation.y = Math.atan2(p1x - p0x, p1z - p0z);
+        const flap = Math.sin(time * 48 + f.ph) * 0.32;
+        f.wL.rotation.z = flap;
+        f.wR.rotation.z = -flap;
+      } else {
+        // Butterfly erratic figure-8 flutter with brief calm resting pause!
+        const restCyc = (time * 0.18 + f.ph) % 1.0;
+        const resting = restCyc > 0.84;
+        const t = time * f.sp + f.ph;
+        const moveScale = resting ? 0.08 : 1.0;
+        const fx = f.cx + Math.sin(t) * f.r * moveScale + Math.sin(t * 2.7) * 0.45 * moveScale;
+        const fz = f.cz + Math.sin(t * 1.7) * f.r * 0.72 * moveScale;
+        const fy = f.cy + (resting ? -0.35 : Math.sin(t * 2.3 + f.ph) * 0.42);
+        f.root.position.set(fx, fy, fz);
+        if (!resting) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
+        const flap = resting ? 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12 : Math.sin(time * 19 + f.ph) * 0.98;
+        f.wL.rotation.z = flap;
+        f.wR.rotation.z = -flap;
+      }
     }
   }
 
-  update(0, 0.016, [0, 1, 0, 0], 0, 1, 0, 1);
+  update(0, 0.016, [0, 1, 0, 0], 0, 1, 0, 0, 1, defaultCamPos);
 
-  return { group, bridgeGroup, bridgeLanternWorld, wakeStates, update };
+  return {
+    group,
+    bridgeGroup,
+    bridgeLanternWorld,
+    wakeStates,
+    getSampanSpeed: keeper.getSampanSpeed,
+    getLanternBoost: keeper.getLanternBoost,
+    getDoorOpen: keeper.getDoorOpen,
+    greetKeeper: keeper.greet,
+    update,
+  };
 }

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR } from "./config";
+import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR, isOnIsland2Road } from "./config";
 import {
   Rng,
   TAU,
@@ -54,7 +54,17 @@ export interface EstateApi {
   boatState: THREE.Vector4; // (worldX, worldZ, sinHeading, cosHeading)
   waterfallWorld: THREE.Vector3;
   pokeBoat: () => void;
-  update: (time: number, seasonW: number[], lantern: number, wind: number, wetness: number, growth?: number) => void;
+  update: (
+    time: number,
+    seasonW: number[],
+    lantern: number,
+    wind: number,
+    wetness: number,
+    growth?: number,
+    sampanPos?: THREE.Vector4,
+    lanternBoost?: number,
+    doorOpen?: number
+  ) => void;
 }
 
 interface LeafRec {
@@ -158,6 +168,49 @@ export function estateHeight(x: number, z: number) {
   return h;
 }
 
+/** Exact walkable height on Island 2, including the 12 stone staircase slabs, stone landing, and wooden pier planks. */
+export function estStairStepY(x: number, z: number): number | null {
+  const st = estStairLocal(x, z);
+  if (st.t >= -0.02 && st.t <= 1.02 && st.d <= EST_STAIR.width * 0.5 + 0.12) {
+    const i = Math.min(EST_STAIR.steps - 1, Math.max(0, Math.floor(clamp(st.t, 0, 0.9999) * EST_STAIR.steps)));
+    const stStepH = (EST_STAIR.top - EST_STAIR.bottom) / EST_STAIR.steps;
+    return EST_STAIR.top - (i + 1) * stStepH + 0.02;
+  }
+  return null;
+}
+
+export function estateWalkHeight(x: number, z: number): number {
+  const stepY = estStairStepY(x, z);
+  if (stepY !== null) return stepY;
+
+  // Wooden waterfront pier (dock local coordinates)
+  const dockX = EST_STAIR.bx - 0.15;
+  const dockZ = EST_STAIR.bz + 0.15;
+  const rot = Math.atan2(-2.2, 3.6);
+  const dx = x - dockX;
+  const dz = z - dockZ;
+  const lx = dx * Math.cos(rot) - dz * Math.sin(rot);
+  const lz = dx * Math.sin(rot) + dz * Math.cos(rot);
+  if (Math.abs(lx) <= 0.85 && lz >= -0.35 && lz <= 5.15) {
+    return 0.395;
+  }
+
+  // Villa porch & east tea veranda deck height (local house transform)
+  const hy = -0.1;
+  const hx = x;
+  const hz = z - ESTATE.houseZ;
+  const hlx = hx * Math.cos(hy) - hz * Math.sin(hy);
+  const hlz = hx * Math.sin(hy) + hz * Math.cos(hy);
+  if (hlx >= 2.25 && hlx <= 5.25 && hlz >= -1.65 && hlz <= 1.85) {
+    return ESTATE.houseY + 0.44;
+  }
+  if (hlx >= -2.9 && hlx <= 2.9 && hlz >= 1.75 && hlz <= 3.05) {
+    return ESTATE.houseY + 0.36;
+  }
+
+  return Math.max(0.05, estateHeight(x, z));
+}
+
 export function canPlantEstate(x: number, z: number, margin = 0.25) {
   if (x > -3.3 - margin && x < 3.2 + margin && z > ESTATE.houseZ - 2.4 - margin && z < ESTATE.houseZ + 2.9 + margin) {
     return false;
@@ -169,6 +222,10 @@ export function canPlantEstate(x: number, z: number, margin = 0.25) {
   if (st.t > -0.08 && st.t < 1.12 && st.d < EST_STAIR.width * 0.5 + 0.28 + margin) return false;
   // Keep east crag waterfall base clear
   if (Math.hypot(x - 11.4, z + 0.6) < 1.65) return false;
+  // Keep back-of-house dock (local 0.5, -9.3) shoreline completely clear of rocks!
+  if (Math.abs(x - 0.5) < 2.2 && z < -6.2 && z > -14.2) return false;
+  // Keep village roads connecting Moon Bridge <-> Villa House <-> Waterfall Overlook completely clear of grass & shrubs!
+  if (isOnIsland2Road(x + ESTATE.x, z + ESTATE.z, margin * 0.55)) return false;
   return true;
 }
 
@@ -784,7 +841,14 @@ export function createEstate(detail = 1): EstateApi {
     { x: 8.0, z: 5.4, sx: 1.1, sy: 0.56, sz: 0.92, sink: 0.45 },
     { x: -8.3, z: 6.1, sx: 1.08, sy: 0.54, sz: 0.9, sink: 0.46 },
   ];
-  shoreRocks.forEach((r, i) => addRock(r, 2100 + i * 7));
+  shoreRocks.forEach((r, i) => {
+    const st = estStairLocal(r.x, r.z);
+    if (st.t > -0.15 && st.t < 2.0 && st.d < EST_STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.65 + 0.35) return;
+    // Keep back-of-house dock (local 0.5, -7.2 -> 0.5, -12.6) clear of boulders
+    if (Math.abs(r.x - 0.5) < 1.65 && r.z < -6.2 && r.z > -13.2) return;
+    if (isOnIsland2Road(r.x + ESTATE.x, r.z + ESTATE.z, Math.max(r.sx, r.sz) * 0.6 + 0.3)) return;
+    addRock(r, 2100 + i * 7);
+  });
 
   const gardenRocks: RockSpec[] = [
     { x: -3.5, z: 2.2, sx: 1.02, sy: 0.56, sz: 0.86, sink: 0.36 },
@@ -798,7 +862,13 @@ export function createEstate(detail = 1): EstateApi {
     { x: 2.8, z: 5.2, sx: 1.12, sy: 0.56, sz: 0.92, sink: 0.38 },
     { x: -5.2, z: 4.8, sx: 1.05, sy: 0.54, sz: 0.88, sink: 0.38 },
   ];
-  gardenRocks.forEach((r, i) => addRock(r, 2500 + i * 5));
+  gardenRocks.forEach((r, i) => {
+    const st = estStairLocal(r.x, r.z);
+    if (st.t > -0.15 && st.t < 2.0 && st.d < EST_STAIR.width * 0.5 + Math.max(r.sx, r.sz) * 0.65 + 0.35) return;
+    if (Math.abs(r.x - 0.5) < 1.65 && r.z < -6.2 && r.z > -13.2) return;
+    if (isOnIsland2Road(r.x + ESTATE.x, r.z + ESTATE.z, Math.max(r.sx, r.sz) * 0.62 + 0.3)) return;
+    addRock(r, 2500 + i * 5);
+  });
 
   // East rocky headland crag with cascading spring waterfall into the lake!
   const crag = { x: 11.1, z: -0.6 };
@@ -902,8 +972,11 @@ export function createEstate(detail = 1): EstateApi {
     const z = Math.sin(th) * RZ * e * u;
     const st = estStairLocal(x, z);
     if (st.d < 1.85 && st.t > -0.05 && st.t < 1.45) continue;
+    // Keep back-of-house fishing dock shoreline completely clear of mossy rim boulders!
+    if (Math.abs(x - 0.5) < 2.6 && z < -6.2) continue;
     const y = Math.max(estateHeight(x, z), -0.08);
     const rad = rng.range(0.48, 0.98);
+    if (isOnIsland2Road(x + ESTATE.x, z + ESTATE.z, rad * 0.72 + 0.3)) continue;
     const g = estateRockGeometry(3100 + i * 3, rad, rad * rng.range(0.5, 0.85), rad * rng.range(0.7, 1.0), 1, 1.25);
     const cAttr = g.attributes.color as THREE.BufferAttribute;
     const tv = new Float32Array(cAttr.count);
@@ -1052,10 +1125,23 @@ export function createEstate(detail = 1): EstateApi {
     makeWindow(house, x, 2.74, 1.866, 0.82, 0.82);
   }
   makeWindow(house, 0, 2.74, 1.866, 0.88, 0.82, 0, false, true);
-  const door = makeWindow(house, 0, 1.14, 1.87, 0.96, 1.58, 0, false, true);
+  // Warm dimly-lit foyer interior alcove directly behind the front doorway so opening the door reveals real depth!
+  const foyerMat = new THREE.MeshStandardMaterial({
+    color: "#3b2616",
+    emissive: new THREE.Color("#ff9d46"),
+    emissiveIntensity: 0.42,
+    roughness: 0.9,
+  });
+  box(house, 0.92, 1.54, 0.24, 0, 1.14, 1.75, foyerMat, false);
+
+  // Hinged front door pivoted from the LEFT jamb so it swings smoothly open/shut when the Keeper enters or exits!
+  const doorPivot = new THREE.Group();
+  doorPivot.position.set(-0.48, 1.14, 1.87);
+  const door = makeWindow(doorPivot, 0.48, 0, 0, 0.96, 1.58, 0, false, true);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), brass);
   knob.position.set(0.3, -0.05, 0.09);
   door.add(knob);
+  house.add(doorPivot);
   box(house, 1.68, 0.18, 0.88, 0, 0.3, 2.24, stone);
   box(house, 1.44, 0.15, 0.66, 0, 0.14, 2.7, pathStone);
 
@@ -1474,23 +1560,7 @@ export function createEstate(detail = 1): EstateApi {
   gardenLantern.add(gardenLanternLight);
   root.add(gardenLantern);
 
-  // Curved stepping-stone garden path around the front meadow connecting house to bridge side!
-  const pathPts = [
-    [-2.5, 2.2],
-    [-4.2, 1.3],
-    [-5.8, 0.9],
-    [-7.6, 0.8],
-    [-9.6, 1.1],
-    [-11.8, 1.4],
-  ];
-  for (const [px, pz] of pathPts) {
-    const py = estateHeight(px, pz);
-    const stn = new THREE.Mesh(new THREE.CylinderGeometry(rng.range(0.32, 0.44), rng.range(0.36, 0.48), 0.1, 7), pathStone);
-    stn.position.set(px, py + 0.02, pz);
-    stn.rotation.y = rng.range(0, TAU);
-    stn.receiveShadow = true;
-    root.add(stn);
-  }
+  // Stepping stones were upgraded & unified into worldLife.ts's continuous local village path (no duplicate overlap!).
 
   // Waterfront wooden pier with cross-bracing, bollards, rope coils & REAL PointLight!
   const dock = new THREE.Group();
@@ -1774,28 +1844,28 @@ export function createEstate(detail = 1): EstateApi {
     }
   };
 
-  // 1. Grand sculptural guardian tree behind the villa's west gable
+  // 1. Hero gnarled guardian tree shifted cleanly NORTH away from i2BridgeToHouse road!
   {
-    const bx = -4.35;
-    const bz = -1.85;
+    const bx = -4.65;
+    const bz = -3.1;
     const by = estateHeight(bx, bz) - 0.08;
     taperedTrunk(
-      [V(bx, by, bz), V(-4.75, by + 1.45, -1.75), V(-5.25, by + 2.75, -1.55), V(-5.1, by + 3.95, -1.35), V(-4.45, by + 4.85, -1.15)],
+      [V(bx, by, bz), V(-4.95, by + 1.45, -2.9), V(-5.35, by + 2.75, -2.55), V(-5.1, by + 3.95, -2.25), V(-4.45, by + 4.85, -1.95)],
       0.5,
       0.19,
       8,
       22,
       4.1
     );
-    taperedTrunk([V(-5.1, by + 3.85, -1.35), V(-6.25, by + 4.45, -1.05), V(-7.2, by + 4.75, -0.8)], 0.2, 0.065, 6, 14, 5.3);
-    taperedTrunk([V(-4.85, by + 4.15, -1.28), V(-3.8, by + 4.95, -1.2), V(-2.85, by + 5.35, -1.1)], 0.18, 0.06, 6, 14, 6.7);
-    taperedTrunk([V(-5.0, by + 3.95, -1.4), V(-5.25, by + 4.7, -2.35), V(-5.5, by + 5.05, -2.95)], 0.17, 0.055, 6, 12, 7.9);
+    taperedTrunk([V(-5.1, by + 3.85, -2.25), V(-6.25, by + 4.45, -1.85), V(-7.2, by + 4.75, -1.6)], 0.2, 0.065, 6, 14, 5.3);
+    taperedTrunk([V(-4.85, by + 4.15, -2.18), V(-3.8, by + 4.95, -1.9), V(-2.85, by + 5.35, -1.7)], 0.18, 0.06, 6, 14, 6.7);
+    taperedTrunk([V(-5.0, by + 3.95, -2.3), V(-5.25, by + 4.7, -3.15), V(-5.5, by + 5.05, -3.75)], 0.17, 0.055, 6, 12, 7.9);
 
-    addCanopy(-4.45, by + 5.35, -1.15, 1.75, 1.05, 1.45, 420, true);
-    addCanopy(-6.85, by + 4.9, -0.85, 1.5, 0.95, 1.25, 340, true);
-    addCanopy(-3.05, by + 5.55, -1.1, 1.35, 0.88, 1.15, 290, true);
-    addCanopy(-5.45, by + 5.15, -2.65, 1.35, 0.85, 1.15, 270);
-    addCanopy(-5.55, by + 4.45, -0.25, 1.3, 0.82, 1.1, 250);
+    addCanopy(-4.45, by + 5.35, -1.95, 1.75, 1.05, 1.45, 420, true);
+    addCanopy(-6.85, by + 4.9, -1.65, 1.5, 0.95, 1.25, 340, true);
+    addCanopy(-3.05, by + 5.55, -1.7, 1.35, 0.88, 1.15, 290, true);
+    addCanopy(-5.45, by + 5.15, -3.45, 1.35, 0.85, 1.15, 270);
+    addCanopy(-5.55, by + 4.45, -1.05, 1.3, 0.82, 1.1, 250);
   }
 
   // 2. Sculpted secondary garden trees
@@ -1820,7 +1890,7 @@ export function createEstate(detail = 1): EstateApi {
   };
 
   addGardenTree(8.35, -2.25, 4.1, 0.5, 0.15, 1.72, 19.2);
-  addGardenTree(3.15, -4.95, 3.85, -0.25, 0.2, 1.6, 31.4);
+  addGardenTree(1.9, -5.85, 3.85, -0.25, 0.15, 1.6, 31.4);
   addGardenTree(6.95, 3.55, 3.2, 0.35, 0.25, 1.38, 57.1);
 
   // 3. Weeping Willow leaning gracefully over the boat cove! (with animated curtain fronds)
@@ -1892,11 +1962,12 @@ export function createEstate(detail = 1): EstateApi {
   willowMesh.instanceMatrix.needsUpdate = true;
   root.add(willowMesh);
 
-  // 4. Bamboo Grove behind the villa's east rear garden!
+  // 4. Bamboo Grove behind the villa's east rear garden (strictly clear of EVERY path!)
   const bambooCulms: { x: number; y: number; z: number; h: number; leanX: number; leanZ: number }[] = [];
-  for (let i = 0; i < 20; i++) {
-    const bx = rng.range(5.4, 9.6);
+  for (let i = 0; i < 24; i++) {
+    const bx = rng.range(5.4, 9.8);
     const bz = rng.range(-5.2, -1.8);
+    if (isOnIsland2Road(bx + ESTATE.x, bz + ESTATE.z, 0.78)) continue;
     const by = estateHeight(bx, bz);
     if (by < 0.25) continue;
     const h = rng.range(3.8, 6.2);
@@ -2220,7 +2291,17 @@ export function createEstate(detail = 1): EstateApi {
   let lastRopeT = -1;
 
   /* ------------------------------ animation ------------------------------ */
-  function update(time: number, seasonW: number[], lantern: number, wind: number, wetness: number, growth = 1) {
+  function update(
+    time: number,
+    seasonW: number[],
+    lantern: number,
+    wind: number,
+    wetness: number,
+    growth = 1,
+    sampanPos?: THREE.Vector4,
+    lanternBoost = 0,
+    doorOpen = 0
+  ) {
     const dt = clamp(time - lastT, 0, 0.05);
     lastT = time;
     estateTime.value = time;
@@ -2244,7 +2325,7 @@ export function createEstate(detail = 1): EstateApi {
     houseLight.intensity = litFlicker * 10.5;
     porchLight.intensity = litFlicker * 4.2;
     teaLight.intensity = litFlicker * 4.8;
-    gardenLanternLight.intensity = litFlicker * 3.8;
+    gardenLanternLight.intensity = (litFlicker + lanternBoost * 1.15) * 3.8;
     dockLanternLight.intensity = litFlicker * 4.6;
     bowLampLight.intensity = litFlicker * 2.6;
 
@@ -2254,8 +2335,13 @@ export function createEstate(detail = 1): EstateApi {
     }
     dockLantern.rotation.z = Math.sin(time * 0.72 + 0.8) * 0.03 * wind;
     bowLanternPivot.rotation.z = Math.sin(time * 1.2 + 0.5) * 0.065 * wind;
+    // Animate real hinged front door swing + gently part noren curtains as the Keeper walks inside/out!
+    const dAmt = clamp(doorOpen, 0, 1);
+    doorPivot.rotation.y = -dAmt * Math.PI * 0.62;
+    foyerMat.emissiveIntensity = 0.25 + lit * 0.72 + dAmt * 0.55;
     for (let i = 0; i < norenPanels.length; i++) {
-      norenPanels[i].rotation.x = Math.abs(Math.sin(time * 1.15 + i * 0.85)) * 0.14 * wind + 0.03;
+      norenPanels[i].rotation.x = Math.abs(Math.sin(time * 1.15 + i * 0.85)) * 0.14 * wind + 0.03 + (i === 1 ? dAmt * 0.34 : 0);
+      norenPanels[i].rotation.z = (i - 1) * dAmt * 0.22;
     }
     chimeGroup.rotation.z = Math.sin(time * 1.85) * 0.12 * wind;
     chimeGroup.rotation.x = Math.cos(time * 1.35) * 0.07 * wind;
@@ -2306,10 +2392,22 @@ export function createEstate(detail = 1): EstateApi {
       lastRopeT = time;
     }
 
-    // Subtle perched egret breathing & head-turn motion
-    egNeck.rotation.y = Math.sin(time * 0.36) * 0.45 + Math.sin(time * 0.14) * 0.2;
-    egNeck.rotation.x = Math.sin(time * 0.62) * 0.06;
-    egBody.scale.y = 1.0 + Math.sin(time * 1.45) * 0.025;
+    // Living perched egret: tracks passing sampan, occasional shallow water strike & dusk resting tuck!
+    const egWorldX = ESTATE.x - 2.8;
+    const egWorldZ = ESTATE.z + 7.2;
+    const dBoatEg = sampanPos ? Math.hypot(sampanPos.x - egWorldX, sampanPos.y - egWorldZ) : 99;
+    const alert = smoothstep(9.5, 4.2, dBoatEg);
+    const strikeCyc = (time * 0.14) % 1.0;
+    const strikeDip = strikeCyc > 0.86 && strikeCyc < 0.94 && lantern < 0.4 && alert < 0.3
+      ? Math.sin(((strikeCyc - 0.86) / 0.08) * Math.PI)
+      : 0;
+    const tuck = smoothstep(0.35, 0.85, lantern) * (1 - alert);
+    const lookBoat = sampanPos ? Math.atan2(sampanPos.x - egWorldX, sampanPos.y - egWorldZ) - egret.rotation.y : 0;
+    const scanYaw = Math.sin(time * 0.36) * 0.42 + Math.sin(time * 0.14) * 0.18;
+    egNeck.rotation.y = lerp(scanYaw, clamp(lookBoat, -1.0, 1.0), alert);
+    egNeck.rotation.x = lerp(Math.sin(time * 0.62) * 0.06, -0.35, tuck) + strikeDip * 0.85 - alert * 0.14;
+    egBody.rotation.x = -0.25 + strikeDip * 0.42 - alert * 0.08;
+    egBody.scale.y = 1.0 + Math.sin(time * 1.45) * 0.025 + alert * 0.03;
 
     // Lily pads bobbing
     for (let i = 0; i < padCount; i++) {

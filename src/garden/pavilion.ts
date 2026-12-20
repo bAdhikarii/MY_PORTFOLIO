@@ -13,7 +13,7 @@ import { islandHeight } from "./terrain";
 export interface PavilionApi {
   group: THREE.Group;
   eaveCorners: THREE.Vector3[];
-  update(time: number, lantern: number, wind: number): void;
+  update(time: number, lantern: number, wind: number, lanternBoost?: number): void;
   setWetness(wetness: number): void;
 }
 
@@ -500,12 +500,12 @@ export function createPavilion(): PavilionApi {
   }
 
   /* ---------------- animation ---------------- */
-  function update(time: number, lantern: number, wind: number) {
+  function update(time: number, lantern: number, wind: number, lanternBoost = 0) {
     const lit = clamp(lantern, 0, 1.4);
-    lanternMat.emissiveIntensity = 0.05 + lit * 1.35;
-    glowMat.emissiveIntensity = 0.05 + lit * 1.1;
-    pavLight.intensity = lit * 5.5;
-    slLight.intensity = lit * 3.2;
+    lanternMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.7) * 1.35;
+    glowMat.emissiveIntensity = 0.05 + (lit + lanternBoost * 0.85) * 1.1;
+    pavLight.intensity = (lit + lanternBoost * 0.65) * 5.5;
+    slLight.intensity = (lit + lanternBoost * 1.25) * 3.2;
     hanger.rotation.z = Math.sin(time * 0.7) * 0.035 * wind;
     hanger.rotation.x = Math.sin(time * 0.55 + 1.3) * 0.025 * wind;
     for (const b of bells) {

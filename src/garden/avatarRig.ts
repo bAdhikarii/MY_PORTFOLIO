@@ -1,0 +1,311 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clamp, lerp } from "./utils";
+
+/**
+ * Loads the compressed Ready Player Me / Mixamo-rigged human avatar
+ * (`./models/keeper.glb`, 67 bones + ARKit blink/smile morph targets) and
+ * exposes character-space damped bone driving + real bone prop sockets.
+ */
+
+export interface AvatarPose {
+  hipsOffsetY: number; // delta relative to standing rest hip height (meters)
+  hipsYaw: number;
+  hipsRoll: number;
+  torsoX: number;
+  torsoY: number;
+  headX: number;
+  headY: number;
+  legLHipX: number;
+  legRHipX: number;
+  legLHipZ: number;
+  legRHipZ: number;
+  legLKneeX: number;
+  legRKneeX: number;
+  legLAnkleX: number;
+  legRAnkleX: number;
+  armLShX: number;
+  armLShY: number;
+  armLShZ: number;
+  armLElX: number;
+  armRShX: number;
+  armRShY: number;
+  armRShZ: number;
+  armRElX: number;
+  gripL: number; // 0..1 finger curl
+  gripR: number;
+  smile: number; // 0..1 facial smile morph
+}
+
+interface BoneRecord {
+  bone: THREE.Object3D;
+  restLocalQ: THREE.Quaternion;
+  invRestWorldQ: THREE.Quaternion;
+  restLocalPos: THREE.Vector3;
+}
+
+export interface AvatarRig {
+  root: THREE.Group;
+  isReady: () => boolean;
+  onReady: (cb: () => void) => void;
+  createBoneSocket: (boneName: string, offset?: THREE.Vector3) => THREE.Group | null;
+  getBoneWorldPosition: (boneName: string, out: THREE.Vector3) => boolean;
+  applyPose: (pose: AvatarPose, time: number, dt: number) => void;
+}
+
+const AX_X = new THREE.Vector3(1, 0, 0);
+const AX_Y = new THREE.Vector3(0, 1, 0);
+const AX_Z = new THREE.Vector3(0, 0, 1);
+
+const FINGER_NAMES = ["Index", "Middle", "Ring", "Pinky"];
+
+export function createAvatarRig(url = "./models/keeper.glb", targetHeight = 1.69): AvatarRig {
+  const root = new THREE.Group();
+  root.name = "keeper-glb-avatar";
+  root.visible = false;
+
+  const bones = new Map<string, BoneRecord>();
+  const morphMeshes: Array<{ mesh: THREE.Mesh; dict: Record<string, number> }> = [];
+  let ready = false;
+  let readyCbs: Array<() => void> = [];
+  let modelScale = 1;
+  let baseHipsY = 0;
+
+  // Measured at load: how many radians to lower Left/Right arms from A-pose to relaxed sides
+  let restArmDropL = 0;
+  let restArmDropR = 0;
+
+  // Reusable scratch math (zero per-frame allocations!)
+  const qChar = new THREE.Quaternion();
+  const qTmp = new THREE.Quaternion();
+  const qLocalDelta = new THREE.Quaternion();
+  const vAxis = new THREE.Vector3();
+  const vDir = new THREE.Vector3();
+  const vP = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+
+  // Blinking state
+  let nextBlinkT = 2.8;
+  let blinkVal = 0;
+
+  function applyCharEuler(name: string, rx: number, ry: number, rz: number) {
+    const rec = bones.get(name);
+    if (!rec) return;
+    // Compose character-space delta quaternion in Y -> X -> Z order
+    qChar.identity();
+    if (ry !== 0) {
+      qTmp.setFromAxisAngle(AX_Y, ry);
+      qChar.multiply(qTmp);
+    }
+    if (rx !== 0) {
+      qTmp.setFromAxisAngle(AX_X, rx);
+      qChar.multiply(qTmp);
+    }
+    if (rz !== 0) {
+      qTmp.setFromAxisAngle(AX_Z, rz);
+      qChar.multiply(qTmp);
+    }
+    // Convert character-space delta into bone's local rest axis space:
+    //   deltaLocal = restWorldQ^-1 * qChar * restWorldQ
+    // For axis-angle efficiency, conjugate the quaternion directly!
+    qLocalDelta.copy(rec.invRestWorldQ).multiply(qChar);
+    qTmp.copy(rec.invRestWorldQ).invert();
+    qLocalDelta.multiply(qTmp);
+    rec.bone.quaternion.copy(rec.restLocalQ).multiply(qLocalDelta);
+  }
+
+  function applyFingerCurl(side: "Left" | "Right", curl: number) {
+    const amt = clamp(curl, 0, 1);
+    const sign = side === "Left" ? 1 : -1;
+    for (const f of FINGER_NAMES) {
+      for (const seg of ["1", "2", "3"]) {
+        const rec = bones.get(`${side}Hand${f}${seg}`);
+        if (!rec) continue;
+        // Curl inward around local Z/X depending on palm orientation — gentle curl toward palm
+        vAxis.set(0, 0, sign).applyQuaternion(rec.invRestWorldQ);
+        qLocalDelta.setFromAxisAngle(vAxis, amt * (seg === "1" ? 0.65 : 0.85));
+        rec.bone.quaternion.copy(rec.restLocalQ).multiply(qLocalDelta);
+      }
+    }
+  }
+
+  function setMorph(key: string, weight: number) {
+    for (const { mesh, dict } of morphMeshes) {
+      const idx = dict[key];
+      if (idx !== undefined && mesh.morphTargetInfluences) {
+        mesh.morphTargetInfluences[idx] = weight;
+      }
+    }
+  }
+
+  const loader = new GLTFLoader();
+  loader.load(
+    url,
+    (gltf) => {
+      const scene = gltf.scene;
+      scene.updateMatrixWorld(true);
+
+      // Compute exact mesh height & ground soles to y = 0.000
+      const box = new THREE.Box3().setFromObject(scene);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      modelScale = size.y > 0.2 ? targetHeight / size.y : 1;
+      scene.scale.setScalar(modelScale);
+      scene.position.y = -box.min.y * modelScale;
+      root.add(scene);
+      root.updateMatrixWorld(true);
+
+      scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          m.frustumCulled = false;
+          m.userData.pick = "keeper";
+          // Collect ARKit blink/smile morph meshes
+          if (m.morphTargetDictionary && m.morphTargetInfluences) {
+            morphMeshes.push({ mesh: m, dict: m.morphTargetDictionary });
+          }
+          // Slightly soften specular sheen on clothing/skin to match the garden's warm lighting
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          for (const mat of mats) {
+            if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+              const sm = mat as THREE.MeshStandardMaterial;
+              if (m.name.includes("Outfit") || m.name.includes("Hair")) {
+                sm.roughness = Math.max(sm.roughness, 0.72);
+              }
+            }
+          }
+        }
+        if (obj.name) {
+          const qW = new THREE.Quaternion();
+          obj.getWorldQuaternion(qW);
+          bones.set(obj.name, {
+            bone: obj,
+            restLocalQ: obj.quaternion.clone(),
+            invRestWorldQ: qW.invert(),
+            restLocalPos: obj.position.clone(),
+          });
+        }
+      });
+
+      const hips = bones.get("Hips");
+      if (hips) baseHipsY = hips.restLocalPos.y;
+
+      // Measure A-pose arm splay angle so resting hands hang relaxed close to hips!
+      const la = bones.get("LeftArm");
+      const lf = bones.get("LeftForeArm");
+      if (la && lf) {
+        la.bone.getWorldPosition(vP);
+        lf.bone.getWorldPosition(vC);
+        vDir.copy(vC).sub(vP).normalize();
+        const angleFromDown = Math.atan2(vDir.x, -vDir.y); // positive if splayed outward (+X)
+        restArmDropL = -Math.max(0, angleFromDown - 0.14);
+      }
+      const ra = bones.get("RightArm");
+      const rf = bones.get("RightForeArm");
+      if (ra && rf) {
+        ra.bone.getWorldPosition(vP);
+        rf.bone.getWorldPosition(vC);
+        vDir.copy(vC).sub(vP).normalize();
+        const angleFromDown = Math.atan2(-vDir.x, -vDir.y); // positive if splayed outward (-X)
+        restArmDropR = Math.max(0, angleFromDown - 0.14);
+      }
+
+      ready = true;
+      root.visible = true;
+      for (const cb of readyCbs) cb();
+      readyCbs = [];
+    },
+    undefined,
+    (err) => {
+      console.warn("[avatarRig] Failed to load keeper.glb — staying on procedural rig.", err);
+    }
+  );
+
+  /** Creates a child socket aligned to character-space (+Z forward, +Y up, meter scale) inside any GLB bone. */
+  function createBoneSocket(boneName: string, offset?: THREE.Vector3): THREE.Group | null {
+    const rec = bones.get(boneName);
+    if (!rec) return null;
+    const socket = new THREE.Group();
+    socket.name = `socket-${boneName}`;
+    // Cancel bone's rest world rotation so attached props sit upright (+Y) facing forward (+Z)
+    socket.quaternion.copy(rec.invRestWorldQ);
+    socket.scale.setScalar(1 / modelScale);
+    if (offset) {
+      socket.position.copy(offset).multiplyScalar(1 / modelScale).applyQuaternion(rec.invRestWorldQ);
+    }
+    rec.bone.add(socket);
+    return socket;
+  }
+
+  function getBoneWorldPosition(boneName: string, out: THREE.Vector3): boolean {
+    const rec = bones.get(boneName);
+    if (!rec) return false;
+    rec.bone.getWorldPosition(out);
+    return true;
+  }
+
+  function applyPose(pose: AvatarPose, time: number, dt: number) {
+    if (!ready) return;
+
+    // 1. Hips position offset (walking bob, stair crouch, veranda sitting!)
+    const hips = bones.get("Hips");
+    if (hips) {
+      hips.bone.position.y = baseHipsY + pose.hipsOffsetY / modelScale;
+    }
+    applyCharEuler("Hips", 0, pose.hipsYaw, pose.hipsRoll);
+
+    // 2. Spine distributed smoothly across 3 vertebrae for natural organic posture!
+    applyCharEuler("Spine", pose.torsoX * 0.35, pose.torsoY * 0.3, 0);
+    applyCharEuler("Spine1", pose.torsoX * 0.35, pose.torsoY * 0.35, 0);
+    applyCharEuler("Spine2", pose.torsoX * 0.3, pose.torsoY * 0.35, 0);
+
+    // 3. Neck + Head gaze tracking
+    applyCharEuler("Neck", pose.headX * 0.4, pose.headY * 0.35, 0);
+    applyCharEuler("Head", pose.headX * 0.6, pose.headY * 0.65, 0);
+
+    // 4. Legs (character-space X: negative = forward swing, positive = backward/knee bend)
+    applyCharEuler("LeftUpLeg", pose.legLHipX, 0, pose.legLHipZ);
+    applyCharEuler("RightUpLeg", pose.legRHipX, 0, pose.legRHipZ);
+    applyCharEuler("LeftLeg", pose.legLKneeX, 0, 0);
+    applyCharEuler("RightLeg", pose.legRKneeX, 0, 0);
+    applyCharEuler("LeftFoot", pose.legLAnkleX, 0, 0);
+    applyCharEuler("RightFoot", pose.legRAnkleX, 0, 0);
+
+    // 5. Arms (relaxed A-pose correction baked in cleanly!)
+    applyCharEuler("LeftArm", pose.armLShX, pose.armLShY, restArmDropL + pose.armLShZ * 0.6);
+    applyCharEuler("RightArm", pose.armRShX, pose.armRShY, restArmDropR + pose.armRShZ * 0.6);
+    applyCharEuler("LeftForeArm", pose.armLElX, 0, 0);
+    applyCharEuler("RightForeArm", pose.armRElX, 0, 0);
+
+    // 6. Real finger curls for gripping oar, rod, ladle, broom, firewood, teacup!
+    applyFingerCurl("Left", pose.gripL);
+    applyFingerCurl("Right", pose.gripR);
+
+    // 7. Natural periodic eye blink + warm greeting smile morphs
+    if (time >= nextBlinkT) {
+      blinkVal = 1.0;
+      nextBlinkT = time + 2.9 + ((Math.sin(time * 13.7) * 0.5 + 0.5) * 2.4);
+    } else {
+      blinkVal = lerp(blinkVal, 0, 1 - Math.exp(-16 * dt));
+    }
+    setMorph("eyeBlinkLeft", blinkVal);
+    setMorph("eyeBlinkRight", blinkVal);
+    setMorph("mouthSmile", pose.smile);
+    setMorph("mouthSmileLeft", pose.smile);
+    setMorph("mouthSmileRight", pose.smile);
+  }
+
+  return {
+    root,
+    isReady: () => ready,
+    onReady: (cb) => {
+      if (ready) cb();
+      else readyCbs.push(cb);
+    },
+    createBoneSocket,
+    getBoneWorldPosition,
+    applyPose,
+  };
+}

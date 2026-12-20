@@ -119,6 +119,80 @@ export function stairLocal(x: number, z: number) {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Shared Village Road Network (keeps grass, shrubs & flowers clear!) */
+/* ------------------------------------------------------------------ */
+
+export const VILLAGE_ROADS = {
+  /** Main Island (I1): Moon Bridge west abutment -> Monastery / Pavilion front plinth (bridge side ONLY!). */
+  i1BridgeToPavilion: [
+    [10.55, -2.35],
+    [9.45, -1.65],
+    [7.9, -1.35],
+    [6.35, -1.45],
+    [5.95, -0.15],
+    [4.8, 0.65],
+    [3.4, 0.45],
+    [2.35, 0.15],
+  ] as [number, number][],
+  /** Island 2: Moon Bridge east abutment -> north of herb garden & tsukubai -> Villa House front door! */
+  i2BridgeToHouse: [
+    [17.45, -5.85],
+    [19.0, -5.95],
+    [21.2, -6.15],
+    [23.5, -6.45],
+    [25.6, -6.95],
+    [27.7, -7.0],
+    [29.35, -6.35],
+    [30.93, -5.96],
+  ] as [number, number][],
+  /** Island 2: Villa House front porch -> East Tea Veranda -> Waterfall Overlook bench! */
+  i2HouseToWaterfall: [
+    [30.93, -5.96],
+    [32.6, -5.8],
+    [34.01, -6.11],
+    [36.4, -6.2],
+    [38.8, -6.7],
+    [40.6, -8.2],
+    [40.8, -10.2],
+  ] as [number, number][],
+  /** Island 2: Curves cleanly behind east tea wing straight DOWN to the BACK-OF-HOUSE Fishing Dock lip (31.7, -16.7)! */
+  i2HouseToBackDock: [
+    [36.4, -6.2],
+    [37.2, -9.2],
+    [36.8, -12.9],
+    [34.6, -15.2],
+    [32.4, -16.4],
+    [31.7, -16.7],
+  ] as [number, number][],
+};
+
+function distToPolyline(x: number, z: number, pts: [number, number][]): number {
+  let minD = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len2 = dx * dx + dz * dz;
+    const t = len2 > 0 ? clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1) : 0;
+    const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+export function isOnIsland1Road(x: number, z: number, margin = 0): boolean {
+  return distToPolyline(x, z, VILLAGE_ROADS.i1BridgeToPavilion) < 0.78 + margin;
+}
+
+export function isOnIsland2Road(worldX: number, worldZ: number, margin = 0): boolean {
+  if (distToPolyline(worldX, worldZ, VILLAGE_ROADS.i2BridgeToHouse) < 0.78 + margin) return true;
+  if (distToPolyline(worldX, worldZ, VILLAGE_ROADS.i2HouseToWaterfall) < 0.58 + margin) return true;
+  if (distToPolyline(worldX, worldZ, VILLAGE_ROADS.i2HouseToBackDock) < 0.56 + margin) return true;
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Seasonal foliage palettes                                          */
 /* ------------------------------------------------------------------ */
 
