@@ -296,6 +296,99 @@ body {
   background: #fff;
   border: none;
 }
+/* ---------- compact controls on phones & touch landscape ---------- */
+@media (max-width: 640px), (max-height: 450px) and (pointer: coarse) {
+  .isle-app .tools {
+    font-size: 12px;
+  }
+  .isle-app .switches {
+    gap: 2px;
+  }
+  .isle-app .switches button {
+    width: 38px;
+    height: 38px;
+  }
+  .isle-app .switches svg {
+    width: 19px;
+    height: 19px;
+  }
+  .isle-app .switches [data-sound] svg {
+    width: 17px;
+    height: 17px;
+  }
+  .isle-app #atmosphere {
+    bottom: 48px;
+    width: min(302px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+    padding: 11px 13px 13px;
+    border-radius: 17px;
+  }
+  .isle-app #atmosphere b {
+    font-size: 13px;
+  }
+  .isle-app .panel-head {
+    margin: 0 -6px 5px 0;
+  }
+  .isle-app .panel-head time {
+    margin-left: 8px;
+  }
+  .isle-app .panel-head button {
+    width: 30px;
+    height: 30px;
+  }
+  .isle-app .panel-head button svg {
+    width: 15px;
+    height: 15px;
+  }
+  .isle-app .times,
+  .isle-app .seasons,
+  .isle-app .weathers {
+    gap: 2px;
+    margin-inline: -3px;
+  }
+  .isle-app .times button,
+  .isle-app .seasons button {
+    height: 30px;
+  }
+  .isle-app .times {
+    margin-bottom: 3px;
+  }
+  .isle-app .seasons {
+    margin-block: 2px 11px;
+  }
+  .isle-app .weathers {
+    margin-top: 8px;
+  }
+  .isle-app .weathers button {
+    height: 46px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .isle-app .weathers svg {
+    width: 17px;
+    height: 17px;
+  }
+  .isle-app .quality {
+    gap: 2px;
+    padding-top: 10px;
+    margin-top: 12px;
+  }
+  .isle-app .quality b {
+    min-width: 48px;
+  }
+  .isle-app .quality button {
+    height: 30px;
+  }
+  .isle-app .mix {
+    margin-top: 6px;
+  }
+  .isle-app .mix label {
+    gap: 10px;
+    height: 30px;
+  }
+  .isle-app .mix label span {
+    min-width: 44px;
+  }
+}
 @media (max-width: 365px) {
   .isle-app #atmosphere {
     padding-inline: 12px;
