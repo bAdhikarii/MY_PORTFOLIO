@@ -107,11 +107,11 @@ interface Koi {
   scale: number;
 }
 
-export function createFauna(opts: { sources: Pad[] }): FaunaApi {
+export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z: number) => void }): FaunaApi {
   const group = new THREE.Group();
   group.name = "fauna";
   const rng = new Rng(9090);
-  const leafSources = opts.sources.filter((p) => p.y > 3.2).slice(0, 22);
+  const leafSources = opts.sources.filter((p) => p.y > 2.8);
   const emitPads = leafSources.length ? leafSources : opts.sources;
 
   /* ------------------------------------------------------------------ */
@@ -172,6 +172,8 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
     { cx: -0.2, cz: 0.3, rx: 15.2, rz: 11.3, theta0: 4.35, speed: 0.068, dir: 1, scale: 1.05 },
     { cx: ESTATE.x, cz: ESTATE.z, rx: 16.85, rz: 11.95, theta0: 1.75, speed: 0.082, dir: 1, scale: 1.12 },
     { cx: ESTATE.x, cz: ESTATE.z, rx: 17.45, rz: 12.4, theta0: 2.85, speed: 0.068, dir: -1, scale: 0.98 },
+    { cx: ESTATE.x, cz: ESTATE.z, rx: 16.4, rz: 11.6, theta0: 4.1, speed: 0.09, dir: 1, scale: 0.92 },
+    { cx: ESTATE.x, cz: ESTATE.z, rx: 17.1, rz: 12.1, theta0: 0.4, speed: 0.078, dir: 1, scale: 1.06 },
   ];
   koiParams.forEach((p, i) => {
     const g = new THREE.Group();
@@ -198,34 +200,45 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
   });
 
   /* ------------------------------------------------------------------ */
-  /*  Drifting motes / fireflies                                         */
+  /*  Drifting motes / pulsing clustered fireflies                       */
   /* ------------------------------------------------------------------ */
-  const motesCount = 135;
+  const motesCount = 175;
   const motesGeo = new THREE.BufferGeometry();
   const motesPos = new Float32Array(motesCount * 3);
   const motesCol = new Float32Array(motesCount * 3);
-  const motesSeed: { bx: number; by: number; bz: number; ax: number; ay: number; az: number; ph: number; sp: number }[] = [];
+  const motesBaseCol: THREE.Color[] = [];
+  const motesSeed: { bx: number; by: number; bz: number; ax: number; ay: number; az: number; ph: number; sp: number; blink: number }[] = [];
   {
-    const warm = [new THREE.Color("#ffe3b0"), new THREE.Color("#f6d28a"), new THREE.Color("#fff1d6")];
+    const warm = [new THREE.Color("#ffe38a"), new THREE.Color("#c8ff78"), new THREE.Color("#ffd06b"), new THREE.Color("#fff1c6")];
     for (let i = 0; i < motesCount; i++) {
-      const onEstate = i % 3 === 0;
-      const bx = onEstate ? ESTATE.x + rng.range(-13.5, 13.5) : rng.range(-14, 14);
-      const by = rng.range(0.6, 10.5);
-      const bz = onEstate ? ESTATE.z + rng.range(-9.5, 9.5) : rng.range(-8, 10);
+      let bx: number, by: number, bz: number;
+      if (i < 55) {
+        // Clustered low near the moon bridge, cove channel, reeds & boat pier!
+        bx = rng.range(9.0, 23.5);
+        by = rng.range(0.45, 3.2);
+        bz = rng.range(-5.8, 10.5);
+      } else {
+        const onEstate = i % 2 === 0;
+        bx = onEstate ? ESTATE.x + rng.range(-13.5, 13.5) : rng.range(-14, 14);
+        by = rng.range(0.6, 10.5);
+        bz = onEstate ? ESTATE.z + rng.range(-9.5, 9.5) : rng.range(-8, 10);
+      }
       motesSeed.push({
         bx,
         by,
         bz,
-        ax: rng.range(0.25, 1.1),
-        ay: rng.range(0.15, 0.6),
-        az: rng.range(0.25, 1.0),
+        ax: rng.range(0.25, 1.15),
+        ay: rng.range(0.15, 0.58),
+        az: rng.range(0.25, 1.05),
         ph: rng.range(0, TAU),
         sp: rng.range(0.18, 0.55),
+        blink: rng.range(0.9, 2.4),
       });
       motesPos[i * 3] = bx;
       motesPos[i * 3 + 1] = by;
       motesPos[i * 3 + 2] = bz;
-      const c = warm[i % 3];
+      const c = warm[i % warm.length];
+      motesBaseCol.push(c);
       motesCol[i * 3] = c.r;
       motesCol[i * 3 + 1] = c.g;
       motesCol[i * 3 + 2] = c.b;
@@ -391,8 +404,29 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
   /* ------------------------------------------------------------------ */
   /*  Update                                                             */
   /* ------------------------------------------------------------------ */
+  let leapTimer = 6.5;
+  let leapProgress = -1;
+  let leapIdx = 0;
+  let splashedThisLeap = false;
+
   function update(a: FaunaArgs) {
     const { time, dt, seasonW } = a;
+
+    // Occasional graceful koi leap/breach with ripple splash!
+    if (leapProgress < 0) {
+      leapTimer -= dt;
+      if (leapTimer <= 0 && a.snow < 0.15) {
+        leapIdx = Math.floor(rng.next() * kois.length);
+        leapProgress = 0;
+        splashedThisLeap = false;
+      }
+    } else {
+      leapProgress += dt * 1.15;
+      if (leapProgress >= 1.0) {
+        leapProgress = -1;
+        leapTimer = 9.0 + rng.range(2.0, 9.0);
+      }
+    }
 
     // koi
     for (let i = 0; i < kois.length; i++) {
@@ -401,12 +435,22 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
       const wob = Math.sin(th * 2 + f.ph) * 0.24;
       const x = f.cx + Math.cos(th) * (f.rx + wob);
       const z = f.cz + Math.sin(th) * (f.rz + wob * 0.7) + Math.sin(time * 0.4 + f.ph) * 0.18;
-      // Cruise just below the clear shallow shelf so bodies & wakes read clearly
-      const y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05;
+      let y = -0.22 + Math.sin(time * 0.95 + f.ph) * 0.05;
+      let pitch = 0;
+      if (i === leapIdx && leapProgress >= 0) {
+        const arc = Math.sin(leapProgress * Math.PI);
+        y += arc * 0.92;
+        pitch = -Math.cos(leapProgress * Math.PI) * 0.65;
+        if (leapProgress > 0.85 && !splashedThisLeap) {
+          splashedThisLeap = true;
+          opts.onKoiSplash?.(x, z);
+        }
+      }
       f.g.position.set(x, y, z);
       const dx = -Math.sin(th) * f.rx * f.dir;
       const dz = Math.cos(th) * f.rz * f.dir;
       const heading = Math.atan2(dx, dz);
+      f.g.rotation.x = pitch;
       f.g.rotation.y = heading;
       f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
       const swim = time * 5.2 + f.ph;
@@ -414,11 +458,12 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
       f.body.rotation.y = Math.sin(swim + 1.35) * 0.085;
       f.pectL.rotation.y = 0.22 + Math.sin(swim * 0.5) * 0.16;
       f.pectR.rotation.y = -(0.22 + Math.sin(swim * 0.5 + 0.3) * 0.16);
-      koiStates[i].set(x, z, Math.sin(heading), Math.cos(heading));
+      if (i < koiStates.length) koiStates[i].set(x, z, Math.sin(heading), Math.cos(heading));
     }
 
-    // motes / fireflies
+    // motes / pulsing fireflies
     const mPos = motesGeo.attributes.position as THREE.BufferAttribute;
+    const mCol = motesGeo.attributes.color as THREE.BufferAttribute;
     for (let i = 0; i < motesCount; i++) {
       const m = motesSeed[i];
       mPos.setXYZ(
@@ -427,10 +472,14 @@ export function createFauna(opts: { sources: Pad[] }): FaunaApi {
         m.by + Math.sin(time * m.sp * 0.8 + m.ph * 1.4) * m.ay,
         m.bz + Math.cos(time * m.sp * 0.9 + m.ph) * m.az
       );
+      const pulse = lerp(0.85, Math.pow(Math.max(0, Math.sin(time * m.blink + m.ph)), 2.2) * 1.25 + 0.15, a.night);
+      const bc = motesBaseCol[i];
+      mCol.setXYZ(i, bc.r * pulse, bc.g * pulse, bc.b * pulse);
     }
     mPos.needsUpdate = true;
-    motesMat.opacity = clamp(0.16 + a.night * 0.46 - a.rain * 0.18, 0.06, 0.7);
-    motesMat.size = lerp(0.13, 0.19, a.night);
+    mCol.needsUpdate = true;
+    motesMat.opacity = clamp(0.16 + a.night * 0.58 - a.rain * 0.18, 0.06, 0.85);
+    motesMat.size = lerp(0.13, 0.24, a.night);
 
     // petals
     const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.42 + seasonW[2] * 0.22, 0, 1);

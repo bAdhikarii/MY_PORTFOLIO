@@ -23,6 +23,7 @@ import { createFauna } from "./fauna";
 import { createBirds } from "./birds";
 import { createRain } from "./rain";
 import { createLilies } from "./lilies";
+import { createWorldLife } from "./worldLife";
 import { Foreground } from "./foreground";
 
 export interface GardenCallbacks {
@@ -156,12 +157,21 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   estate.house.traverse((o: any) => {
     if (o.isMesh) o.userData.pick = "house";
   });
+  estate.boat.traverse((o: any) => {
+    if (o.isMesh) o.userData.pick = "boat";
+  });
+  estate.dock.traverse((o: any) => {
+    if (o.isMesh) o.userData.pick = "boat";
+  });
 
   const flora = createFlora(detail);
   scene.add(flora.group);
   const blooms = createBlooms(detail);
   scene.add(blooms.group);
-  const fauna = createFauna({ sources: flora.sources });
+  const fauna = createFauna({
+    sources: [...flora.sources, ...estate.sources],
+    onKoiSplash: (x, z) => spawnRipple(x, z, 0.72),
+  });
   scene.add(fauna.group);
   const birds = createBirds();
   scene.add(birds.group);
@@ -169,6 +179,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(rain.group);
   const lilies = createLilies(detail);
   scene.add(lilies.group);
+  const worldLife = createWorldLife(detail);
+  scene.add(worldLife.group);
 
   const sky = createSky();
   scene.add(sky.mesh);
@@ -431,6 +443,13 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         }
         return;
       }
+      if (kind === "boat") {
+        estate.pokeBoat();
+        spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
+        spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
+        cbs.onWater?.(0.75);
+        return;
+      }
       if (kind === "house") {
         cbs.onHall?.();
         toggleHouseFocus();
@@ -658,6 +677,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       mist: atmo.mist,
       foamColor,
       koiStates: fauna.koiStates,
+      boatStates: [estate.boatState, ...worldLife.wakeStates],
+      houseLanternPos: estate.houseLanternWorld,
+      dockLanternPos: estate.dockLanternWorld,
+      bridgeLanternPos: worldLife.bridgeLanternWorld,
+      waterfallPos: estate.waterfallWorld,
     });
 
     const lightKey = `${atmo.lightDir.x.toFixed(4)},${atmo.lightDir.y.toFixed(4)},${atmo.lightDir.z.toFixed(4)}`;
@@ -716,6 +740,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
     estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth);
+    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, effectiveWet, atmo.daylight);
 
     fauna.update({
       time,

@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
+import { ESTATE, ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
 import { Rng, clamp, smoothstep, TAU, fbm2, petalTexture, makeTexture } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
+import { estateHeight, canPlantEstate } from "./estate";
 
 /**
  * Statement planting for the garden: tulip beds, meadow daisies, blossoming
@@ -108,7 +109,7 @@ export function createBlooms(detail = 1): BloomsApi {
     order: number;
   }
 
-  // cx, cz, bed radius x/z, stem count
+  // cx, cz, bed radius x/z, stem count (Island 1)
   const TULIP_BEDS: [number, number, number, number, number][] = [
     [-4.3, 3.7, 1.35, 0.9, 20],
     [-1.6, 4.6, 1.1, 0.8, 18],
@@ -118,6 +119,17 @@ export function createBlooms(detail = 1): BloomsApi {
     [1.9, -5.2, 1.15, 0.8, 16],
     [-7.6, 1.0, 1.0, 0.8, 15],
     [8.8, 1.9, 1.0, 0.75, 14],
+  ];
+
+  // Tulip beds for Island 2 (local coords added to ESTATE.x/z)
+  const ESTATE_TULIP_BEDS: [number, number, number, number, number][] = [
+    [-6.6, 2.2, 1.3, 0.9, 18],
+    [-3.8, 3.4, 1.15, 0.8, 16],
+    [2.2, 3.6, 1.3, 0.9, 18],
+    [6.4, 2.4, 1.2, 0.85, 16],
+    [5.4, -3.6, 1.15, 0.8, 14],
+    [-4.8, -3.8, 1.2, 0.85, 15],
+    [1.4, 5.4, 1.2, 0.8, 16],
   ];
 
   const tulips: TulipRec[] = [];
@@ -136,6 +148,30 @@ export function createBlooms(detail = 1): BloomsApi {
         x,
         y: y - 0.012,
         z,
+        h: rng.range(0.27, 0.47),
+        rot: rng.range(0, TAU),
+        hs: rng.range(0.85, 1.2),
+        colorIdx: rng.int(0, TULIP_COLS.length - 1),
+        retain: rng.next(),
+        order: rng.next() * 0.5,
+      });
+    }
+  }
+  for (const [cx, cz, brx, brz, n0] of ESTATE_TULIP_BEDS) {
+    const n = Math.round(n0 * detail);
+    for (let i = 0; i < n; i++) {
+      const a = rng.range(0, TAU);
+      const rr = Math.sqrt(rng.next());
+      const lx = cx + Math.cos(a) * brx * rr;
+      const lz = cz + Math.sin(a) * brz * rr;
+      if (Math.hypot(lx / ESTATE.rx, lz / ESTATE.rz) > 0.9) continue;
+      if (!canPlantEstate(lx, lz, 0.1)) continue;
+      const y = estateHeight(lx, lz);
+      if (y < 0.32) continue;
+      tulips.push({
+        x: ESTATE.x + lx,
+        y: y - 0.012,
+        z: ESTATE.z + lz,
         h: rng.range(0.27, 0.47),
         rot: rng.range(0, TAU),
         hs: rng.range(0.85, 1.2),
@@ -173,7 +209,6 @@ export function createBlooms(detail = 1): BloomsApi {
     if (y < 0.4) continue;
     if (!canPlant(x, z, 0.08)) continue;
     if (rng.next() > 0.5 + 0.42 * fbm2(x * 0.7 + 5.1, z * 0.7 - 9.4, 2)) continue;
-    // mostly level, resting in the grass
     const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, rng.range(0, TAU));
     q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
     q.multiply(
@@ -186,6 +221,32 @@ export function createBlooms(detail = 1): BloomsApi {
       x,
       y: y + rng.range(0.05, 0.15),
       z,
+      s: rng.range(0.17, 0.3),
+      q,
+      colorIdx: rng.int(0, DAISY_COLS.length - 1),
+      retain: rng.next(),
+      order: rng.next() * 0.5,
+    });
+  }
+  const estDaisyGoal = daisies.length + Math.round(280 * detail);
+  tries = 0;
+  while (daisies.length < estDaisyGoal && tries < 6000) {
+    tries++;
+    const lx = rng.range(-ESTATE.rx * 0.9, ESTATE.rx * 0.9);
+    const lz = rng.range(-ESTATE.rz * 0.9, ESTATE.rz * 0.9);
+    if (Math.hypot(lx / ESTATE.rx, lz / ESTATE.rz) > 0.86) continue;
+    const y = estateHeight(lx, lz);
+    if (y < 0.4) continue;
+    if (!canPlantEstate(lx, lz, 0.08)) continue;
+    if (rng.next() > 0.52 + 0.4 * fbm2(lx * 0.7 + 2.1, lz * 0.7 - 5.4, 2)) continue;
+    const q = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, rng.range(0, TAU));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), rng.range(-0.3, 0.3)));
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rng.range(-0.3, 0.3)));
+    daisies.push({
+      x: ESTATE.x + lx,
+      y: y + rng.range(0.05, 0.15),
+      z: ESTATE.z + lz,
       s: rng.range(0.17, 0.3),
       q,
       colorIdx: rng.int(0, DAISY_COLS.length - 1),
@@ -244,6 +305,40 @@ export function createBlooms(detail = 1): BloomsApi {
         y: cy + dy * ry * 0.82,
         z: sz + Math.sin(a) * rz * 0.88 * rr,
         s: rng.range(0.03, 0.066),
+        colorIdx: rng.int(0, BLOSSOM_COLS.length - 1),
+        retain: rng.next(),
+        order: rng.next() * 0.5,
+      });
+    }
+  }
+
+  const ESTATE_SHRUB_SPOTS: [number, number, number, number, number][] = [
+    [-10.2, -1.8, 1.38, 0.9, 1.18],
+    [-8.8, 4.1, 1.28, 0.85, 1.12],
+    [-6.6, -4.5, 1.32, 0.86, 1.14],
+    [6.2, -4.9, 1.32, 0.86, 1.12],
+    [9.8, 1.8, 1.32, 0.88, 1.14],
+    [4.8, 5.2, 1.32, 0.86, 1.12],
+    [1.8, 5.7, 1.28, 0.82, 1.08],
+    [-2.0, 6.0, 1.22, 0.78, 1.04],
+    [2.6, 2.9, 1.05, 0.7, 0.92],
+    [6.4, 1.4, 1.12, 0.74, 0.98],
+  ];
+  for (const [sx, sz, rx, ry, rz] of ESTATE_SHRUB_SPOTS) {
+    if (!canPlantEstate(sx, sz, 0.05)) continue;
+    const h = estateHeight(sx, sz);
+    if (h < 0.15) continue;
+    const cy = h + ry * 0.5 + 0.05;
+    const n = Math.round(rng.range(10, 16) * detail);
+    for (let i = 0; i < n; i++) {
+      const a = rng.range(0, TAU);
+      const rr = Math.sqrt(rng.next());
+      const dy = rng.range(-0.28, 1);
+      blossoms.push({
+        x: ESTATE.x + sx + Math.cos(a) * rx * 0.88 * rr,
+        y: cy + dy * ry * 0.82,
+        z: ESTATE.z + sz + Math.sin(a) * rz * 0.88 * rr,
+        s: rng.range(0.032, 0.068),
         colorIdx: rng.int(0, BLOSSOM_COLS.length - 1),
         retain: rng.next(),
         order: rng.next() * 0.5,
@@ -310,6 +405,37 @@ export function createBlooms(detail = 1): BloomsApi {
       x,
       y: y - 0.01,
       z,
+      s,
+      q,
+      colorIdx: rng.int(0, FERN_COLS.length - 1),
+      retain: rng.next(),
+      order: rng.next() * 0.5,
+    });
+  }
+  const estFernGoal = ferns.length + Math.round(44 * detail);
+  tries = 0;
+  while (ferns.length < estFernGoal && tries < 4000) {
+    tries++;
+    const lx = rng.range(-ESTATE.rx, ESTATE.rx);
+    const lz = rng.range(-ESTATE.rz, ESTATE.rz);
+    if (Math.hypot(lx / ESTATE.rx, lz / ESTATE.rz) > 0.92) continue;
+    const y = estateHeight(lx, lz);
+    if (y < 0.2) continue;
+    if (!canPlantEstate(lx, lz, 0.12)) continue;
+    if (rng.next() > (y < 0.65 ? 0.5 : 0.24)) continue;
+    const baseYaw = rng.range(0, TAU);
+    const s = rng.range(0.55, 1.15);
+    const q: THREE.Quaternion[] = [];
+    for (let k = 0; k < FERN_LEAVES; k++) {
+      const yaw = baseYaw + (k / FERN_LEAVES) * TAU + rng.range(-0.22, 0.22);
+      const qq = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
+      qq.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), rng.range(0.82, 1.12)));
+      q.push(qq);
+    }
+    ferns.push({
+      x: ESTATE.x + lx,
+      y: y - 0.01,
+      z: ESTATE.z + lz,
       s,
       q,
       colorIdx: rng.int(0, FERN_COLS.length - 1),
