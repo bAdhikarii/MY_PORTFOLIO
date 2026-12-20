@@ -55,7 +55,8 @@ export interface WorldLifeApi {
     rain: number,
     wetness: number,
     daylight: number,
-    cameraPos: THREE.Vector3
+    cameraPos: THREE.Vector3,
+    skiffState?: THREE.Vector4
   ) => void;
 }
 
@@ -1157,7 +1158,8 @@ export function createWorldLife(
     rain: number,
     wetness: number,
     daylight: number,
-    cameraPos: THREE.Vector3
+    cameraPos: THREE.Vector3,
+    skiffState?: THREE.Vector4
   ) {
     reedTime.value = time;
     reedWind.value = wind;
@@ -1202,6 +1204,8 @@ export function createWorldLife(
       wetness,
       daylight,
       cameraPos,
+      skiffState,
+      swanStates: wakeStates,
       onWaterRipple: opts?.onWaterRipple,
     });
     wakeStates[0].copy(keeper.sampanWakeState);

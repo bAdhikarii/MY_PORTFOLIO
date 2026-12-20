@@ -1026,7 +1026,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
     estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis());
-    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position);
+    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState);
 
     // Move the dynamic pick proxies with their owners.
     const kp = worldLife.getKeeperPos();

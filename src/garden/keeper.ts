@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, PAVILION, STAIR, VILLAGE_ROADS, stairLocal } from "./config";
+import { ESTATE, PAVILION, STAIR, VILLAGE_ROADS, stairLocal, windDirection } from "./config";
 import { TAU, clamp, lerp, makeTexture, smoothstep, softCircleTexture } from "./utils";
 import { islandHeight } from "./terrain";
 import { estateHeight, estateWalkHeight } from "./estate";
@@ -37,6 +37,10 @@ export interface KeeperEnv {
   wetness: number;
   daylight: number;
   cameraPos: THREE.Vector3;
+  /** Moored estate skiff state (worldX, worldZ, sinH, cosH) for hull collision. */
+  skiffState?: THREE.Vector4;
+  /** Swan wake states [sampan, swanA, swanB] (x, z, …) for hull collision. */
+  swanStates?: THREE.Vector4[];
   onWaterRipple?: (x: number, z: number, strength: number) => void;
 }
 
@@ -168,6 +172,20 @@ const dock2ToWorld = (lx: number, ly: number, lz: number) => ({
 });
 const DOCK2_STOOL_POS = dock2ToWorld(0.32, 0.055, DOCK2_LEN - 0.85);
 const DOCK2_END = dock2ToWorld(0, 0.055, DOCK2_LEN - 0.55);
+
+// ---- Boat hull collision shapes (planar) ----------------------------------
+// Hull is approximated by a circle for obstacles; piers are oriented rects
+// [centreX, centreZ, yaw, halfWidth, length], with local +z running from the
+// shore end to the open-water end (same convention as the dock meshes).
+const BOAT_RADIUS = 0.82;
+const SKIFF_RADIUS = 1.35;
+const SWAN_RADIUS = 0.85;
+const PIER_RECTS: readonly [number, number, number, number, number][] = [
+  [DOCK_POS.x, DOCK_POS.z, DOCK_ROT, 0.82, 5.25],
+  [I1_DOCK_BASE.x, I1_DOCK_BASE.z, I1_DOCK_ROT, 0.82, 4.2],
+  [DOCK2_BASE.x, DOCK2_BASE.z, DOCK2_ROT, 0.82, DOCK2_LEN],
+];
+const PIER_Z_MIN = -0.2;
 
 const HERB_PATCH_LOCAL = { x: -5.6, z: 2.75 };
 const HERB_PATCH_WORLD = { x: ESTATE.x + HERB_PATCH_LOCAL.x, z: ESTATE.z + HERB_PATCH_LOCAL.z };
@@ -1282,6 +1300,10 @@ export function createKeeper(): KeeperApi {
   let sampanSpeed = 0.55;
   let prevBoatHeading = boat.heading;
   const _boatBuoy: BuoySample = { heave: 0, slopeFwd: 0, slopeRight: 0 };
+  // Latest frame's environment for boat physics (wind + obstacle state).
+  let envWind = 1;
+  let envSkiff: THREE.Vector4 | undefined;
+  let envSwans: THREE.Vector4[] | undefined;
   let prevBoatPitch = 0;
   let lastBowRippleT = -10;
   const sampanWakeState = new THREE.Vector4(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading));
@@ -1369,10 +1391,20 @@ export function createKeeper(): KeeperApi {
     boat.vx = nfx * vFwd + nrx * vLat;
     boat.vz = nfz * vFwd + nrz * vLat;
 
+    // Gentle open-water wind drift: a small steady push downwind (the keel
+    // resists sideways slip, so the hull mostly drifts slowly along the wind
+    // when the oars are resting — the "drift & fish" state visibly drifts).
+    {
+      const wd = windDirection(envTimeNow);
+      const windAcc = 0.055 * envWind;
+      boat.vx += wd.x * windAcc * safeDt;
+      boat.vz += wd.z * windAcc * safeDt;
+    }
+
     boat.x += boat.vx * safeDt;
     boat.z += boat.vz * safeDt;
 
-    // Soft hydrodynamic boundary repulsion keeping the hull safely off BOTH islands & moored skiff!
+    // Collision with both islands (elliptical keep-out + remove inward velocity).
     for (const [cx, cz, erx, erz, minR] of [
       [0, 0, 12.6, 8.7, 1.24],
       [ESTATE.x, ESTATE.z, ESTATE.rx, ESTATE.rz, 1.2],
@@ -1384,6 +1416,31 @@ export function createKeeper(): KeeperApi {
         const push = (minR - r) * 3.5 * safeDt;
         boat.x += (rxN / r) * push * erx;
         boat.z += (rzN / r) * push * erz;
+        // Outward ellipse normal → kill the inward velocity component (rest ≈ 0.04).
+        let nx = (boat.x - cx) / (erx * erx);
+        let nz = (boat.z - cz) / (erz * erz);
+        const nl = Math.hypot(nx, nz) || 1;
+        nx /= nl;
+        nz /= nl;
+        const vn = boat.vx * nx + boat.vz * nz;
+        if (vn < 0) {
+          boat.vx -= nx * vn * 1.04;
+          boat.vz -= nz * vn * 1.04;
+        }
+      }
+    }
+
+    // Collision with the three timber piers (oriented rectangles).
+    for (let i = 0; i < PIER_RECTS.length; i++) {
+      const pr = PIER_RECTS[i];
+      collideBoatWithRect(pr[0], pr[1], pr[2], pr[3], pr[4]);
+    }
+    // Collision with the moored estate skiff and the swan pair (circles).
+    if (envSkiff) collideBoatWithCircle(envSkiff.x, envSkiff.y, SKIFF_RADIUS);
+    if (envSwans) {
+      for (let i = 1; i <= 2; i++) {
+        const sw = envSwans[i];
+        if (sw) collideBoatWithCircle(sw.x, sw.y, SWAN_RADIUS);
       }
     }
 
@@ -1391,6 +1448,82 @@ export function createKeeper(): KeeperApi {
     boat.latSpeed = vLat;
     sampanSpeed = damp(sampanSpeed, Math.hypot(boat.vx, boat.vz), 5.0, safeDt);
     return { dist, err, strokePulse };
+  }
+
+  /** Oriented-rectangle pier collision: push the hull out along the shallowest
+   *  axis and remove the inward velocity component (restitution ~0.05). */
+  function collideBoatWithRect(cx: number, cz: number, yaw: number, halfW: number, len: number) {
+    const cs = Math.cos(yaw);
+    const sn = Math.sin(yaw);
+    const dx = boat.x - cx;
+    const dz = boat.z - cz;
+    // World → dock local (inverse of the pier's rotation.y = yaw).
+    const lx = cs * dx - sn * dz;
+    const lz = sn * dx + cs * dz;
+    const xMin = -halfW - BOAT_RADIUS;
+    const xMax = halfW + BOAT_RADIUS;
+    const zMin = PIER_Z_MIN - BOAT_RADIUS;
+    const zMax = len + BOAT_RADIUS;
+    if (lx <= xMin || lx >= xMax || lz <= zMin || lz >= zMax) return;
+    const penL = lx - xMin;
+    const penR = xMax - lx;
+    const penA = lz - zMin;
+    const penB = zMax - lz;
+    const pen = Math.min(penL, penR, penA, penB);
+    let nx = 0;
+    let nz = 0;
+    if (pen === penL) nx = -1;
+    else if (pen === penR) nx = 1;
+    else if (pen === penA) nz = -1;
+    else nz = 1;
+    // Local → world normal.
+    const wnx = cs * nx + sn * nz;
+    const wnz = -sn * nx + cs * nz;
+    boat.x += wnx * pen;
+    boat.z += wnz * pen;
+    const vn = boat.vx * wnx + boat.vz * wnz;
+    if (vn < 0) {
+      boat.vx -= wnx * vn * 1.05;
+      boat.vz -= wnz * vn * 1.05;
+    }
+  }
+
+  /** Circle obstacle collision (moored skiff, swans): push out, kill inward velocity. */
+  function collideBoatWithCircle(cx: number, cz: number, r: number) {
+    const dx = boat.x - cx;
+    const dz = boat.z - cz;
+    const d = Math.hypot(dx, dz);
+    const minD = r + BOAT_RADIUS;
+    if (d >= minD || d < 1e-4) return;
+    const nx = dx / d;
+    const nz = dz / d;
+    boat.x += nx * (minD - d);
+    boat.z += nz * (minD - d);
+    const vn = boat.vx * nx + boat.vz * nz;
+    if (vn < 0) {
+      boat.vx -= nx * vn * 1.05;
+      boat.vz -= nz * vn * 1.05;
+    }
+  }
+
+  /** Critically-damped spring that eases the hull onto the berth mark (position
+   *  + heading) instead of teleport-snapping it when docking completes. */
+  function springDockTo(tx: number, tz: number, th: number, dt: number) {
+    const sdt = Math.max(0.008, Math.min(0.05, dt));
+    const K = 9.0; // ω = 3 rad/s
+    const C = 6.0; // ζ = 1 (critical)
+    const ax = (tx - boat.x) * K - boat.vx * C;
+    const az = (tz - boat.z) * K - boat.vz * C;
+    boat.vx += ax * sdt;
+    boat.vz += az * sdt;
+    boat.x += boat.vx * sdt;
+    boat.z += boat.vz * sdt;
+    const herr = shortestAngleDiff(boat.heading, th);
+    const KH = 12.0; // ω ≈ 3.46 rad/s
+    const CH = 7.0; // ζ ≈ 1.01
+    boat.angVel += (herr * KH - boat.angVel * CH) * sdt;
+    boat.heading += boat.angVel * sdt;
+    sampanSpeed = damp(sampanSpeed, Math.hypot(boat.vx, boat.vz), 5.0, sdt);
   }
 
   let path: Waypoint[] = [{ x: DOOR_PORCH_WORLD.x, z: DOOR_PORCH_WORLD.z + 0.12, speed: 1.28, face: Math.PI + HOUSE_YAW }];
@@ -1856,6 +1989,9 @@ export function createKeeper(): KeeperApi {
   function update(env: KeeperEnv) {
     const { time, dt, lantern, wind, rain, cameraPos } = env;
     envTimeNow = time;
+    envWind = wind;
+    envSkiff = env.skiffState;
+    envSwans = env.swanStates;
     stateT += dt;
     const breath = Math.sin(time * 1.45);
     const rainHuddle = clamp((rain - 0.1) * 1.2 + Math.max(0, wind - 1.1) * 0.4, 0, 1);
@@ -2184,11 +2320,24 @@ export function createKeeper(): KeeperApi {
       setActiveProp("none");
       updateDockRope(false);
       const d = Math.hypot(I1_BOAT_BERTH.x - boat.x, I1_BOAT_BERTH.z - boat.z);
-      const effort = d > 3.0 ? 0.58 : d > 1.45 ? 0.34 : 0.0;
-      const desiredH = d > 1.5 ? Math.atan2(I1_BOAT_BERTH.x - boat.x, I1_BOAT_BERTH.z - boat.z) : I1_BOAT_HEAD;
-      const { strokePulse } = stepBoatPhysics(dt, I1_BOAT_BERTH.x, I1_BOAT_BERTH.z, effort, desiredH);
+      // Row toward the berth while far away; within ~2.6 m (or if a slow
+      // approach stalls) a critically-damped spring eases the hull the last
+      // metres onto the mark — no teleport snap, no 14 s timeout jump.
+      const settle = d < 2.6 || stateT > 8.0;
+      let effort = 0;
+      let strokePulse = 0;
+      if (!settle) {
+        effort = d > 3.0 ? 0.58 : 0.34;
+        const desiredH = Math.atan2(I1_BOAT_BERTH.x - boat.x, I1_BOAT_BERTH.z - boat.z);
+        strokePulse = stepBoatPhysics(dt, I1_BOAT_BERTH.x, I1_BOAT_BERTH.z, effort, desiredH).strokePulse;
+      } else {
+        boat.oarEffort = damp(boat.oarEffort, 0, 4.0, Math.max(0.008, dt));
+        springDockTo(I1_BOAT_BERTH.x, I1_BOAT_BERTH.z, I1_BOAT_HEAD, dt);
+      }
       syncKeeperRowing(effort > 0.1, strokePulse);
-      if (d < 0.85 || (d < 1.25 && sampanSpeed < 0.14) || stateT > 14.0) {
+      const spd = Math.hypot(boat.vx, boat.vz);
+      const herr = Math.abs(shortestAngleDiff(boat.heading, I1_BOAT_HEAD));
+      if (settle && d < 0.14 && spd < 0.08 && herr < 0.08) {
         boat.x = I1_BOAT_BERTH.x;
         boat.z = I1_BOAT_BERTH.z;
         boat.vx = 0;
@@ -2373,12 +2522,24 @@ export function createKeeper(): KeeperApi {
       setActiveProp("none");
       updateDockRope(false);
       const d = Math.hypot(BOAT_DOCK_POS.x - boat.x, BOAT_DOCK_POS.z - boat.z);
-      // Taper sculling effort smoothly so the hull coasts gracefully right into the berth!
-      const effort = d > 3.2 ? 0.62 : d > 1.55 ? 0.36 : 0.0;
-      const desiredH = d > 1.6 ? Math.atan2(BOAT_DOCK_POS.x - boat.x, BOAT_DOCK_POS.z - boat.z) : BOAT_DOCK_HEAD;
-      const { strokePulse } = stepBoatPhysics(dt, BOAT_DOCK_POS.x, BOAT_DOCK_POS.z, effort, desiredH);
+      // Row toward the berth while far away; within ~2.6 m (or if a slow
+      // approach stalls) a critically-damped spring eases the hull the last
+      // metres onto the mark — no teleport snap, no 14 s timeout jump.
+      const settle = d < 2.6 || stateT > 8.0;
+      let effort = 0;
+      let strokePulse = 0;
+      if (!settle) {
+        effort = d > 3.2 ? 0.62 : 0.36;
+        const desiredH = Math.atan2(BOAT_DOCK_POS.x - boat.x, BOAT_DOCK_POS.z - boat.z);
+        strokePulse = stepBoatPhysics(dt, BOAT_DOCK_POS.x, BOAT_DOCK_POS.z, effort, desiredH).strokePulse;
+      } else {
+        boat.oarEffort = damp(boat.oarEffort, 0, 4.0, Math.max(0.008, dt));
+        springDockTo(BOAT_DOCK_POS.x, BOAT_DOCK_POS.z, BOAT_DOCK_HEAD, dt);
+      }
       syncKeeperRowing(effort > 0.1, strokePulse);
-      if (d < 0.75 || (d < 1.15 && sampanSpeed < 0.12) || stateT > 14.0) {
+      const spd = Math.hypot(boat.vx, boat.vz);
+      const herr = Math.abs(shortestAngleDiff(boat.heading, BOAT_DOCK_HEAD));
+      if (settle && d < 0.14 && spd < 0.08 && herr < 0.08) {
         boat.x = BOAT_DOCK_POS.x;
         boat.z = BOAT_DOCK_POS.z;
         boat.vx = 0;
