@@ -14,7 +14,7 @@ import {
 } from "./config";
 import { Rng, clamp, lerp, smoothstep, TAU } from "./utils";
 import { createSky } from "./sky";
-import { Water } from "./water";
+import { Water, setWaveField } from "./water";
 import { createTerrain } from "./terrain";
 import { createPavilion } from "./pavilion";
 import { createEstate } from "./estate";
@@ -983,6 +983,12 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     weatherCur.gust += (wt.gust - weatherCur.gust) * wk;
 
     evaluateAtmosphere(hourCur, weatherCur, seasonW[3], atmo);
+    // Feed the CPU wave twin (same wind/rain/windDir the water shader uses) so
+    // every floater below rides the actual shader swell.
+    {
+      const wd = windDirection(time);
+      setWaveField(time, atmo.wind, atmo.rain, wd.x, wd.z);
+    }
     applyAtmosphere();
 
     if (regrowT >= 0) {

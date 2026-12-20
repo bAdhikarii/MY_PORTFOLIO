@@ -63,6 +63,123 @@ export interface WaterEnv {
   waterfallPos?: THREE.Vector3;
 }
 
+/* ------------------------------------------------------------------ */
+/*  CPU twin of the shader wave field (evalWindWaves) — buoyancy        */
+/* ------------------------------------------------------------------ */
+// Every floating thing (sampan, skiff, swans, lily pads, paper lanterns,
+// fishing bobber) samples THIS function so they all ride the same swell the
+// water shader draws — no more independent sine bobs that disagree in phase.
+let wfTime = 0;
+let wfWind = 1;
+let wfRain = 0;
+let wfDx = 0.357;
+let wfDz = 0.934;
+
+/** Engine calls once per frame after evaluateAtmosphere (mirrors uWind/uRain/uWindDir). */
+export function setWaveField(time: number, wind: number, rain: number, dirX: number, dirZ: number): void {
+  wfTime = time;
+  wfWind = wind;
+  wfRain = rain;
+  wfDx = dirX;
+  wfDz = dirZ;
+}
+
+// Mean of exp(sin(ph) - 1) over one period = e^-1 · I0(1) → lets the sampler
+// return a zero-mean heave (troughs negative, crests positive).
+const WAVE_MEAN_E = Math.exp(-1) * 1.2660658777520082;
+
+// Wind-sea octaves: [rotation off wind (rad), freq, amp, speed, directional weight]
+// — identical constants to evalWindWaves() in the fragment shader above.
+const WAVE_SEA: readonly [number, number, number, number, number][] = [
+  [0.0, 0.30, 0.034, 0.61, 1.0],
+  [0.55, 0.52, 0.023, 0.8, 0.22 + 0.78 * Math.pow(Math.cos(0.55), 4)],
+  [-0.5, 0.95, 0.011, 1.08, 0.22 + 0.78 * Math.pow(Math.cos(-0.5), 4)],
+  [1.0, 1.65, 0.0062, 1.42, 0.22 + 0.78 * Math.pow(Math.cos(1.0), 4)],
+  [-1.3, 2.9, 0.0032, 1.88, 0.22 + 0.78 * Math.pow(Math.cos(-1.3), 4)],
+];
+const SWELL_C = Math.cos(0.4);
+const SWELL_S = Math.sin(0.4);
+
+/** Signed (zero-mean) wave height in metres at world (x, z) for the current wave field. */
+export function waveHeightAt(x: number, z: number): number {
+  const windSpeed = 2.4 + 6.0 * (wfWind - 1.0) + wfRain * 4.0;
+  const chop = (0.58 + 0.55 * wfRain) * (0.72 + 0.34 * wfWind);
+  const wsp = clamp(windSpeed / 9.0, 0.18, 1.0);
+  const ampScale = 0.58 + 0.9 * wsp;
+  const wl = Math.hypot(wfDx, wfDz) || 1;
+  const wdx = wfDx / wl;
+  const wdz = wfDz / wl;
+  let h = 0;
+  let mean = 0;
+  // long swell: rotated 0.4 rad off the wind, amp 0.055, freq 0.115, speed 0.40
+  {
+    const dx = SWELL_C * wdx - SWELL_S * wdz;
+    const dz = SWELL_S * wdx + SWELL_C * wdz;
+    const a = 0.055 * (0.4 + 0.6 * wsp);
+    const ph = (x * dx + z * dz) * 0.115 + wfTime * 0.4;
+    h += a * Math.exp(Math.sin(ph) - 1.0);
+    mean += a * WAVE_MEAN_E;
+  }
+  // wind sea height octaves (capillary bands have hW = 0 in the shader → skipped)
+  for (let i = 0; i < WAVE_SEA.length; i++) {
+    const o = WAVE_SEA[i];
+    const cs = Math.cos(o[0]);
+    const sn = Math.sin(o[0]);
+    const dx = cs * wdx - sn * wdz;
+    const dz = sn * wdx + cs * wdz;
+    const a = o[2] * ampScale * o[4];
+    const ph = (x * dx + z * dz) * o[1] + wfTime * o[3];
+    h += a * Math.exp(Math.sin(ph) - 1.0);
+    mean += a * WAVE_MEAN_E;
+  }
+  return (h - mean) * chop;
+}
+
+export interface BuoySample {
+  heave: number;
+  slopeFwd: number;
+  slopeRight: number;
+}
+
+/** 4-point hull buoyancy: heave at centre + surface slopes along forward/right axes. */
+export function sampleBuoyancy(
+  x: number,
+  z: number,
+  fwdX: number,
+  fwdZ: number,
+  halfLen: number,
+  halfBeam: number,
+  out: BuoySample
+): void {
+  const rx = fwdZ;
+  const rz = -fwdX;
+  const hB = waveHeightAt(x + fwdX * halfLen, z + fwdZ * halfLen);
+  const hS = waveHeightAt(x - fwdX * halfLen, z - fwdZ * halfLen);
+  const hR = waveHeightAt(x + rx * halfBeam, z + rz * halfBeam);
+  const hL = waveHeightAt(x - rx * halfBeam, z - rz * halfBeam);
+  out.heave = (hB + hS + hR + hL) * 0.25;
+  out.slopeFwd = (hB - hS) / (2 * halfLen);
+  out.slopeRight = (hR - hL) / (2 * halfBeam);
+}
+
+export interface FloatSlopeSample {
+  heave: number;
+  slopeX: number;
+  slopeZ: number;
+}
+
+/** Heave + world-axis slopes for small floating discs (lily pads, paper lanterns). */
+export function sampleFloatSlope(x: number, z: number, radius: number, out: FloatSlopeSample): void {
+  const h = waveHeightAt(x, z);
+  const hXp = waveHeightAt(x + radius, z);
+  const hXm = waveHeightAt(x - radius, z);
+  const hZp = waveHeightAt(x, z + radius);
+  const hZm = waveHeightAt(x, z - radius);
+  out.heave = h * 0.45 + (hXp + hXm + hZp + hZm) * 0.1375;
+  out.slopeX = (hXp - hXm) / (2 * radius);
+  out.slopeZ = (hZp - hZm) / (2 * radius);
+}
+
 const vert = /* glsl */ `
 uniform mat4 uTextureMatrix;
 out vec4 vRefl;

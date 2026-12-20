@@ -16,6 +16,7 @@ import {
 } from "./utils";
 import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
 import { getTexturePack } from "./textures";
+import { sampleBuoyancy, sampleFloatSlope, type BuoySample, type FloatSlopeSample } from "./water";
 
 /**
  * The companion estate island: a full-scale sculpted garden island featuring
@@ -1786,6 +1787,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
   // Boat rocking impulse from clicking
   let boatImpulse = 0;
   let boatImpulseVel = 0;
+  const _skiffBuoy: BuoySample = { heave: 0, slopeFwd: 0, slopeRight: 0 };
+  const _padBuoyE: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   function pokeBoat() {
     boatImpulseVel += 1.45;
   }
@@ -2463,9 +2466,16 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     boatImpulseVel += acc * dt;
     boatImpulse += boatImpulseVel * dt;
 
-    boat.position.y = 0.04 + Math.sin(time * 0.85) * 0.032 + boatImpulse * 0.055;
-    boat.rotation.z = Math.sin(time * 0.68 + 0.4) * 0.034 + boatImpulse * 0.12;
-    boat.rotation.x = Math.sin(time * 0.53 + 1.2) * 0.022 + boatImpulse * 0.04;
+    // Skiff buoyancy from the shared CPU wave field (4-point hull sampling).
+    {
+      const bw = ESTATE.x + boat.position.x;
+      const bz = ESTATE.z + boat.position.z;
+      const bh = boat.rotation.y;
+      sampleBuoyancy(bw, bz, Math.sin(bh), Math.cos(bh), 1.15, 0.45, _skiffBuoy);
+    }
+    boat.position.y = 0.04 + clamp(_skiffBuoy.heave, -0.09, 0.14) * 0.9 + boatImpulse * 0.055;
+    boat.rotation.z = clamp(Math.atan(_skiffBuoy.slopeRight) * 0.85, -0.1, 0.1) + boatImpulse * 0.12;
+    boat.rotation.x = -clamp(Math.atan(_skiffBuoy.slopeFwd) * 0.65, -0.06, 0.06) + boatImpulse * 0.04;
     boatState.set(
       ESTATE.x + boat.position.x,
       ESTATE.z + boat.position.z,
@@ -2499,14 +2509,17 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     egBody.rotation.x = -0.25 + strikeDip * 0.42 - alert * 0.08;
     egBody.scale.y = 1.0 + Math.sin(time * 1.45) * 0.025 + alert * 0.03;
 
-    // Lily pads bobbing
+    // Lily pads riding the shared wave field (heave + surface-slope tilt).
     for (let i = 0; i < padCount; i++) {
       const d = padData[i];
-      snowDummy.position.set(d.x, 0.032 + Math.sin(time * 0.7 + d.ph) * 0.012, d.z);
+      const pwx = ESTATE.x + d.x;
+      const pwz = ESTATE.z + d.z;
+      sampleFloatSlope(pwx, pwz, Math.max(0.16, d.s * 0.8), _padBuoyE);
+      snowDummy.position.set(d.x, 0.032 + _padBuoyE.heave * 0.8, d.z);
       snowDummy.rotation.set(
-        Math.sin(time * 0.45 + d.ph) * 0.03,
+        -Math.atan(_padBuoyE.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
         d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,
-        Math.sin(time * 0.55 + d.ph * 1.7) * 0.035
+        Math.atan(_padBuoyE.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014
       );
       snowDummy.scale.setScalar(d.s);
       snowDummy.updateMatrix();

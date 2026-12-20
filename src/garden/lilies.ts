@@ -3,6 +3,7 @@ import { ISLAND, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 import { buildLotus, makeLotusMesh, type LotusInst } from "./lotus";
+import { sampleFloatSlope, type FloatSlopeSample } from "./water";
 
 /**
  * Lily pads and lotus blossoms ringing the pavilion island's shallows —
@@ -289,6 +290,7 @@ export function createLilies(detail = 1): LiliesApi {
   paint(lastW, 1, 0);
 
   const _tiltQ = new THREE.Quaternion();
+  const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   const _euler = new THREE.Euler();
   function update(time: number, seasonW: number[], wind: number, growth: number) {
     const winter = seasonW[3];
@@ -308,12 +310,21 @@ export function createLilies(detail = 1): LiliesApi {
     const windAmt = clamp(wind, 0.4, 2.6);
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];
-      const bob = Math.sin(time * 0.9 + p.ph) * 0.012;
       const drift = Math.sin(time * 0.11 + p.ph * 1.7) * windAmt * 0.05;
-      _pos.set(p.x + wd.x * drift, 0.045 + bob - windAmt * 0.003, p.z + wd.z * drift);
+      const px = p.x + wd.x * drift;
+      const pz = p.z + wd.z * drift;
+      // Ride the shared CPU wave field: heave + surface-slope tilt (+ wind lean).
+      sampleFloatSlope(px, pz, Math.max(0.16, p.s * 0.8), _padBuoy);
+      _pos.set(px, 0.045 + _padBuoy.heave * 0.8 - windAmt * 0.003, pz);
       _q.setFromEuler(_euler.set(0, p.rot, 0));
-      const tilt = windAmt * 0.05 + Math.sin(time * 1.1 + p.ph) * 0.012 * windAmt;
-      _tiltQ.setFromEuler(_euler.set(tilt * wd.z, 0, -tilt * wd.x));
+      const lean = windAmt * 0.05;
+      _tiltQ.setFromEuler(
+        _euler.set(
+          -Math.atan(_padBuoy.slopeZ) * 0.75 + lean * wd.z,
+          0,
+          Math.atan(_padBuoy.slopeX) * 0.75 - lean * wd.x
+        )
+      );
       _q.multiply(_tiltQ);
       _sc.set(p.s, p.s, p.s);
       _m4.compose(_pos, _q, _sc);

@@ -5,6 +5,7 @@ import { islandHeight } from "./terrain";
 import { estateHeight } from "./estate";
 import { getTexturePack } from "./textures";
 import { createKeeper } from "./keeper";
+import { waveHeightAt, sampleFloatSlope, type FloatSlopeSample } from "./water";
 
 /**
  * World-connecting storytelling & living nature:
@@ -853,6 +854,7 @@ export function createWorldLife(
   /* ------------------------------------------------------------------ */
   const wLanternCount = 12;
   const wLanterns: { g: THREE.Group; ph: number; bx: number; bz: number; driftR: number; sp: number }[] = [];
+  const _lanternBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   const wlBaseMat = new THREE.MeshStandardMaterial({ color: "#5e3e28", roughness: 0.8 });
   const wlPaperMat = new THREE.MeshStandardMaterial({
     color: "#ffecd0",
@@ -1272,7 +1274,7 @@ export function createWorldLife(
         dz + (dB < 4.5 ? dzB : 0) + sf.z * 2.4 + sf.vz * 0.5
       );
       const sw = i === 0 ? swanA : swanB;
-      sw.group.position.set(cx, 0.02 + Math.sin(time * 1.1 + i) * 0.015 + spook * 0.025, cz);
+      sw.group.position.set(cx, 0.02 + waveHeightAt(cx, cz) * 0.9 + spook * 0.025, cz);
       sw.group.rotation.y = h;
       // Petting response: the touched swan turns its neck toward the player's
       // hand and dips its head a little. Habituation (swanCalm) makes repeated
@@ -1322,8 +1324,14 @@ export function createWorldLife(
         wx += (lxB / dl) * push;
         wz += (lzB / dl) * push;
       }
-      w.g.position.set(wx, 0.02 + Math.sin(time * 1.1 + w.ph) * 0.018, wz);
-      w.g.rotation.y = w.ph + Math.sin(time * 0.4 + w.ph) * 0.4;
+      // Paper lanterns ride the shared wave field (heave + slope tilt).
+      sampleFloatSlope(wx, wz, 0.22, _lanternBuoy);
+      w.g.position.set(wx, 0.02 + _lanternBuoy.heave * 1.1, wz);
+      w.g.rotation.set(
+        -Math.atan(_lanternBuoy.slopeZ) * 0.9,
+        w.ph + Math.sin(time * 0.4 + w.ph) * 0.4,
+        Math.atan(_lanternBuoy.slopeX) * 0.9
+      );
       wGlowMats[i].opacity = showWL * (0.42 + Math.sin(time * 3.8 + w.ph) * 0.08);
     }
 

@@ -6,6 +6,7 @@ import { estateHeight, estateWalkHeight } from "./estate";
 import { getTexturePack } from "./textures";
 import { createAvatarRig } from "./avatarRig";
 import { createSampan } from "./sampan";
+import { sampleBuoyancy, waveHeightAt, type BuoySample } from "./water";
 
 /**
  * The Island Keeper / Ferryman (Upgraded v2):
@@ -1280,6 +1281,7 @@ export function createKeeper(): KeeperApi {
   };
   let sampanSpeed = 0.55;
   let prevBoatHeading = boat.heading;
+  const _boatBuoy: BuoySample = { heave: 0, slopeFwd: 0, slopeRight: 0 };
   let prevBoatPitch = 0;
   let lastBowRippleT = -10;
   const sampanWakeState = new THREE.Vector4(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading));
@@ -1922,12 +1924,12 @@ export function createKeeper(): KeeperApi {
     lanternGlow.emissiveIntensity = 0.22 + lit * 2.5;
     hlLight.intensity = heldLantern.visible ? lit * 5.2 + 0.8 : 0;
 
-    // Multi-frequency hydrodynamic wave bobbing + real turn bank & bow squat
-    const waveA = Math.sin(time * 0.92 + sampan.position.x * 0.14);
-    const waveB = Math.sin(time * 1.48 - sampan.position.z * 0.22) * 0.4;
-    const boatBobY = 0.035 + (waveA * 0.026 + waveB * 0.014) * (0.7 + 0.3 * clamp(wind, 0.2, 1.8));
-    const waveRoll = (Math.sin(time * 0.78 + sampan.position.z * 0.18) * 0.03 + Math.cos(time * 1.35) * 0.012) * (0.65 + 0.35 * wind);
-    const wavePitch = Math.sin(time * 0.62 + sampan.position.x * 0.16) * 0.018 * (0.65 + 0.35 * wind);
+    // Buoyancy from the shared CPU wave field (same swell the water shader draws):
+    // 4-point hull sampling → heave + pitch/roll from the real local surface slope.
+    sampleBuoyancy(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading), 1.9, 0.55, _boatBuoy);
+    const boatBobY = 0.035 + clamp(_boatBuoy.heave, -0.09, 0.14) * 0.9;
+    const waveRoll = clamp(Math.atan(_boatBuoy.slopeRight) * 0.8, -0.095, 0.095);
+    const wavePitch = -clamp(Math.atan(_boatBuoy.slopeFwd) * 0.65, -0.055, 0.055);
 
     // Sync sampan transform from REAL physics state (not hardcoded ellipse or lerp!)
     const isAtBoat =
@@ -2146,7 +2148,7 @@ export function createKeeper(): KeeperApi {
       }
       const bite = fishingBiteAt(time, 3.2);
       const bobW = new THREE.Vector3(0, 0, -4.8).applyMatrix4(sampan.matrix);
-      bobber.position.set(bobW.x, 0.02 + Math.sin(time * 1.5) * 0.02 + bite.dip, bobW.z);
+      bobber.position.set(bobW.x, 0.02 + waveHeightAt(bobW.x, bobW.z) * 1.2 + bite.dip, bobW.z);
       bobber.rotation.set(Math.sin(time * 1.9) * 0.08 + bite.tension * 0.32, 0, Math.cos(time * 1.5) * 0.06);
       rodTipPivot.rotation.x = damp(rodTipPivot.rotation.x, 0.06 + bite.rodBend, 10.0, dt);
       if (time > 0.5 && bite.tension > 0.45 && time - lastBobberSplashT > 1.4) {
@@ -2487,7 +2489,7 @@ export function createKeeper(): KeeperApi {
         tArmLShY = 0.28;
         tArmLElX = -0.5;
         tHeadX = 0.1;
-        bobber.position.set(bobPt.x, 0.02 + Math.sin(time * 1.6) * 0.02 + bite.dip, bobPt.z);
+        bobber.position.set(bobPt.x, 0.02 + waveHeightAt(bobPt.x, bobPt.z) * 1.2 + bite.dip, bobPt.z);
         bobber.rotation.set(Math.sin(time * 1.8) * 0.08 + bite.tension * 0.35, 0, Math.cos(time * 1.4) * 0.06);
         rodTipPivot.rotation.x = damp(rodTipPivot.rotation.x, 0.06 + bite.rodBend, 10.0, dt);
         if (time > 0.5 && bite.tension > 0.45 && time - lastBobberSplashT > 1.4) {
@@ -2580,7 +2582,7 @@ export function createKeeper(): KeeperApi {
         tArmLShY = 0.28;
         tArmLElX = -0.5;
         tHeadX = 0.1;
-        bobber.position.set(bobPt.x, 0.02 + Math.sin(time * 1.5) * 0.02 + bite.dip, bobPt.z);
+        bobber.position.set(bobPt.x, 0.02 + waveHeightAt(bobPt.x, bobPt.z) * 1.2 + bite.dip, bobPt.z);
         bobber.rotation.set(Math.sin(time * 1.8) * 0.08 + bite.tension * 0.35, 0, Math.cos(time * 1.4) * 0.06);
         rodTipPivot.rotation.x = damp(rodTipPivot.rotation.x, 0.06 + bite.rodBend, 10.0, dt);
         if (time > 0.5 && bite.tension > 0.45 && time - lastBobberSplashT > 1.4) {

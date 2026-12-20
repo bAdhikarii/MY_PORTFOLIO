@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
 import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
+import { sampleFloatSlope, type FloatSlopeSample } from "./water";
 
 /**
  * The island: one analytic height field shared by the mesh, object placement
@@ -577,6 +578,7 @@ export function createTerrain(): TerrainApi {
   let lotusWinter = -1;
 
   /* ---------- update ---------- */
+  const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   function update(time: number, seasonW: number[], winter: number) {
     let changed = Math.abs(seasonW[0] - wCur[0]) + Math.abs(seasonW[1] - wCur[1]) + Math.abs(seasonW[2] - wCur[2]) + Math.abs(seasonW[3] - wCur[3]);
     if (changed > 0.002) {
@@ -585,10 +587,16 @@ export function createTerrain(): TerrainApi {
     }
     paintSnow(winter);
 
+    // Lily pads riding the shared wave field (heave + surface-slope tilt).
     for (let i = 0; i < padCount; i++) {
       const d = padData[i];
-      dummy.position.set(d.x, 0.032 + Math.sin(time * 0.7 + d.ph) * 0.012, d.z);
-      dummy.rotation.set(Math.sin(time * 0.45 + d.ph) * 0.03, d.rot + Math.sin(time * 0.2 + d.ph) * 0.05, Math.sin(time * 0.55 + d.ph * 1.7) * 0.035);
+      sampleFloatSlope(d.x, d.z, Math.max(0.16, d.s * 0.8), _padBuoy);
+      dummy.position.set(d.x, 0.032 + _padBuoy.heave * 0.8, d.z);
+      dummy.rotation.set(
+        -Math.atan(_padBuoy.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
+        d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,
+        Math.atan(_padBuoy.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014
+      );
       dummy.scale.setScalar(d.s);
       dummy.updateMatrix();
       pads.setMatrixAt(i, dummy.matrix);
