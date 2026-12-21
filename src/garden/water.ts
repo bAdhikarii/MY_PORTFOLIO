@@ -14,9 +14,10 @@ import { SKY_DECLS, SKY_FN, type SkyUniforms } from "./sky";
  *    unresolved remainder for the wind speed is added as distance grows, so
  *    glitter sharpens near the camera and broadens toward the horizon.
  *  • Roughness-aware Fresnel (Lagarde-style) instead of plain Schlick.
- *  • Half-res MIPMAPPED planar reflection sampled by roughness-derived LOD and
- *    composited PREMULTIPLIED over the procedural sky reflection, so the island
- *    reflection blurs into the sky rather than into black.
+ *  • Full-res MIPMAPPED planar reflection sampled with a light roughness LOD
+ *    and composited PREMULTIPLIED over the procedural sky reflection, so the
+ *    island reflection stays crisp and smooth on every side rather than
+ *    blurring into the sky.
  *  • Pixel-cell facet glints: the GGX lobe resolved as a finite number of
  *    sun-mirroring facets per cell, crossfading between draws so they twinkle.
  *  • Area-ratio caustics: the wave Hessian refracted onto the bed plane gives a
@@ -678,7 +679,8 @@ float facetGlints(vec3 N, vec3 V, vec3 L, vec2 p, float t, float variance, float
 /* ------------------------------------------------------------------ */
 vec3 sampleReflectionPM(vec2 ruv, float lod, out float aOut) {
   vec4 s = textureLod(uReflection, clamp(ruv, vec2(0.002), vec2(0.998)), lod);
-  vec2 edge = smoothstep(vec2(0.0), vec2(0.045), ruv) * smoothstep(vec2(1.0), vec2(0.955), ruv);
+  // Narrow edge fade only (keep reflection right up to the frame edge).
+  vec2 edge = smoothstep(vec2(0.0), vec2(0.018), ruv) * (1.0 - smoothstep(vec2(0.982), vec2(1.0), ruv));
   aOut = s.a * edge.x * edge.y;
   return s.rgb;
 }
@@ -749,22 +751,37 @@ void main() {
 
   /* ---- roughness-aware Fresnel ---- */
   float fresnel = fresnelRough(ndv, 0.02, specRough);
-  float reflMix = clamp(mix(fresnel * 1.12, 1.0, 0.06) * mix(0.66, 1.0, uReflectivity * 2.0), 0.0, 0.985);
-  reflMix *= (1.0 - uRain * 0.14 - uMist * 0.08);
+  float weatherClear = 1.0 - uRain * 0.14 - uMist * 0.08;
+  float reflMix = clamp(mix(fresnel * 1.12, 1.0, 0.08) * mix(0.72, 1.0, uReflectivity * 2.0), 0.0, 0.985);
+  reflMix *= weatherClear;
+  // Mirrored-island layer: strong floor so reflections read clearly from every
+  // viewing angle (including the steep near side of the islands), not only at
+  // grazing Fresnel angles.
+  float islandMix = clamp(mix(0.82, 0.99, fresnel * 1.12) * mix(0.86, 1.0, uReflectivity * 2.0), 0.0, 0.99) * weatherClear;
 
   /* ---- procedural sky reflection on the mirrored ray ---- */
   vec3 R = reflect(-V, N);
   vec3 skyRefl = skyColor(normalize(vec3(R.x, max(R.y, 0.001), R.z)), 0.0);
 
-  /* ---- mipmapped planar reflection, blurred by roughness ---- */
+  /* ---- mipmapped planar reflection, light roughness blur only ---- */
   vec2 uv = vRefl.xy / max(vRefl.w, 1e-4);
-  float contactDist = smoothstep(0.0, 0.35, max(0.0, shoreDist));
-  vec2 distort = vec2(grad.x * 0.02, grad.y * 0.033) * (0.25 + 0.55 * contactDist);
-  float distortLen = length(distort);
-  distort *= (distortLen > 0.012) ? (0.012 / distortLen) : 1.0;
-  vec2 ruv = uv + distort;
-  float blurPx = mix(0.4, 1.6, contactDist) + uRain * 1.6 + (uWind - 1.0) * 1.1 + specRough * 10.0;
-  float reflLod = clamp(log2(max(1.0, blurPx * 0.4)), 0.0, 4.0);
+  // Smooth low-frequency reflection warp: two slow, long ripple trains move the
+  // whole mirrored image gently with the wind. This replaces the old
+  // full-spectrum gradient warp, whose high-frequency wave / capillary / wake
+  // jitter smeared reflections far from the shoreline (the tall tree canopy)
+  // into a blur while leaving near-shore reflections crisp.
+  vec2 rdir = normalize(uWindDir);
+  vec2 rperp = vec2(-rdir.y, rdir.x);
+  float rPh1 = dot(vWorld.xz, rdir) * 0.55 + t * 0.9;
+  float rPh2 = dot(vWorld.xz, rperp) * 0.82 - t * 0.62;
+  vec2 rWarp = vec2(
+    sin(rPh1) * 0.62 + sin(rPh2 * 1.27 + 1.7) * 0.38,
+    cos(rPh2) * 0.62 + cos(rPh1 * 0.83 + 0.6) * 0.38
+  );
+  float warpAmp = 0.0020 * (0.7 + 0.45 * uWind) + uRain * 0.0012;
+  vec2 ruv = uv + rWarp * warpAmp;
+  // Full-res target + light roughness LOD = crisp, smooth mirror surface.
+  float reflLod = clamp(specRough * 0.85 + uRain * 0.35 + max(uWind - 1.0, 0.0) * 0.22, 0.0, 1.4);
   float rtA = 0.0;
   vec3 rtRGB = sampleReflectionPM(ruv, reflLod, rtA);
 
@@ -789,7 +806,7 @@ void main() {
 
   /* ---- composite: body -> sky -> planar island (premultiplied) ---- */
   vec3 col = mix(body, skyRefl, reflMix);
-  float aEff = clamp(rtA * mix(0.5, 0.95, reflMix), 0.0, 1.0);
+  float aEff = clamp(rtA * islandMix, 0.0, 1.0);
   col = col * (1.0 - aEff) + rtRGB * aEff;
 
   /* ---- GGX sun & moon glitter + facet glints (T3 shaped paths) ---- */

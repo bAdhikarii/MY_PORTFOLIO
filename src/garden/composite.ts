@@ -132,9 +132,38 @@ float viewDistAt(vec2 uv) {
   return clamp(-perspectiveDepthToViewZ(d, uNear, uFar), 0.0, uFar);
 }
 
+vec3 camRayDir(vec2 uv) {
+  vec2 ndc = uv * 2.0 - 1.0;
+  return normalize(uCamFwd + uCamRight * (ndc.x * uAspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
+}
+
+// True scene distance for the composite. Open water is a transparent surface
+// that writes no depth, so its pixels read the far clear depth — the old DOF
+// then treated ALL open water as far background and blurred reflections far
+// from the shore while near-shore water (over submerged terrain) stayed sharp.
+// Recover the lake-surface distance by intersecting the view ray with the
+// y = 0 plane; sky rays (above the horizon) keep the far distance. rayT
+// returns the Euclidean ray distance to the water hit (0 when not water).
+float sceneDistAt(vec2 uv, out float rayT) {
+  float raw = viewDistAt(uv);
+  rayT = 0.0;
+  if (raw > uFar * 0.9) {
+    vec3 rd = camRayDir(uv);
+    if (rd.y < -1e-4) {
+      float tw = -uCamPos.y / rd.y;
+      if (tw > 0.0 && tw < uFar) {
+        rayT = tw;
+        return tw * max(dot(rd, uCamFwd), 1e-3);
+      }
+    }
+  }
+  return raw;
+}
+
 void main() {
   vec2 uv = vUv;
-  float dist = viewDistAt(uv);
+  float rayT = 0.0;
+  float dist = sceneDistAt(uv, rayT);
   vec3 col = texture2D(tScene, uv).rgb;
 
   // Single-pixel glint suppression: pull HDR spikes that dwarf all four
@@ -167,7 +196,8 @@ void main() {
       // Depth-weighted taps: samples from a very different depth (across a
       // silhouette) fade out, so bright subjects (cranes, swans) don't bleed
       // white into sky/water and reflections stay defined near shores.
-      float td = viewDistAt(tuv);
+      float tapRayT = 0.0;
+      float td = sceneDistAt(tuv, tapRayT);
       float w = (1.0 - r * 0.55) * exp(-abs(td - dist) * 0.045);
       blur += texture2D(tScene, tuv).rgb * w;
       wsum += w;
@@ -219,9 +249,8 @@ void main() {
   // Lake-mist slab: depth-stopped (real geometry stops the ray), hugging
   // the surface, scaled by the weather mist amount.
   if (uMist > 0.003) {
-    vec2 ndc = uv * 2.0 - 1.0;
-    vec3 rayDir = normalize(uCamFwd + uCamRight * (ndc.x * uAspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
-    vec3 worldPos = uCamPos + rayDir * dist;
+    vec3 rayDir = camRayDir(uv);
+    vec3 worldPos = uCamPos + rayDir * (rayT > 0.0 ? rayT : dist);
     float hgt = exp(-max(worldPos.y, 0.0) * 0.5);
     // Density tuned to sit on top of the scene FogExp2 without replacing it.
     float slab = (1.0 - exp(-dist * uMist * 0.011)) * (0.25 + 0.75 * hgt);

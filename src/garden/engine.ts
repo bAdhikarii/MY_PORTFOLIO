@@ -416,7 +416,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const rScale = quality === "standard" ? 0.5 : quality === "high" ? 0.72 : 1.0;
+    // Full-res planar reflection on High/Ultra (crisp island reflections).
+    const rScale = quality === "standard" ? 0.75 : 1.0;
     water.setSize(Math.round(w * pixelRatio), Math.round(h * pixelRatio), rScale);
   }
 
@@ -1411,7 +1412,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   function capture(): string {
     const w = 1920;
     const h = 1080;
-    const rScale = quality === "standard" ? 0.5 : quality === "high" ? 0.72 : 1.0;
+    const rScale = quality === "standard" ? 0.75 : 1.0;
     // Render the wallpaper through the full pipeline (planar reflection pass +
     // main pass) at 1920x1080 so reflections match the live view.
     renderer.setPixelRatio(1);
