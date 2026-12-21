@@ -71,8 +71,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // inside the compound's plateau (west edge pulled in so real water
   // separates the two islands at the bridge), plus the descending dock path.
   function plateauWeight(lx, lz) {
-    const dz = lz + .3, rz = dz > 0 ? 4.9 : 4.4;
-    const ax = Math.abs(lx + .4), hw = lx < -.4 ? 6.8 : 5.2; // west terrace reaches the bridge landing
+    const dz = lz + .3;
+    let rz = dz > 0 ? 5.6 : 5.3;
+    if (dz > 0) rz += .75 * (1 - sm01((Math.abs(lx + 1.1) - 2.6) / 1.3)); // expanded front apron
+    const ax = Math.abs(lx + .4), hw = lx < -.4 ? 6.8 : 6.9; // west terrace reaches the bridge landing
     return (1 - sm01((ax - hw) / 1.4)) * (1 - sm01((Math.abs(dz) - rz) / 1.4));
   }
   function gradedGroundY(lx, lz) {
@@ -84,9 +86,24 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     return h;
   }
+  const dockTopY = Math.min(gradedGroundY(-1.1, 6.45) + .39, .36);
 
   // Terrain grid like N1: sandy-to-grey vertex colour by height + noise,
   // quads only where the lakebed is above -.28 so the edge breaks naturally.
+  // Path corridors (local coords), the island-2 counterpart of N1's `go`
+  // point list: every stepping-stone route is registered here so the
+  // grass/flower/fern scatter rejects seeds on the path (N1's io() rule),
+  // and gravel grit is scattered along the beds. eastBackPts is the single
+  // source for both the exclusion corridor and the stone boxes below.
+  const eastBackPts = [[2.30,4.90],[3.10,4.85],[3.85,4.60],[4.45,4.15],[4.90,3.55],[5.15,2.85],[5.25,2.05],[5.25,1.20],[5.20,0.35],[5.10,-0.55],[5.00,-1.45],[4.90,-2.35],[4.80,-3.25],[4.55,-4.05],[4.05,-4.70],[3.35,-5.15],[2.55,-5.45],[1.75,-5.60],[1.05,-5.68],[0.55,-5.68]];
+  const pathLines = [
+    [[-1.1,2.95],[-1.1,3.55],[-1.1,4.15],[-1.08,4.75],[-1.06,5.30],[-1.08,5.80],[-1.1,6.35],[-1.1,6.9]], // courtyard -> straight south path -> front dock
+    [[-1.06,5.30],[-0.35,5.18],[0.35,5.08],[1.05,5.00],[1.70,4.92],[2.30,4.90]], // dock path -> garden -> back path
+    [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-1.9,2.82],[-1.38,3.02],[-1.1,3.2]], // bridge landing -> courtyard path
+    eastBackPts, // garden east edge -> east side -> gate -> back fishing dock
+  ];
+  const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
+  const distPath = (x, z) => { let m = 1e9; for (const line of pathLines) for (let i = 0; i < line.length-1; i++) { const d = segDist2(x, z, line[i][0], line[i][1], line[i+1][0], line[i+1][1]); if (d < m) m = d; } return Math.sqrt(m); };
   const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
   {
     const tb = new Builder();
@@ -230,10 +247,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [fx, fz, fsx, fsy, fsz, lvl] of [
       [-8.1, -3.4, 1.25, .95, 1.1, 5], [-7.4, -2.2, .8, .6, .75, 4], [-8.5, -1.6, .65, .5, .6, 4],
       [-7.9, 3.05, .9, .65, .8, 4], [-7.3, 3.2, .6, .45, .6, 4], [-8.15, -.55, .55, .5, .55, 4],
-      [7.9, -2.2, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
-      [8.4, -.4, .7, .55, .65, 4], [6.9, -2.6, .6, .45, .6, 4],
-      [4.2, -4.6, .9, .6, .8, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
-      [4.05, 3.3, .55, .4, .5, 4], [-1.6, 6.3, .5, .35, .5, 4],
+      [8.35, -2.7, 1.2, .85, 1.0, 5], [7.55, 3.55, .62, .44, .55, 4],
+      [8.4, -.4, .7, .55, .65, 4], [7.6, -3.1, .55, .42, .55, 4],
+      [5.5, -5.4, .8, .52, .7, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
+      [3.85, 2.95, .5, .38, .45, 4], [-1.6, 6.3, .5, .35, .5, 4],
     ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
     // shoreline ring on the far arc only, like N1 (its 67 ring rocks cover
     // the far half; the near shore is sand, path and pebbles meeting the
@@ -245,17 +262,18 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 8.4 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
       const s = prange(.18, .73);
+      if (distPath(px, pz) < .65) continue;
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
     // same clearances Cm's planting uses (plantRects are defined below)
-    const rockClearRects = [[-4.6, 3.4, -4.05, -1.45], [-4.6, -2.6, -1.95, 2.55], [1.5, 3.4, -1.95, 1.05], [0.3, 3.4, 1.5, 3.65], [-3.1, 2.0, -1.95, 2.7], [0.15, 3.65, 3.4, 4.9]];
+    const rockClearRects = [[-4.6, 3.4, -4.05, -1.45], [-4.6, -2.6, -1.95, 2.55], [1.5, 3.4, -1.95, 1.05], [0.3, 3.4, 1.5, 3.65], [-3.1, 2.0, -1.95, 2.7], [0.15, 3.65, 3.4, 4.9], [-4.15, 1.95, 4.05, 6.15]];
     const inRockRect = (x, z) => rockClearRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
     // pebbles in the shallows band, N1's exact rejection rule (450 -> 700 attempts)
     for (let k = 0; k < 700; k++) {
       const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
       const h = gradedGroundY(px, pz);
-      if (h < -.18 || h > .30 || (h > .14 && prng() < .76) || inRockRect(px, pz)) continue;
+      if (h < -.18 || h > .30 || (h > .14 && prng() < .76) || inRockRect(px, pz) || distPath(px, pz) < .28) continue;
       const s = prange(.05, .26);
       rockAt(px, h, pz, s, s * prange(.35, .82), s * prange(.46, .95), prange(0, 6), pickRockCol(), .24, 1, false);
     }
@@ -267,16 +285,16 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       rockAt(x, gy - .068, z, prange(.149, .238), .126, prange(.156, .227), prange(-.43, .43),
         slabCols[Math.floor(prng() * 3)], .125, 3, false, true);
     };
-    for (let z = 4.7; z < 7.2; z += .5) {
-      slabAt(-.25 - prange(.55, .85), z + prange(-.1, .1));
-      slabAt(-.25 + prange(.55, .85), z + prange(-.1, .1));
+    for (let z = 3.1; z < 6.2; z += .5) {
+      slabAt(-1.1 - prange(.55, .85), z + prange(-.1, .1));
+      slabAt(-1.1 + prange(.55, .85), z + prange(-.1, .1));
     }
     for (let t = 0; t <= 1.001; t += .2) {
       slabAt(-6.55 + 2.1 * t - .5, 1.22 + 1.08 * t - .4);
       slabAt(-6.55 + 2.1 * t + .45, 1.22 + 1.08 * t + .45);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
+    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [6.15, -3.75, .72], [-8.3, -2.7, .65], [4.5, -5.7, .6], [-2.6, -5.5, .65], [7.1, -.6, .6], [6.05, 4.85, .55], [7.45, 4.95, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
     for (const [mx, mz, ms] of [[-7.6, .1, .32], [-7.8, 2.2, .26], [-7.3, 3.0, .3], [-7.9, -.9, .28], [-7.6, -1.9, .24], [-7.4, 3.4, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
@@ -286,17 +304,30 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [cx2, cz2] of [[-8.0, -2.3], [-7.7, -.3], [-7.6, 3.9], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
-        if (inRockRect(px, pz)) continue;
+        if (inRockRect(px, pz) || distPath(px, pz) < .45) continue;
         const s = .035 + .199 * Math.pow(prng(), 3);
         rockAt(px, Math.max(gradedGroundY(px, pz), -s * .48), pz, s, s * prange(.42, .92), s * .73, prange(0, 6), pickRockCol(), .16, 1, false);
       }
     // path grit (N1's 175 detail-0 pebbles along the south path)
     for (let k = 0; k < 160; k++) {
-      const px = prange(-1.1, .6), pz = prange(4.3, 7.2);
+      const px = prange(-1.9, -.3), pz = prange(4.3, 7.2);
       const h = gradedGroundY(px, pz);
       if (h < -.09 || h > .24 || inRockRect(px, pz)) continue;
       const s = .011 + .069 * Math.pow(prng(), 3);
       rockAt(px, h, pz, s, s * .52, s * .773, prange(0, 6), pickRockCol(), .09, 0, false);
+    }
+    // gravel grit along the path beds (N1's south-path grit, on the lines)
+    for (const line of pathLines) for (let si = 0; si < line.length - 1; si++) {
+      const [ax, az] = line[si], [bx, bz] = line[si + 1];
+      const cnt = Math.max(2, Math.round(Math.hypot(bx - ax, bz - az) * 10));
+      for (let k = 0; k < cnt; k++) {
+        const t = prng();
+        const px = ax + (bx - ax) * t + prange(-.3, .3), pz = az + (bz - az) * t + prange(-.3, .3);
+        const h = gradedGroundY(px, pz);
+        if (h < -.05 || h > 1.2) continue;
+        const s = prange(.02, .075);
+        rockAt(px, h, pz, s, s * prange(.4, .8), s * prange(.5, .9), prange(0, 6), pickRockCol(), .16, 1, false);
+      }
     }
     const terrainMesh = tb.mesh(material);
     enlargeIsland(terrainMesh.geometry);
@@ -325,7 +356,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     scene.add(copy);
     return copy;
   }
-  copyGardenMesh(tree, scale, gradedGroundY(5.17, -2.59) - .08 - 1.22 * scale, [4.02, -1.26]);
+  copyGardenMesh(tree, scale, gradedGroundY(6.7, -2.9) - .08 - 1.22 * scale, [5.55, -1.57]);
 
   // Planting generated like Cm on the new ground: dense grass tufts with a
   // noise tint field and rock clearances, curated + random flower clusters,
@@ -341,6 +372,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [0.3, 3.4, 1.5, 3.65],       // pavilion + deck
     [-3.1, 2.0, -1.95, 2.7],     // courtyard + south walk
     [0.15, 3.65, 3.4, 4.9],      // dry stream gravel
+    [-4.15, 1.95, 4.05, 6.15],   // front gate apron
+    [5.45, 7.55, 2.95, 4.85],      // sakura garden base
   ];
   const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
@@ -351,8 +384,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
-    if (Math.abs(lx + .25) < .8 && lz > 4.6 && lz < 7.3) continue;   // dock path
-    if (lx > -7.0 && lx < -4.4 && Math.abs(lz - (1.3 + (lx + 6.6) * .35)) < .5) continue;   // bridge landing path
+    if (distPath(lx, lz) < .38) continue;   // keep every path corridor clean, like N1's io() rule
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
@@ -374,7 +406,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const a = gardenRandom() * Math.PI * 2, rr = grange(.01, .58);
       const px = fx + Math.cos(a) * rr, pz = fz + Math.sin(a) * rr;
       const y = gradedGroundY(px, pz);
-      if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y)) continue;
+      if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y) || distPath(px, pz) < .38) continue;
       if (px > -9.4 && px < -6.6 && Math.abs(pz - 1.16) < .9) continue;   // under the bridge span
       flower(garden, point(X + px, y - .028, pz), grange(.145, .41), grange(.026, .066),
         gc[Math.floor(gardenRandom() * gc.length)]);
@@ -383,7 +415,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // fern fans: curated at the terrace corners, then scattered like Cm's 330
   function fernFan(lx, lz) {
     const y = gradedGroundY(lx, lz);
-    if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y)) return;
+    if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .48) return;
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .9) return;   // under the bridge span
     const root = point(X + lx, y - .014, lz);
     garden.kind = 5; garden.root = root;
@@ -422,11 +454,39 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const y = gradedGroundY(px, pz);
       if (y <= .01 && y >= -.3) { ok = true; break; }
     }
-    if (!ok || (Math.abs(px + .25) < 1.2 && pz > 4)) continue;
+    if (!ok || distPath(px, pz) < .8 || (px > -.3 && px < 2.9 && pz < -4.2)) continue;
     lilyPad(point(X + px, grange(.012, .031), pz), grange(.042, .178));
     if (gardenRandom() < .105)
       flower(garden, point(X + px, .02, pz), grange(.04, .147), grange(.073, .133),
         [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
+  }
+  // Curated lotus in the front shallows (sparse, like the first island):
+  // pads reused from lilyPad, two open flowers and two buds on stems.
+  {
+    const petalA = color(0xf6b8c6), petalB = color(0xef8fb4), petalC = color(0xfde3ea);
+    function lotusFlower(lx, lz, open) {
+      const base = point(X + lx, .02, lz);
+      garden.root = base; garden.kind = 5;
+      garden.tube([point(X + lx, -.3, lz), base], [.022, .028], color(0x5d7d4a), 5);
+      const nP = open ? 7 : 5;
+      for (let k = 0; k < nP; k++) {
+        const a = k * Math.PI * 2 / nP + grange(-.2, .2);
+        const tilt = open ? grange(.42, .62) : grange(.1, .22);
+        const plen = open ? grange(.2, .27) : grange(.16, .21);
+        garden.leaf(point(base.x, base.y + .1, base.z),
+          point(Math.cos(a) * plen * Math.sin(tilt), plen * Math.cos(tilt), Math.sin(a) * plen * Math.sin(tilt)),
+          point(-Math.sin(a) * plen * .34, plen * .16, Math.cos(a) * plen * .34),
+          scaleCol(petalB, .9), k % 2 ? petalA : petalC, plen * .3);
+      }
+      if (open) garden.ball(point(base.x, base.y + .16, base.z), point(.075, .06, .075), color(0xd9c24a), 8, 5);
+    }
+    for (const [lx, lz, r] of [[6.2, 7.6, .34], [6.9, 8.1, .28], [5.7, 8.4, .24], [7.6, 7.2, .3], [6.55, 8.9, .22]])
+      lilyPad(point(X + lx, .025, lz), r);
+    for (const [lx, lz, r] of [[-4.7, 8.0, .3], [-5.3, 8.6, .24]])
+      lilyPad(point(X + lx, .025, lz), r);
+    lotusFlower(6.2, 7.6, true);
+    lotusFlower(6.9, 8.1, false);
+    lotusFlower(-4.7, 8.0, false);
   }
   const gardenMesh = garden.mesh(material);
   enlargeIsland(gardenMesh.geometry);
@@ -469,6 +529,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const soffitA=C(0x823c26), soffitB=C(0x48251f), bronze=C(0x706b4f), bronzeL=C(0xb1945b);
     const bamboo=C(0x7a7d4a), water=C(0x39555c), moss=C(0x728365);
     const floorA=C(0x8a6844), floorB=C(0x9a704d);
+    const interiorDark=C(0x211712), tatami=C(0xb3a173);
     const woodRoof={a:C(0x8a6844),b:C(0x9a704d),rib:C(0x6d4c30),mid:C(0xb08a5e)};
     const slateRoof={a:slate,b:slateTile,rib:slateDark,mid:slateMid};
     const delay = d => { hb.delay = d; };
@@ -520,7 +581,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // ---- shoji panels and round (moon) windows ----
     function shoji(cx,cy,cz,w,h,dir,sgn=1) {
       const alongX = dir===0;
-      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paper,.92+rnd(shojiTone++*2.39)*.15));
+      const pd = hb.delay;
+      delay(0);
+      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paperWarm,.92+rnd(shojiTone++*2.39)*.15));
+      hb.delay = pd;
       for(let k=-4;k<=4;k++) {
         if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,k===0?.026:.021,h,.018,dark);
         else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,k===0?.026:.021,dark);
@@ -544,9 +608,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const a=k/12*Math.PI*2, ca=Math.cos(a)*r, sa=Math.sin(a)*r;
         pts.push(sideWall ? [cx,cy+sa,cz+ca] : [cx+ca,cy+sa,cz]);
       }
-      tube(pts,.028,dark,8);
-      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paper,20);
-      else ball(cx,cy,cz,r*.94,r*.94,.018,paper,20);
+      tube(pts,.04,dark,8);
+      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paperWarm,20);
+      else ball(cx,cy,cz,r*.94,r*.94,.018,paperWarm,20);
       if(sideWall) {
         const o = dir===1?.032:-.032;
         line(cx+o,cy-r,cz,cx+o,cy+r,cz,.014,dark);
@@ -590,8 +654,60 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
             for(let k=-1;k<=1;k++) at(along+off+k*pw/3,baseY+1.03,fixed+sgn*.055,.016,.52,.018,dark);
             for(let k=0;k<3;k++) at(along+off,baseY+.84+k*.17,fixed+sgn*.055,pw,.016,.018,dark);
           }
-          ball(along-w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
-          ball(along+w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
+          at(along-w/2+.04,doorCY,fixed+sgn*.02,.055,doorH+.02,.09,dark);
+          at(along+w/2-.04,doorCY,fixed+sgn*.02,.055,doorH+.02,.09,dark);
+          at(along,baseY+.18+doorH+.01,fixed,w-.02,.06,.09,dark);
+          at(along,baseY+.145,fixed+sgn*.03,w+.02,.07,.14,stonePale);
+          ball(along-w*.05,baseY+.66,fixed+sgn*.08,.042,.042,.025,brass,10);
+          ball(along+w*.05,baseY+.66,fixed+sgn*.08,.042,.042,.025,brass,10);
+          return;
+        }
+        if(style==='fullShoji' || style==='fullShojiOpen') {
+          const y0=sillY+.02, y1=topY-.07, ym=(y0+y1)/2, fh=y1-y0;
+          const jamb=(a)=>at(a,ym,fixed+sgn*.018,.05,fh,.075,dark);
+          jamb(along-w/2+.035); jamb(along+w/2-.035);
+          at(along,y1+.015,fixed,w-.02,.05,.08,dark);
+          const leaf=(a,lw)=>{
+            at(a,y0+.15,fixed,lw-.05,.30,.055, bayTone++%2?C(0x7c4230):C(0x6e3a2a));
+            const ph=fh-.30;
+            atShoji(a,y0+.30+ph/2,fixed,lw-.06,ph);
+          };
+          if(style==='fullShoji') {
+            leaf(along,w);
+            at(along+w*.30,y0+.48,fixed+sgn*.05,.15,.035,.03,dark);
+          } else {
+            const ow=w*.40, cw=w-ow;
+            leaf(along-w/2+cw/2,cw);
+            const oa=along+w/2-ow/2;
+            at(oa,ym,fixed-sgn*.55,ow-.03,fh,.03,interiorDark);
+            at(oa,baseY+.10,fixed-sgn*.16,ow-.05,.06,.26,tatami);
+            at(along-w/2+cw,ym,fixed+sgn*.03,.045,fh,.07,dark);
+            at(along-w/2+cw-.12,y0+.48,fixed+sgn*.05,.15,.035,.03,dark);
+          }
+          return;
+        }
+        if(style==='koshi') {
+          const y0=boardY-boardH/2, y1=boardY+boardH/2, pTop=panelY+panelH/2;
+          at(along,boardY,fixed-sgn*.02,w-.07,boardH-.03,.035,interiorDark);
+          for(let off=-(w/2-.10); off<=w/2-.09; off+=.085)
+            at(along+off,boardY,fixed+sgn*.042,.024,boardH-.05,.018,dark);
+          at(along,y0+.04,fixed+sgn*.045,w-.06,.055,.025,dark);
+          at(along,boardY,fixed+sgn*.045,w-.06,.04,.025,dark);
+          at(along,y1-.04,fixed+sgn*.045,w-.06,.055,.025,dark);
+          atShoji(along,panelY,fixed,w-.07,panelH-.02);
+          const ym2=(y0+pTop)/2;
+          at(along-w/2+.035,ym2,fixed+sgn*.015,.05,pTop-y0,.07,dark);
+          at(along+w/2-.035,ym2,fixed+sgn*.015,.05,pTop-y0,.07,dark);
+          at(along,y1+.01,fixed+sgn*.02,w-.03,.045,.07,dark);
+          return;
+        }
+        if(style==='shadow') {
+          at(along,boardY,fixed,w-.03,boardH,.07, bayTone++%2?C(0x8a4a30):C(0x7c4230));
+          atShoji(along,panelY,fixed,w-.07,panelH-.02);
+          const sil=C(0x6e4f3a);
+          at(along,panelY-.10,fixed+sgn*.021,.20,.36,.012,sil);
+          at(along,panelY+.17,fixed+sgn*.021,.13,.16,.012,sil);
+          at(along+w*.27,panelY-.14,fixed+sgn*.021,.10,.26,.012,sil);
           return;
         }
         at(along,boardY,fixed,w-.03,boardH,.07, bayTone++%2?C(0x8a4a30):C(0x7c4230));
@@ -604,7 +720,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           atShoji(along,panelY+.02,fixed+sgn*.04,(w-.07)*.62,panelH*.66);
         } else if(style==='moon') {
           at(along,panelY,fixed,w-.03,panelH,.06, bayTone%2?plaster:plaster2);
-          const r=Math.max(.15,Math.min(.22,panelH*.24));
+          const r=Math.max(.17,Math.min(.30,panelH*.27));
           if(alongX) roundWindow(along,panelY+.04,fixed+sgn*.045,r,dir);
           else roundWindow(fixed+sgn*.045,panelY+.04,along,r,dir);
         }
@@ -842,6 +958,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       delay(0);
       box(x,baseY+.025,z,.20,.03,.20,dark);
       box(x,baseY+.195,z,.16,.26,.16,paperWarm);
+      box(x,baseY+.195,z,.175,.018,.175,dark);
       for(const dx of [-.085,.085]) for(const dz of [-.085,.085])
         box(x+dx,baseY+.195,z+dz,.025,.30,.025,dark);
       box(x,baseY+.365,z,.23,.035,.23,dark);
@@ -897,15 +1014,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     delay(0);
 
     // ---- the four ranges ----
-    const northS=['shoji','shoji','plasterShoji','door','door','plasterShoji','shoji','shoji'];
-    const northN=['shoji','plasterShoji','plaster','shoji','moon','plaster','plasterShoji','shoji'];
+    const northS=['fullShoji','fullShoji','plasterShoji','fullShojiOpen','fullShoji','plasterShoji','fullShoji','fullShoji'];
+    const northN=['shoji','plasterShoji','plaster','koshi','moon','plaster','plasterShoji','shoji'];
     buildHall({cx:-0.6,cz:-2.75,hx:3.75,hz:1.05,nX:8,nZ:2,topY:2.30,
       faces:{
         S:i=>northS[i], N:i=>northN[i],
         E:i=>i===0?'moon':'shoji', W:i=>i===0?'shoji':'plaster',
       },
       upper:{inset:.28,baseY:2.645,topY:4.32,faces:{
-        S:()=>'shoji',
+        S:i=> i===5?'shadow':'shoji',
         N:i=> i===4?'moon':(i===1||i===6?'plasterShoji':'plaster'),
         E:i=> i===0?'moon':'plasterShoji', W:i=> i===0?'plasterShoji':'shoji',
       },gablets:[{axis:'x',sign:-1,apexY:5.05},{axis:'x',sign:1,apexY:5.05}]},
@@ -913,14 +1030,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     hipRoof(-0.6,-2.75,4.15,1.50,5.02,5.85,2.45,.24,3.47,.77,false,slateRoof);
     ridgeOrnaments(-0.6,-2.75,5.85,2.45,false);
     for(const x of [-3.2,-0.6,2.0]) chime(x,4.90,-1.50);
-    andon(-1.35,-1.78,2.65); andon(0.15,-1.78,2.65);
+    andon(-1.35,-2.75,2.65); andon(0.15,-2.75,2.65);
+    andon(-3.05,-2.75,2.65); andon(1.95,-2.75,2.65);
     andon(-1.78,-1.47,1.07); andon(0.58,-1.47,1.07);
 
     buildHall({cx:-3.6,cz:0.3,hx:.75,hz:2.0,nX:2,nZ:4,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
       faces:{
-        S:()=>'shoji',
-        E:i=> i===2?'door':'shoji',
-        W:i=> i===1?'plasterShoji':'plaster',
+        S:i=> i===0?'fullShojiOpen':'koshi',
+        E:i=> i===2?'fullShoji':'shoji',
+        W:i=> i===1?'plasterShoji':(i===2?'koshi':'plaster'),
       },
       gablets:[{axis:'z',sign:1,apexY:3.36}],
     });
@@ -933,8 +1051,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
     buildHall({cx:2.45,cz:-0.45,hx:.7,hz:1.25,nX:2,nZ:3,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
       faces:{
-        S:i=> i===1?'moon':'plaster',
-        E:i=> i===2?'shoji':'plaster',
+        S:i=> i===1?'moon':'koshi',
+        E:i=> i===1?'door':(i===2?'koshi':'plaster'),
         W:i=> i===0?'plasterShoji':'shoji',
       },
       gablets:[{axis:'z',sign:1,apexY:3.24}],
@@ -966,7 +1084,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(2.07,1.20,2.285,.36,.18,.02,redBr);
     shoji(1.05,2.06,2.235,.5,.92,0,1); shoji(2.65,2.06,2.235,.5,.92,0,1);
     roundWindow(1.85,2.24,2.29,.30,0);
-    andon(1.12,2.58,1.07); andon(2.58,2.58,1.07);
+    andon(1.12,2.58,1.07); andon(2.72,2.08,1.07);
     // noren strips across the open front, centre left open
     for(let i=0;i<8;i++) {
       if(i===3||i===4) continue;
@@ -1018,26 +1136,26 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // stepping stones along the south shore to the dock approach
     delay(3);
     let shoreFlip=0;
-    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75]])
-      box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC);
+    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.70,4.92],[1.05,5.00],[0.35,5.08],[-0.35,5.18],[-1.06,5.30],[-1.08,4.75],[-1.1,4.15],[-1.1,3.55],[-1.1,2.95],[-1.08,5.80]])
+      box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC,(shoreFlip%3-1)*.16);
     // stepping stones from the bridge landing, through the fence gate and
     // around the west wing's south end, to the south walk steps
-    for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64]])
+    for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-1.9,2.82],[-1.38,3.02]])
       box(sx,gradedGroundY(sx,sz)+.04,sz,.42,.06,.30, stoneC);
-    // steps down from the south walk to the west shore stones
-    box(-2.1,.93,2.68,.7,.07,.22,stoneC);
-    box(-2.1,.85,2.88,.7,.07,.22,stonePale);
     delay(0);
 
     // ---- dry stream garden south of the deck: raked gravel, boulders ----
     delay(3);
-    box(1.9,.795,4.15,3.0,.05,1.05,C(0xb7ab8e));
-    for(let i=0;i<14;i++) {
-      const a=i/14*Math.PI*2;
-      const rx=1.9+Math.cos(a)*1.45, rz=4.15+Math.sin(a)*.5;
-      ball(rx,.85,rz,.20+rnd(i*3+1)*.14,.13,.18, i%2?C(0x8f9484):C(0x9aa08c),10);
-      if(i%3===0) ball(rx+.15,.83,rz+.08,.12,.08,.11,C(0x67784f),8);
-    }
+    box(1.9,.795,4.15,3.0,.05,1.05,C(0xcfc9b8));
+    // real qn rocks clustered at the garden ends, clear of the path
+    rockQn(hb, point(X+.82,.80,4.38), {x:.42,y:.30,z:.38}, .7, 10527379, .2, 3);
+    rockQn(hb, point(X+1.24,.80,4.55), {x:.26,y:.20,z:.26}, 2.4, 8947064, .2, 3);
+    rockQn(hb, point(X+1.22,.80,3.90), {x:.24,y:.18,z:.24}, 1.8, 10064258, .2, 3);
+    // raked furrows across the gravel
+    for(let fz=3.78;fz<4.55;fz+=.155) box(1.9,.832,fz,2.86,.02,.055,C(0x9c8f74));
+    // moss tucked at the rock bases
+    for(const [mx,mz] of [[1.02,4.58],[1.38,4.38],[1.05,3.78]])
+      ball(mx,.835,mz,.17,.045,.12,C(0x67784f),8);
     for(const [mx,mz] of [[1.2,3.95],[2.5,4.30],[1.7,4.45]])
       ball(mx,.825,mz,.3,.04,.2,C(0x6d8a5a),10);
     delay(0);
@@ -1054,38 +1172,169 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     delay(0);
     ball(3.45,basinY+.155,3.8,.18,.02,.18,water,14);
 
-    // ---- lanterns: red pole lanterns (photo) and stone lanterns ----
-    function redLantern(x,z,baseY) {
-      delay(0);
-      box(x,baseY+.50,z,.07,1.0,.07,dark);
-      box(x,baseY+.15,z,.20,.05,.20,dark);
-      box(x,baseY+.78,z,.30,.05,.30,dark);
-      box(x,baseY+.90,z,.24,.20,.24,C(0xb23a26));
-      box(x,baseY+1.02,z,.30,.05,.30,dark);
-      ball(x,baseY+1.09,z,.035,.035,.035,brass,8);
-    }
-    redLantern(-2.42,-1.28,.83);
-    redLantern(1.38,-1.28,.83);
-    redLantern(.60,3.48,1.06);
-    redLantern(3.12,3.48,1.06);
-    redLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
-    redLantern(-.55,4.62,gradedGroundY(-.55,4.62));
-    function stoneLanternHb(x,z,baseY) {
+    // ---- lanterns: traditional stone tōrō (kasuga-gata) after the bridge
+    // street lanterns: base, shaft, platform, lattice firebox with a warm
+    // paper core, tiered cap and jewel. Stone parts take finish 3 and the
+    // glowing core finish 0, exactly like the bridge lanterns.
+    function toroLantern(x,z,baseY) {
       delay(3);
-      box(x,baseY+.04,z,.34,.08,.34,stoneC);
-      box(x,baseY+.13,z,.26,.07,.26,stonePale);
+      tube([[x,baseY,z],[x,baseY+.10,z]],[.27,.255],stoneC,8);
+      tube([[x,baseY+.10,z],[x,baseY+.19,z]],[.24,.215],stonePale,8);
+      tube([[x,baseY+.19,z],[x,baseY+.25,z],[x,baseY+.31,z]],[.185,.178,.16],stoneC,14);
+      tube([[x,baseY+.31,z],[x,baseY+.68,z]],[.095,.088],stoneC,14);
+      tube([[x,baseY+.475,z],[x,baseY+.525,z]],[.108,.108],brass,14);
+      tube([[x,baseY+.68,z],[x,baseY+.72,z],[x,baseY+.76,z]],[.21,.245,.20],stonePale,16);
+      box(x,baseY+.785,z,.24,.045,.24,dark);
       delay(0);
-      line(x,baseY+.16,z,x,baseY+.48,z,.07,stoneC);
-      box(x,baseY+.52,z,.36,.06,.36,stoneC);
-      box(x,baseY+.67,z,.22,.22,.22,paperWarm);
-      for(const dx of [-.115,.115]) for(const dz of [-.115,.115])
-        box(x+dx,baseY+.67,z+dz,.025,.26,.025,dark);
-      box(x,baseY+.81,z,.38,.06,.38,stoneC);
-      ball(x,baseY+.89,z,.07,.06,.07,stonePale,10);
+      box(x,baseY+.875,z,.165,.20,.165,paperWarm);
+      delay(3);
+      for(const dx of [-.088,.088]) for(const dz of [-.088,.088])
+        box(x+dx,baseY+.875,z+dz,.033,.23,.033,dark);
+      for(const dz of [-1,1]) for(const ox of [-.045,.045])
+        box(x+ox,baseY+.875,z+dz*.09,.024,.20,.015,dark);
+      for(const dx of [-1,1]) for(const oz of [-.045,.045])
+        box(x+dx*.09,baseY+.875,z+oz,.015,.20,.024,dark);
+      box(x,baseY+.985,z,.26,.04,.26,dark);
+      hipRoof(x,z,.36,.36,baseY+1.005,baseY+1.255,.075,.05,.125,.125,false,slateRoof);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.325,baseY+1.045,z+dz*.325,.024,.03,.024,brass,8);
+      delay(4);
+      ball(x,baseY+1.30,z,.042,.052,.042,brass,10);
+      tube([[x,baseY+1.32,z],[x,baseY+1.44,z]],[.03,.004],brass,10);
+      delay(0);
     }
-    stoneLanternHb(-1.85,.95,.83);
-    stoneLanternHb(.95,-.5,.83);
-    stoneLanternHb(-.55,4.05,gradedGroundY(-.55,4.05));
+    // gate flanking lanterns: deluxe toro on a square pedestal, twin brass
+    // shaft bands, double-lattice firebox, corner-jewelled tile roof.
+    function gateLantern(x,z,baseY) {
+      delay(3);
+      box(x,baseY+.07,z,.62,.14,.62,stoneC);
+      box(x,baseY+.17,z,.52,.06,.52,stonePale);
+      tube([[x,baseY+.20,z],[x,baseY+.34,z]],[.24,.225],stoneC,8);
+      tube([[x,baseY+.34,z],[x,baseY+.40,z]],[.205,.19],stonePale,8);
+      tube([[x,baseY+.40,z],[x,baseY+.88,z]],[.105,.098],stoneC,14);
+      tube([[x,baseY+.58,z],[x,baseY+.615,z]],[.12,.12],brass,14);
+      tube([[x,baseY+.74,z],[x,baseY+.775,z]],[.117,.117],brass,14);
+      tube([[x,baseY+.88,z],[x,baseY+.93,z],[x,baseY+.99,z]],[.26,.275,.235],stonePale,16);
+      box(x,baseY+1.015,z,.27,.045,.27,dark);
+      delay(0);
+      box(x,baseY+1.145,z,.19,.24,.19,paperWarm);
+      delay(3);
+      for(const dx of [-.10,.10]) for(const dz of [-.10,.10])
+        box(x+dx,baseY+1.145,z+dz,.04,.27,.04,dark);
+      for(const dz of [-1,1]) for(const ox of [-.052,.052])
+        box(x+ox,baseY+1.145,z+dz*.103,.028,.24,.018,dark);
+      for(const dx of [-1,1]) for(const oz of [-.052,.052])
+        box(x+dx*.103,baseY+1.145,z+oz,.018,.24,.028,dark);
+      box(x,baseY+1.28,z,.30,.045,.30,dark);
+      hipRoof(x,z,.44,.44,baseY+1.305,baseY+1.575,.09,.06,.16,.16,false,slateRoof);
+      delay(4);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.40,baseY+1.35,z+dz*.40,.028,.034,.028,brass,8);
+      ball(x,baseY+1.615,z,.045,.055,.045,brass,10);
+      tube([[x,baseY+1.64,z],[x,baseY+1.78,z]],[.032,.004],brass,10);
+      delay(0);
+    }
+    toroLantern(.82,3.00,1.02);    // pavilion deck corners
+    toroLantern(2.88,3.00,1.02);
+    gateLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
+    gateLantern(.95,5.55,.93);
+    toroLantern(-2.12,9.85,.302);  // front boat-yard landing corners
+    toroLantern(-0.12,9.85,.302);
+    toroLantern(5.85,1.55,gradedGroundY(5.85,1.55)); // back fishing-dock path, garden end
+    toroLantern(5.45,-2.75,gradedGroundY(5.45,-2.75)); // back path, north-east bend
+    toroLantern(.55,-5.60,gradedGroundY(.55,-5.60)); // back dock pier head
+    toroLantern(.10,-10.62,.302);  // back landing corners
+    toroLantern(2.30,-10.62,.302);
+
+    // ---- front gate: ryōbu torii with tiled hip roof, standing forward
+    // of the house on its own stone apron at the island's expanded front
+    // edge. A grass strip with a paved crossing separates it from the
+    // house terrace; the south path runs through it to the front dock.
+    delay(3);
+    box(-1.1,.75,2.85,5.2,.36,1.5,stoneC);               // house terrace pad (south edge z3.6)
+    box(-1.1,gradedGroundY(-1.1,3.9)+.035,3.9,1.2,.07,.62,stonePale); // paved crossing in the grass gap
+    box(-1.1,.22,5.1,5.8,1.42,1.8,stoneC);               // gate apron: expanded island front
+    for(const jz of [4.65,5.15,5.65]) box(-1.1,.936,jz,5.7,.012,.05,C(0x8f8a7a)); // paving joints
+    rockQn(hb, point(X-4.15,.05,6.05), {x:.55,y:.50,z:.55}, .7, 10527379, .2, 3);
+    rockQn(hb, point(X-4.20,-.05,5.00), {x:.45,y:.40,z:.45}, 2.2, 8947064, .2, 3);
+    rockQn(hb, point(X+1.95,.00,6.05), {x:.50,y:.45,z:.50}, 1.4, 10064258, .2, 3);
+    rockQn(hb, point(X+1.90,.00,5.10), {x:.40,y:.35,z:.40}, 2.9, 12169885, .2, 3);
+    box(-2.92,.945,5.92,2.16,.05,.16,stonePale);         // apron coping, south edge
+    box(0.72,.945,5.92,2.16,.05,.16,stonePale);
+    box(-1.1,.78,3.66,1.5,.15,.12,stonePale);            // step down from the house pad
+    box(-1.1,.78,4.14,1.5,.15,.12,stonePale);            // step up onto the gate apron
+    for(let si=0;si<3;si++) {                            // steps down to the dock abutment
+      const topY = .93 - (.93-dockTopY)*(si+1)/3;
+      box(-1.1,topY-.25,6.06+si*.12,1.3,.5,.13,si%2?stoneC:stonePale);
+    }
+    const gatePillars = [[-2.4,5.55,.93],[0.2,5.55,.93],[-2.4,4.55,.93],[0.2,4.55,.93]];
+    for(const [gx,gz,gb] of gatePillars) {
+      tube([[gx,gb,gz],[gx,gb+.06,gz],[gx,gb+.12,gz],[gx,gb+.18,gz],[gx,gb+.24,gz]],[.30,.28,.24,.26,.22],stonePale,16);
+      tube([[gx,gb+.22,gz],[gx,gb+.30,gz]],[.205,.195],verm,16);
+    }
+    delay(1);
+    for(const [gx,gz,gb] of gatePillars) {
+      tube([[gx,gb+.26,gz],[gx,2.3,gz],[gx,3.1,gz],[gx,3.86,gz]],[.165,.158,.152,.145],verm,18);
+      tube([[gx,gb+.30,gz],[gx,gb+.40,gz]],[.17,.158],dark,18);
+      tube([[gx,3.76,gz],[gx,3.90,gz]],[.158,.148],dark,18);
+    }
+    delay(0);
+    // shimaki beams built from plank segments over a dark core, so the
+    // vermilion work reads as grained wood rather than a flat slab
+    box(-1.1,3.98,5.55,3.57,.32,.28,dark);
+    box(-1.1,3.98,4.55,3.57,.32,.28,dark);
+    for(let gi=0;gi<6;gi++){
+      const gx2=-2.575+gi*.59;
+      const gc=sc(verm,.9+((gi*37)%5)*.05);
+      box(gx2,3.98,5.55,.565,.32,.30,gc);
+      box(gx2,3.98,4.55,.565,.32,.30,sc(gc,.94));
+    }
+    for(const gx of [-2.4,0.2]) box(gx,3.98,5.05,.30,.32,1.20,verm);   // side beams
+    box(-1.1,3.42,5.55,3.30,.20,.22,verm);              // upper nuki lintels
+    box(-1.1,3.42,4.55,3.30,.20,.22,verm);
+    box(-1.1,3.08,5.55,3.45,.20,.22,redBr);             // lower nuki lintels
+    box(-1.1,3.08,4.55,3.45,.20,.22,redBr);
+    for(const gx of [-2.4,0.2]) box(gx,3.25,5.05,.22,.20,1.15,verm);   // side nuki
+    // wood-grain streaks down the pillars, iron bands, bolt heads and
+    // lintel grain seams (texture built from geometry, like the roof tiles)
+    delay(1);
+    for(const [gx,gz,gb] of gatePillars) {
+      for(const ga of [.7,2.5,4.4]) {
+        const ox=Math.cos(ga)*.163, oz=Math.sin(ga)*.163;
+        line(gx+ox,gb+.35,gz+oz,gx+ox*.92,3.8,gz+oz*.92,.007,sc(verm,.68));
+      }
+      for(const [by,br] of [[1.45,.17],[3.55,.158]]) {
+        const pts=[];
+        for(let k=0;k<=10;k++){const a=k/10*Math.PI*2;pts.push([gx+Math.cos(a)*br,by,gz+Math.sin(a)*br]);}
+        tube(pts,pts.map(()=>.013),ink,8);
+      }
+    }
+    for(const bz2 of [5.55,4.55]) for(const gx of [-2.4,-1.1,0.2]) for(const by of [3.9,4.06])
+      ball(gx,by,bz2+(bz2>5?.16:-.16),.026,.026,.016,ink,8);
+    for(const [ly,lz2] of [[3.42,5.55],[3.42,4.55],[3.08,5.55],[3.08,4.55]])
+      box(-1.1,ly+.055,lz2+(lz2>5?.115:-.115),3.3,.016,.012,sc(verm,.7));
+    delay(0);
+    // gaku board: framed dark plaque carrying Bikram in Chinese characters
+    // (\u{6bd4}\u{514b}\u{62c9}\u{59c6} stroke-built in gilt tubes on the face)
+    box(-1.1,3.62,5.72,1.86,.54,.09,C(0x4a3421));
+    box(-1.1,3.62,5.74,1.72,.42,.03,C(0x2e2015));
+    for(const [bx22,by22] of [[-1.99,3.83],[-.21,3.83],[-1.99,3.41],[-.21,3.41]])
+      ball(bx22,by22,5.775,.028,.028,.018,brass,8);
+    const gakuGold=C(0xd8b36a);
+    const gakuChars=[
+      [[[.12,.10],[.88,.10]],[[.50,.10],[.50,.80]],[[.18,.42],[.82,.42]],[[.50,.42],[.14,.86]],[[.50,.66],[.86,.46]]],
+      [[[.18,.12],[.82,.12]],[[.48,.12],[.16,.52]],[[.62,.12],[.62,.82]],[[.22,.80],[.84,.80]],[[.66,.40],[.86,.58]]],
+      [[[.08,.36],[.40,.36]],[[.24,.36],[.24,.86]],[[.08,.64],[.40,.64]],[[.52,.14],[.94,.14]],[[.73,.14],[.73,.70]],[[.56,.20],[.68,.36]],[[.52,.48],[.94,.48]],[[.73,.48],[.54,.80]],[[.50,.84],[.96,.84]]],
+      [[[.10,.30],[.56,.30]],[[.22,.30],[.22,.58]],[[.22,.58],[.44,.46]],[[.34,.30],[.14,.72]],[[.08,.56],[.60,.56]],[[.66,.20],[.96,.20]],[[.81,.20],[.81,.84]],[[.62,.84],[.98,.84]],[[.98,.84],[.98,.72]]],
+    ];
+    for(let ci=0;ci<4;ci++){
+      const cx0=-1.885+ci*.41, cw2=.34, ch2=.34, cy0=3.62+ch2/2;
+      for(const seg of gakuChars[ci])
+        tube([[cx0+seg[0][0]*cw2, cy0-seg[0][1]*ch2, 5.772],[cx0+seg[1][0]*cw2, cy0-seg[1][1]*ch2, 5.772]],[.016,.016],gakuGold,5);
+    }
+    hipRoof(-1.1,5.05,2.50,1.22,4.20,4.80,1.45,.20,2.25,.95,false,slateRoof);
+    ridgeOrnaments(-1.1,5.05,4.80,1.45,false);
+    delay(0);
 
     // ---- courtyard: tsukubai basin, flower vases, corner trees ----
     // tsukubai water basin in the gravel court
@@ -1190,9 +1439,212 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       delay(0);
     }
     maple(-5.45,3.35,gradedGroundY(-5.45,3.35),0.95,3);
-    maple(4.45,-2.1,gradedGroundY(4.45,-2.1),1.0,7);
     maple(-5.6,-2.6,gradedGroundY(-5.6,-2.6),0.8,5);
-    maple(4.7,3.6,gradedGroundY(4.7,3.6),0.85,11);
+
+    // Sakura rebuilt on the first island's Am tree architecture, and scaled
+    // past it so it is the largest tree in the scene: densified Catmull-Rom
+    // trunk/limbs (36/24 rings, rugose bark), spiral root flares plus ground
+    // roots crawling to the base rocks, seven primary limbs leaving the
+    // trunk at different heights, seven secondary limbs, and 29 blossom
+    // clusters. Each cluster is Am's u() recipe: a drooping mid-twig, then
+    // 24-54 individual twigs arcing out to their own tips, each carrying
+    // six 6-leaf sprays only at its far end -- no ellipsoid leaf blob, so
+    // the branch structure stays visible through and under the blossom.
+    // Reference pinks, deep-pink flower foci, vivid pink base tufts.
+    function sakura(x, z, baseY, s, seedOff) {
+      delay(0);
+      hb.kind = 0;
+      hb.root = P(0, 0, 0);
+      const bark = C(0x58402c), darkBark = C(0x42301f);
+      let li = 0;
+      const R = () => rnd((li += 1) * 7.31 + seedOff * 17.7);
+      const Pt = (dx, dy, dz) => [x + dx * s, baseY + dy * s, z + dz * s];
+      // Catmull-Rom sampler: wn.tube does not interpolate its points, so
+      // every curve is densified here first (Am's $c.getPoints step).
+      function crP(pts, t) {
+        const n = pts.length - 1, f = Math.max(0, Math.min(t, .999999)) * n;
+        const i = Math.floor(f), u = f - i;
+        const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, n)];
+        const u2 = u * u, u3 = u2 * u, out = [];
+        for (let k = 0; k < 3; k++)
+          out.push(.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * u +
+            (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * u2 +
+            (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * u3));
+        return out;
+      }
+      function curveTube(pts, radii, col, seg, rug, nSeg) {
+        const P2 = [], RR = [];
+        for (let i = 0; i <= nSeg; i++) {
+          const t = i / nSeg;
+          P2.push(crP(pts, t));
+          const f = t * (radii.length - 1), si = Math.min(Math.floor(f), radii.length - 2), su = f - si;
+          RR.push((radii[si] + (radii[si + 1] - radii[si]) * su) * s);
+        }
+        hb.tube(P2.map(p => V(p[0], p[1], p[2])), RR, col, seg, rug);
+      }
+      // Trunk: gnarled S with an east knee low down, swaying back as it
+      // rises (Am's s[] spine), base radius .335 tapering to .048.
+      const trunk = [Pt(0, -.08, 0), Pt(.05, .4, .03), Pt(.18, 1.0, .05), Pt(.15, 1.6, .02),
+                     Pt(-.03, 2.2, -.07), Pt(.09, 2.8, -.17), Pt(-.11, 3.3, -.3), Pt(-.26, 3.75, -.43)];
+      curveTube(trunk, [.335, .315, .265, .21, .165, .125, .09, .048], bark, 22, .17, 48);
+      // Spiral root flares hugging the lower trunk (Am's 9-root loop).
+      const rootCols = [C(0x66492f), C(0x4a3823), C(0x5d4630)];
+      for (let k = 0; k < 12; k++) {
+        const a = k * Math.PI * 2 / 12 + seedOff;
+        const rp = trunk.slice(0, 6).map((p, i) => {
+          const off = .34 * (1 - i * .105) * s, ang = a + i * .4;
+          return [p[0] + Math.cos(ang) * off, p[1], p[2] + Math.sin(ang) * off];
+        });
+        curveTube(rp, [.115, .088, .06, .038, .02, .008], rootCols[k % 3], 8, .24, 30);
+      }
+      // Ground roots crawling out over the soil toward the base rocks.
+      for (const [dx, dz, rl, sy] of [[-.85, -.5, .95, .18], [1.0, -.25, .8, .42], [-.35, .9, .85, .3],
+                                     [.8, .65, .9, .55], [-1.05, .3, .75, .22], [.25, -1.0, .7, .38],
+                                     [-.6, .75, 1.05, .48], [.95, .45, .65, .15]]) {
+        const ex = x + dx * rl * s, ez = z + dz * rl * s;
+        const mx2 = x + dx * rl * .5 * s, mz2 = z + dz * rl * .5 * s;
+        const my2 = gradedGroundY(mx2, mz2);
+        const lift = sy > .3 ? .16 * s : .05;
+        curveTube([[x, baseY + sy * s, z],
+                   [mx2, Math.max(my2 + lift, baseY + sy * s * .55), mz2],
+                   [ex, gradedGroundY(ex, ez) - .03, ez]],
+          [.08, .045, .012], darkBark, 8, .2, 12);
+      }
+      // Primary limbs from five different trunk heights, then secondaries
+      // diverging from the outer half of each primary.
+      const prims = [
+        [Pt(.15, 1.6, .02), Pt(-.7, 2.1, .4), Pt(-2.0, 2.7, .95)],
+        [Pt(-.03, 2.2, -.07), Pt(-.95, 2.8, -.55), Pt(-2.25, 3.4, -1.05)],
+        [Pt(.14, 2.45, .05), Pt(1.2, 2.9, .9), Pt(2.15, 3.2, 1.9)],
+        [Pt(.09, 2.8, -.17), Pt(1.45, 3.25, .08), Pt(2.75, 3.5, .42)],
+        [Pt(-.11, 3.3, -.3), Pt(.02, 3.9, -1.15), Pt(.5, 4.4, -1.95)],
+        [Pt(-.11, 3.3, -.3), Pt(-1.05, 3.8, -.95), Pt(-1.9, 4.3, -1.45)],
+        [Pt(-.26, 3.75, -.43), Pt(-.5, 4.05, -.7), Pt(-.15, 4.5, -.95)],
+      ];
+      const primR = [[.11, .072, .03], [.105, .068, .028], [.10, .064, .026], [.115, .07, .028],
+                     [.09, .055, .022], [.085, .052, .02], [.07, .042, .018]];
+      for (let i = 0; i < prims.length; i++)
+        curveTube(prims[i], primR[i], bark, 12, .09, 24);
+      const secs = [
+        [[-1.35, 2.42, .66], [-1.8, 2.85, 1.05], [-2.35, 3.12, 1.48]],
+        [[-1.6, 3.15, -.8], [-2.05, 3.52, -1.05], [-2.55, 3.8, -1.38]],
+        [[1.65, 3.08, 1.38], [2.08, 3.28, 1.8], [2.32, 3.48, 2.22]],
+        [[2.05, 3.42, .28], [2.5, 3.68, .58], [2.92, 3.88, .88]],
+        [[.28, 4.2, -1.55], [.72, 4.52, -1.88], [1.15, 4.72, -2.2]],
+        [[-1.45, 4.08, -1.25], [-1.85, 4.42, -1.58], [-2.25, 4.66, -1.95]],
+        [[-.35, 4.24, -.8], [-.72, 4.52, -1.12], [-1.02, 4.72, -1.55]],
+      ];
+      for (const sp of secs)
+        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .03, .012], bark, 10, .07, 18);
+      // Blossom palettes: reference pinks with deep-pink foci.
+      const tones = [C(0xf9c3d4), C(0xf6a8c1), C(0xfde0e9), C(0xf293b5)];
+      const darks = [C(0xef8fb4), C(0xe573a4), C(0xf6b1c9), C(0xec6fa0)];
+      const deepTones = [C(0xd6336c), C(0xf06ba0), C(0xe7548c), C(0xd6336c)];
+      const pale = C(0xfff1f4);
+      // Am's u(): drooping mid-branch, then arcing twigs to individual
+      // tips, six golden-angle leaf sprays at each twig's far end. Half the
+      // twigs also fork a branchlet from their mid-point (dichotomous
+      // twig branching like a real sakura shoot) with its own sprays.
+      const toneArr = tones, darkArr = darks;
+      function cluster(base, tip, spread, droop, depth, cnt, M, toneIdx) {
+        const a0 = R() * Math.PI * 2;
+        const cen = [base[0] + (tip[0] - base[0]) * .55 + Math.cos(a0) * .16 * s,
+                     base[1] + (tip[1] - base[1]) * .55 - droop * .46 * s,
+                     base[2] + (tip[2] - base[2]) * .55 + Math.sin(a0) * .16 * s];
+        curveTube([base, cen, tip], [spread * .065, .03, .011], bark, 6, .06, 8);
+        const tone = toneArr[toneIdx % 4], dark = darkArr[toneIdx % 4];
+        function spray(I, MM, bright, baseCol, nS, nL) {
+          let U = R() * Math.PI * 2;
+          for (let j = 0; j < nS; j++) {
+            U += 2.4;
+            const fh = MM * s * (.64 + R() * 1.3), fy = MM * s * (R() * 2.04 - .46);
+            const F = [Math.cos(U) * fh, fy, Math.sin(U) * fh];
+            for (let m = 0; m < nL; m++) {
+              const along = .05 + R() * .95;
+              const px = I[0] + F[0] * along, py = I[1] + F[1] * along, pz = I[2] + F[2] * along;
+              const len = MM * s * (.57 + R() * .67);
+              const xa = R() * Math.PI * 2, hr = (R() * 1.13 - .36) * len;
+              const dir = [Math.cos(xa) * hr + F[0] * .12, len + F[1] * .12, Math.sin(xa) * hr + F[2] * .12];
+              const hw2 = (R() * .42 - .21) * len;
+              const wid = [Math.cos(xa + 1.57) * hw2, len * (.17 + R() * .15), Math.sin(xa + 1.57) * hw2];
+              hb.leaf(P(X + px, py, pz), P(dir[0], dir[1], dir[2]), P(wid[0], wid[1], wid[2]),
+                baseCol, bright, len * (.07 + R() * .16));
+            }
+          }
+        }
+        for (let tc = 0; tc < cnt; tc++) {
+          const L = R() * Math.PI * 2, S = Math.sqrt(R());
+          const ox = Math.cos(L) * spread * s * S, oz = Math.sin(L) * depth * s * S;
+          const oy = ((R() * 1.82 - .74) - S * .43) * droop * s + ox * .13;
+          const I = [tip[0] + ox, tip[1] + oy, tip[2] + oz];
+          const mid = [cen[0] + (I[0] - cen[0]) * .53 - Math.cos(L) * droop * .23 * s,
+                       cen[1] + (I[1] - cen[1]) * .53 + .04 * s,
+                       cen[2] + (I[2] - cen[2]) * .53 - Math.sin(L) * droop * .23 * s];
+          hb.kind = 0;
+          curveTube([cen, mid, I], [M * .105, M * .08, M * .02], sc(bark, 1.12), 5, .03, 6);
+          const deep = R() < .16;
+          let bright = deep ? sc(deepTones[toneIdx % 4], .95 + R() * .2) : sc(tone, .92 + R() * .3);
+          if (oy > 0) bright = mixCol(bright, pale, Math.min(.3, oy * 1.4));
+          const baseCol = sc(deep ? deepTones[toneIdx % 4] : dark, .9 + R() * .2);
+          hb.kind = 5;
+          spray(I, M, bright, baseCol, 6, 6);
+          if (R() < .5) {
+            const ba = R() * Math.PI * 2, bl = M * s * (2.1 + R() * 1.1);
+            const I2 = [I[0] + Math.cos(ba) * bl * .55, I[1] + (R() * .3 - .08) * s, I[2] + Math.sin(ba) * bl * .55];
+            const m2 = [mid[0] + (I2[0] - mid[0]) * .55, mid[1] + (I2[1] - mid[1]) * .55 + .03 * s,
+                        mid[2] + (I2[2] - mid[2]) * .55];
+            hb.kind = 0;
+            curveTube([mid, m2, I2], [M * .055, M * .04, M * .012], sc(bark, 1.2), 4, .02, 5);
+            hb.kind = 5;
+            spray(I2, M * .82, bright, baseCol, 3, 5);
+          }
+          if (R() < .08) {
+            hb.kind = 0;
+            const r = M * s * (.2 + R() * .12);
+            ball(I[0], I[1] + .015 * s, I[2], r, r * .7, r, deepTones[toneIdx % 3], 7);
+          }
+        }
+        hb.kind = 0;
+      }
+      function extTip(pts, amt) {
+        const a = crP(pts, .82), b = pts[pts.length - 1];
+        return [b[0] + (b[0] - a[0]) * amt, b[1] + (b[1] - a[1]) * amt + .06 * s, b[2] + (b[2] - a[2]) * amt];
+      }
+      for (let i = 0; i < prims.length; i++) {
+        const p = prims[i];
+        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 54, .15, i);
+        const mt = crP(p, .66);
+        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 30, .12, i + 2);
+        const mt2 = crP(p, .8);
+        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 24, .11, i + 1);
+      }
+      for (let i = 0; i < secs.length; i++) {
+        const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
+        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 38, .13, i + 1);
+      }
+      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 44, .135, 1);
+      // Vivid pink grass tufts among the base rocks, as in the reference.
+      hb.kind = 0;
+      const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
+      for (let k = 0; k < 16; k++) {
+        const a = R() * Math.PI * 2, rr = (.45 + R() * .75) * s;
+        const bx = x + Math.cos(a) * rr, bz = z + Math.sin(a) * rr * .8 + .18 * s;
+        const by = gradedGroundY(bx, bz);
+        if (by < .1) continue;
+        const col = tuftCols[Math.floor(R() * 3) % 3];
+        for (let q = 0; q < 7; q++) {
+          const aa = q * .9 + R() * .5, lean = (.1 + R() * .16) * s, hh = (.2 + R() * .16) * s;
+          curveTube([[bx, by - .02, bz],
+                     [bx + Math.cos(aa) * lean * .5, by + hh * .6, bz + Math.sin(aa) * lean * .5],
+                     [bx + Math.cos(aa) * lean, by + hh, bz + Math.sin(aa) * lean]],
+            [.012, .008, .0015], col, 4, .02, 4);
+        }
+      }
+      hb.kind = 0;
+      hb.root = P(0, 0, 0);
+      delay(0);
+    }
+    sakura(6.35, 3.8, gradedGroundY(6.35, 3.8), 1, 5);
 
     // ---- lived-in details: veranda pots, firewood, bamboo blinds ----
     delay(0);
@@ -1227,9 +1679,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       line(-7.02,1.18,z0,-7.02,1.18,z1,.024,bamboo);
       line(-7.02,1.52,z0,-7.02,1.52,z1,.024,bamboo);
     }
-    for(let x=-4.5;x<=3.3;x+=.9) { const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
-    line(-4.55,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
-    line(-4.55,1.30,-4.12,3.35,1.30,-4.12,.024,bamboo);
+    for(let x=-4.5;x<=3.3;x+=.9) { if(x>1.7&&x<3.1) continue; const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
+    for(const gx of [2.15,3.05]) { const gy=gradedGroundY(gx,-4.15); line(gx,gy-.08,-4.15,gx,gy+1.18,-4.15,.045,bamboo); }
+    line(2.15,1.90,-4.15,3.05,1.90,-4.15,.035,bamboo);
+    line(-4.55,.95,-4.12,2.15,.95,-4.12,.024,bamboo);
+    line(3.05,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
+    line(-4.55,1.30,-4.12,2.15,1.30,-4.12,.024,bamboo);
+    line(3.05,1.30,-4.12,3.35,1.30,-4.12,.024,bamboo);
     delay(3);
     box(3.55,.88,.65,.18,.22,2.2,stoneC);
     delay(0);
@@ -1240,6 +1696,87 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(3.55,2.10,.65,.22,.09,2.3,slateDark);
     delay(0);
 
+    // ---- doors, openings and lived-in details (structure unchanged) ----
+    delay(0);
+    // pavilion front door: framed sliding leaf, open side to the lamplit
+    // interior, stone threshold on the deck axis, geta and umbrella stand
+    {
+      const dy0=1.10, dy1=2.36, dym=(dy0+dy1)/2;
+      box(1.905,dym,2.95,.045,dy1-dy0,.09,dark);
+      box(2.445,dym,2.95,.045,dy1-dy0,.09,dark);
+      box(2.175,dy1+.02,2.95,.60,.07,.10,dark);
+      box(2.175,dy0+.01,2.95,.60,.05,.12,dark);
+      box(2.07,dy0+.17,2.95,.30,.34,.045,C(0x7c4230));
+      shoji(2.07,(dy0+.34+dy1)/2,2.975,.28,dy1-dy0-.34,0,1);
+      box(2.22,dym,2.96,.04,dy1-dy0,.07,dark);
+      box(2.15,1.62,3.01,.14,.03,.03,dark);
+      box(2.325,dym,2.62,.20,dy1-dy0,.03,interiorDark);
+      box(2.325,1.095,2.79,.20,.05,.28,tatami);
+      box(2.175,1.045,3.04,.52,.06,.16,stonePale);
+      for(const gx of [2.08,2.25]) {
+        box(gx,1.075,3.30,.075,.035,.20,floorB);
+        box(gx,1.103,3.30,.022,.022,.13,C(0x51617e));
+      }
+      tube([[2.63,1.03,3.03],[2.63,1.38,3.03]],[.065,.07],C(0x6d4c30),10);
+      tube([[2.62,1.34,3.02],[2.57,1.68,3.00],[2.52,1.98,2.98]],[.012,.052,.015],C(0x3f4a63),10);
+      andon(2.28,2.72,1.07);
+    }
+    // lamplit pavilion interior: low tea table, cushions, hanging scroll
+    box(1.32,1.285,2.32,.66,.05,.44,floorB);
+    for(const [lx,lz] of [[1.06,2.16],[1.58,2.16],[1.06,2.48],[1.58,2.48]])
+      box(lx,1.17,lz,.05,.19,.05,dark);
+    ball(1.22,1.355,2.26,.11,.085,.11,slate,10);
+    line(1.30,1.37,2.22,1.40,1.42,2.18,.016,slate,.008);
+    ball(1.18,1.325,2.40,.045,.035,.045,paperWarm,8);
+    ball(1.42,1.325,2.42,.045,.035,.045,paperWarm,8);
+    box(1.50,1.322,2.22,.17,.028,.12,paperWarm,.45);
+    box(1.32,1.10,1.96,.44,.055,.40,C(0x3f4a63));
+    box(1.32,1.10,2.68,.44,.055,.40,C(0x7a3b36));
+    box(.95,1.98,1.795,.34,.98,.018,paperWarm);
+    box(.95,2.48,1.80,.40,.035,.03,dark);
+    box(.95,1.48,1.80,.40,.035,.03,dark);
+    box(.90,2.12,1.812,.025,.30,.006,C(0x39434f));
+    box(.99,2.04,1.812,.02,.22,.006,C(0x39434f));
+    // lamps glowing inside the half-open sliding doors
+    andon(-0.72,-2.02,1.07);
+    andon(-3.55,1.95,1.07);
+    // thresholds and steps at the new doors
+    box(-1.07,.92,-1.38,.70,.07,.24,stonePale);
+    box(-3.975,1.04,2.36,1.20,.06,.12,stonePale);
+    box(-3.975,.86,2.62,1.00,.07,.40,stoneC);
+    box(3.40,.95,-0.45,.18,.08,.52,stonePale);
+    box(3.54,.87,-0.45,.18,.08,.52,stoneC);
+    // geta left on the engawa by the open north door
+    for(const gx of [-1.16,-0.99]) {
+      box(gx,1.09,-1.50,.07,.03,.18,floorB);
+      box(gx,1.115,-1.50,.02,.02,.11,C(0x7a3b36));
+    }
+    // veranda bench with the household cat asleep in the sun
+    box(1.55,1.235,-1.55,.78,.05,.27,floorB);
+    for(const bx of [1.24,1.86]) box(bx,1.15,-1.55,.06,.16,.22,dark);
+    ball(1.50,1.335,-1.55,.34,.13,.25,C(0xb07a45),12);
+    ball(1.66,1.32,-1.47,.14,.115,.13,C(0xb07a45),10);
+    ball(1.62,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
+    ball(1.70,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
+    tube([[1.34,1.29,-1.66],[1.36,1.27,-1.42],[1.52,1.27,-1.40]],[.026,.02,.012],C(0x8a5c34),8);
+    // futon aired over the pavilion deck rail
+    box(1.05,1.765,3.62,.56,.06,.20,C(0xd9d2bd));
+    box(1.05,1.50,3.745,.56,.46,.045,C(0xd9d2bd));
+    box(1.05,1.50,3.495,.56,.46,.045,C(0xcabfa5));
+    box(1.05,1.82,3.62,.56,.05,.15,C(0xcabfa5));
+    box(1.05,1.60,3.77,.56,.07,.014,C(0x51617e));
+    // bamboo blind lowered over the west wing south window
+    box(-3.225,2.02,2.375,.92,.84,.015,C(0xbfa77e));
+    for(let sy=1.66;sy<2.42;sy+=.11) box(-3.225,sy,2.39,.92,.016,.02,C(0x8a7a52));
+    box(-3.225,1.58,2.39,.96,.035,.03,dark);
+    // broom leaning by the west wing south door
+    line(-4.22,1.90,2.34,-4.36,.92,2.56,.015,bamboo);
+    tube([[-4.36,.92,2.56],[-4.40,.82,2.61]],[.022,.05],C(0xbfa77e),8);
+    // moss at the wall bases where terrace meets plaster
+    delay(3);
+    for(const [mx,my,mz] of [[.62,1.03,3.00],[3.05,1.03,3.00],[-4.30,1.03,2.38],[-2.90,1.03,2.38],[3.22,1.03,-1.20],[3.22,1.03,.55],[-2.62,.85,-1.45]])
+      ball(mx,my,mz,.10,.055,.075,C(0x67784f),8);
+    delay(0);
     const houseMesh = hb.mesh(material);
     enlargeIsland(houseMesh.geometry);
     scene.add(houseMesh);
@@ -1247,80 +1784,430 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   buildHouse();
 
+  // stone abutment where the shore path lands on the dock head
+  box(-1.1,dockTopY-.19,6.45,1.35,.38,.85,stone);
+  box(-1.1,.205,7.24,1.58,.09,.13,timberDark);
+  for(const x of [-1.57,-.63]) box(x,.20,7.02,.10,.14,.55,timberDark);
   // Individually spaced, weathered planks laid on two structural stringers.
   // Their near end meets the original island's stepping-stone approach.
-  for (let i=0; i<12; i++) {
-    const z=7.15+i*.145, y=.29-(i/11)*.035;
-    box(-.25,y,z,1.28,.085,.133,i%4===0?timberLight:timber);
-    if(i%3===0) for(const x of [-.78,.28]) ball(x,y+.047,z,.018,.008,.018,timberDark,6);
+  for (let i=0; i<15; i++) {
+    const z=6.72+i*.145, y=.295-(i/14)*.04;
+    box(-1.1,y,z,1.28,.085,.133,i%4===0?timberLight:timber);
+    if(i%3===0) for(const x of [-1.63,-.57]) ball(x,y+.047,z,.018,.008,.018,timberDark,6);
   }
-  for(const x of [-.72,.22]) {
+  for(const x of [-1.57,-.63]) {
     box(x,.2,8.0,.10,.14,1.9,timberDark);
-    for(const z of [7.3,8.0,8.7]) {
-      line(x,-.32,z,x,.35,z,.065,timberDark);
+    for(const z of [6.6,7.3,8.0,8.7]) {
+      line(x,-.55,z,x,.35,z,.065,timberDark);
       box(x,.36,z,.16,.06,.16,timberLight);
     }
   }
-  // A wider landing and a pair of short mooring bollards.
-  for(let i=0;i<9;i++) box(-.25,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
-  for(const x of [-.96,.46]) {
-    line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
-    ball(x,.49,9.43,.105,.045,.105,timberLight);
+  // ---- expanded front boat yard (bigger than the back fishing yard):
+  // main landing 3.4 x 2.45 m, east finger pier 5 m, every deck carried
+  // on piles driven through the water to the lakebed (algae band at the
+  // waterline, cross-bracing between piles) -- nothing floats.
+  const tube = (pts, r, c, seg = 10) => b.tube(pts.map(q => Array.isArray(q) ? V(q[0], q[1], q[2]) : q), r, c, seg);
+  function pile(x, z, top) {
+    line(x, -.55, z, x, top, z, .075, timberDark);
+    line(x, -.05, z, x, .1, z, .082, C(0x4c5a3a)); // algae band at the waterline
+    box(x, top + .03, z, .17, .06, .17, timberLight);
   }
-  // A clinker-built skiff: curved sheer lines, overlapping hull strakes,
-  // thwarts, ribs and an oar, rather than a single ellipsoid.
-  const bx=1.18,bz=8.75;
-  const hull=[[-1.2,.035,.02],[-1.02,.25,.10],[-.65,.40,.14],[0,.46,.15],[.65,.40,.14],[1.02,.25,.10],[1.2,.035,.02]];
-  for(let j=0;j<hull.length-1;j++) {
-    const [z0,w0,y0]=hull[j], [z1,w1,y1]=hull[j+1];
-    for(const side of [-1,1]) {
-      face([[bx,-.02,bz+z0],[bx+side*w0,y0+.13,bz+z0],[bx+side*w1,y1+.13,bz+z1],[bx,-.02,bz+z1]],j%2?timber:timberLight);
-      line(bx+side*w0,y0+.13,bz+z0,bx+side*w1,y1+.13,bz+z1,.035,timberDark);
-      line(bx+side*w0*.5,y0+.035,bz+z0,bx+side*w1*.5,y1+.035,bz+z1,.012,timberDark);
+  function bollard(x, z, topY) {
+    line(x, topY - .22, z, x, topY, z, .07, timberDark);
+    ball(x, topY + .01, z, .1, .045, .1, timberLight);
+  }
+  for (let i = 0; i < 17; i++) box(-.9, .265, 8.92 + i * .145, 3.4, .08, .133, i % 3 ? timber : timberLight);
+  for (const x of [-2.35, -.9, .55]) box(x, .205, 10.0, .11, .13, 2.5, timberDark);
+  for (const px of [-2.45, -.9, .65]) for (const pz of [9.0, 10.15, 11.25]) pile(px, pz, .27);
+  for (const pz of [9.0, 11.25]) {
+    tube([V(-2.45, -.08, pz), V(-.9, .24, pz)], [.035, .035], timberDark, 6);
+    tube([V(-.9, -.08, pz), V(.65, .24, pz)], [.035, .035], timberDark, 6);
+  }
+  bollard(-2.45, 9.35, .52); bollard(-2.45, 10.75, .52);
+  bollard(.65, 9.2, .52); bollard(.65, 11.2, .52);
+  // connector deck filling the landing-to-finger gap at the south end
+  for (let i = 0; i < 4; i++) box(1.05, .27, 10.55 + i * .145, 1.15, .07, .133, i % 2 ? timber : timberLight);
+  // east finger pier: the houseboat berth, 1.2 wide x 5.0 long on piles
+  for (let i = 0; i < 35; i++) box(1.9, .275, 7.55 + i * .145, 1.2, .08, .133, i % 4 ? timber : timberLight);
+  for (const x of [1.42, 2.38]) box(x, .215, 9.9, .1, .13, 5.0, timberDark);
+  for (const pz of [7.7, 9.1, 10.5, 12.35]) for (const px of [1.42, 2.38]) pile(px, pz, .28);
+  for (const pz of [7.7, 12.35]) tube([V(1.42, -.06, pz), V(2.38, .25, pz)], [.032, .032], timberDark, 6);
+  bollard(2.45, 8.3, .5); bollard(2.45, 10.9, .5); bollard(2.45, 12.2, .5);
+  box(1.05, .33, 9.05, .95, .05, .3, timberLight, .12);   // gangplank to the finger pier
+  // small rocks armoring the walkway post bases at the waterline
+  rockQn(b, point(X - 1.57, -.02, 8.70), {x: .30, y: .22, z: .30}, .7, 11643552, .2, 2);
+  rockQn(b, point(X - .63, -.04, 8.70), {x: .26, y: .20, z: .28}, 2.1, 12169885, .2, 2);
+  rockQn(b, point(X - 2.00, .02, 7.05), {x: .22, y: .16, z: .24}, 1.2, 14075818, .2, 2);
+  rockQn(b, point(X - .18, .00, 7.10), {x: .20, y: .15, z: .22}, 3.0, 10064258, .2, 2);
+
+  // ---- rowboat (reference dinghy), west berth, bow south: sea-green
+  // bottom strake, weathered grey topsides, red-brown cap rail, green
+  // inner boards, floorboards, thwarts, ribs, rope lashings on the
+  // gunwale, hanging rope loops and teal-capped stern posts.
+  {
+    const RX = -3.55, RZ = 9.9, L = 2.9;
+    const stat = [[0, .44, .50, .10], [.36, .53, .47, .02], [.72, .58, .45, -.02], [1.09, .58, .45, -.02],
+                  [1.45, .55, .47, .03], [1.81, .48, .52, .10], [2.17, .37, .58, .20], [2.53, .22, .66, .33], [2.9, .045, .74, .50]];
+    const syz = zo => RZ - L / 2 + zo;
+    const ff = [.45, .68, .84, .95, 1.02];
+    const hullPt = (side, si, j) => {
+      const [zo, w, sh, ke] = stat[si];
+      return [RX + side * w * ff[j], ke + (sh - ke) * Math.pow(j / 4, 1.15), syz(zo)];
+    };
+    const strakeCols = [C(0x66897a), C(0x8b968a), C(0xa39a8b), C(0x8f7f6d), C(0xa85f3c)];
+    for (let si = 0; si < stat.length - 1; si++) {
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 4; j++) {
+          face([hullPt(side, si, j), hullPt(side, si + 1, j), hullPt(side, si + 1, j + 1), hullPt(side, si, j + 1)],
+            scaleCol(strakeCols[j], .92 + ((si * 7 + j * 3) % 4) * .04));
+          if (j === 3) face([hullPt(side, si, 3), hullPt(side, si + 1, 3), hullPt(side, si + 1, 4), hullPt(side, si, 4)],
+            scaleCol(strakeCols[4], .94 + (si % 3) * .04));
+          if (j >= 2) { // green / dark inner lining boards, inset
+            const ip = (sj) => { const q = hullPt(side, si, sj); return [RX + (q[0] - RX) * .93, q[1] + .015, q[2]]; };
+            const ip1 = (sj) => { const q = hullPt(side, si + 1, sj); return [RX + (q[0] - RX) * .93, q[1] + .015, q[2]]; };
+            face([ip(j), ip1(j), ip1(j + 1), ip(j + 1)], j === 2 ? C(0x6b4a33) : C(0x527a5c));
+          }
+        }
+      }
+      face([[RX - stat[si][1] * .45, stat[si][3], syz(stat[si][0])], [RX + stat[si][1] * .45, stat[si][3], syz(stat[si][0])],
+            [RX + stat[si + 1][1] * .45, stat[si + 1][3], syz(stat[si + 1][0])], [RX - stat[si + 1][1] * .45, stat[si + 1][3], syz(stat[si + 1][0])]],
+        C(0x59776a));
+    }
+    // transom: horizontal plank bands closing the stern
+    for (let j = 0; j < 4; j++) {
+      const a = hullPt(1, 0, j), b2 = hullPt(-1, 0, j), c2 = hullPt(-1, 0, j + 1), d2 = hullPt(1, 0, j + 1);
+      face([b2, a, d2, c2], scaleCol(strakeCols[j], .95));
+    }
+    // cap rail along both sheers + bow/stern joins, bow stem post
+    for (const side of [-1, 1]) {
+      tube(stat.map(s2 => V(RX + side * s2[1] * 1.02, s2[2], syz(s2[0]))), stat.map(() => .042), C(0x8a4a30), 8);
+      tube([V(RX + side * .44, .5, syz(0)), V(RX + side * .2, .56, syz(2.9))], [.042, .04], C(0x8a4a30), 8);
+    }
+    tube([V(RX, .28, RZ + L / 2 - .04), V(RX, .6, RZ + L / 2 + .02), V(RX, .84, RZ + L / 2 + .05)], [.055, .048, .04], timberDark, 8);
+    // stern posts with teal caps (the reference's near corner post)
+    for (const side of [-1, 1]) {
+      box(RX + side * .4, .68, RZ - L / 2, .09, .44, .09, timberDark);
+      box(RX + side * .4, .93, RZ - L / 2, .13, .07, .13, C(0x3f6b6b));
+    }
+    // floorboards lengthwise, thwarts, ribs, oar, bucket, rope coil in bow
+    for (const [fx, fl] of [[-.3, 1.5], [-.15, 1.95], [0, 2.2], [.15, 1.95], [.3, 1.5]])
+      box(RX + fx, .055, RZ - .08, .13, .035, fl, fx === 0 ? timberLight : timber);
+    box(RX, .34, RZ - .55, 1.02, .05, .3, timberLight);
+    box(RX, .36, RZ + .5, .92, .05, .28, timberLight);
+    for (const rz2 of [-1.0, -.4, .25, .85])
+      tube([V(RX - .44, .17, RZ + rz2), V(RX - .3, .05, RZ + rz2), V(RX, .02, RZ + rz2), V(RX + .3, .05, RZ + rz2), V(RX + .44, .17, RZ + rz2)],
+        [.018, .018, .018, .018, .018], timberDark, 6);
+    tube([V(RX - .18, .1, RZ - .85), V(RX + .08, .13, RZ + .2), V(RX + .22, .16, RZ + 1.05)], [.02, .017, .014], timberLight, 6);
+    box(RX + .24, .17, RZ + 1.18, .1, .02, .3, timberLight, .3);
+    tube([V(RX - .12, .07, RZ + .95), V(RX - .12, .24, RZ + .95)], [.085, .1], timberDark, 10);
+    for (let i = 0; i < 2; i++) {
+      const pts = [];
+      for (let k = 0; k <= 10; k++) { const a = k / 10 * Math.PI * 2, rr = .17 - i * .05; pts.push(V(RX + Math.cos(a) * rr, .09 + i * .025, RZ + .78 + Math.sin(a) * rr)); }
+      tube(pts, pts.map(() => .017), rope, 6);
+    }
+    // rope lashings wrapped round the cap rail, hanging loops on the west side
+    for (const si of [1, 3, 5, 7]) for (const side of [-1, 1]) {
+      const [zo, w, sh] = stat[si], cx2 = RX + side * w * 1.02;
+      const pts = [];
+      for (let k = 0; k <= 8; k++) { const a = k / 8 * Math.PI * 2; pts.push(V(cx2 + Math.cos(a) * .014, sh + Math.sin(a) * .056, syz(zo) + Math.cos(a) * .05)); }
+      tube(pts, pts.map(() => .013), rope, 5);
+    }
+    tube([V(RX - .56, .5, RZ - 1.1), V(RX - .74, .12, RZ - .72), V(RX - .5, .48, RZ - .3)], [.022, .022, .022], rope, 6);
+    tube([V(RX - .4, .9, RZ - L / 2), V(RX - .64, .42, RZ - 1.18), V(RX - .48, .5, RZ - .85)], [.02, .02, .02], rope, 6);
+    // mooring ropes to the landing west bollards (sagging catenaries)
+    tube([V(-2.45, .52, 9.35), V(-2.95, .38, 8.95), V(RX + .5, .48, RZ - 1.25)], [.016, .014, .016], rope, 6);
+    tube([V(-2.45, .52, 10.75), V(-2.9, .4, 10.9), V(RX + .44, .56, RZ + 1.2)], [.016, .014, .016], rope, 6);
+  }
+
+  // ---- houseboat (reference yagura-bune), east berth along the finger
+  // pier, bow south: upswept hull, thatched cabin with lattice windows,
+  // pleated cloth curtains billowing at the front opening, swan-neck
+  // corner brackets, carved dragon prow with a hanging lantern, glowing
+  // eave lanterns, rope fenders and a cormorant perched at the stern.
+  {
+    const HX = 3.95, HZ = 10.35;
+    const whull = C(0x6b4a33), whull2 = C(0x7d5f3f), wdark = C(0x4c3826);
+    const hstat = [[-3.4, .30, 1.02, .52], [-2.55, .68, .88, .10], [-1.7, .88, .80, -.18], [-.85, .95, .76, -.26],
+                   [0, .97, .76, -.27], [.85, .94, .78, -.22], [1.7, .86, .84, -.05], [2.55, .66, .96, .28], [3.4, .20, 1.22, .72]];
+    const hz2 = zo => HZ + zo;
+    const hf = [.5, .75, .9, 1.0];
+    const hPt = (side, si, j) => {
+      const [zo, w, sh, ke] = hstat[si];
+      return [HX + side * w * hf[j], ke + (sh - ke) * (j / 3), hz2(zo)];
+    };
+    const hCols = [C(0x5d4630), C(0x6e5236), C(0x7d5f3f), C(0x8a6844)];
+    for (let si = 0; si < hstat.length - 1; si++) {
+      for (const side of [-1, 1]) {
+        for (let j = 0; j < 3; j++)
+          face([hPt(side, si, j), hPt(side, si + 1, j), hPt(side, si + 1, j + 1), hPt(side, si, j + 1)],
+            scaleCol(hCols[j], .92 + ((si * 5 + j * 3) % 4) * .045));
+        // dark seam line along each strake
+        const jp = hPt(side, si, 2), jp1 = hPt(side, si + 1, 2);
+        tube([V(...jp), V(...jp1)], [.016, .016], wdark, 5);
+      }
+      face([[HX - hstat[si][1] * .5, hstat[si][3], hz2(hstat[si][0])], [HX + hstat[si][1] * .5, hstat[si][3], hz2(hstat[si][0])],
+            [HX + hstat[si + 1][1] * .5, hstat[si + 1][3], hz2(hstat[si + 1][0])], [HX - hstat[si + 1][1] * .5, hstat[si + 1][3], hz2(hstat[si + 1][0])]],
+        C(0x54402c));
+    }
+    for (const side of [-1, 1]) {
+      tube(hstat.map(s2 => V(HX + side * s2[1], s2[2], hz2(s2[0]))), hstat.map(() => .05), C(0x7a5233), 8); // gunwale rail
+      for (const fz3 of [-1.5, .2, 1.8]) // rope fenders hanging on the east hull side
+        if (side > 0) tube([V(HX + .93, .8, HZ + fz3), V(HX + 1.06, .34, HZ + fz3 + .12), V(HX + .93, .8, HZ + fz3 + .26)], [.028, .028, .028], rope, 6);
+    }
+    // fore deck (south of cabin) and stern deck planks
+    const foreW = [1.7, 1.64, 1.52, 1.34, 1.1, .78];
+    for (let i = 0; i < 6; i++) box(HX, .84 + i * .035, HZ + 1.32 + i * .34, foreW[i], .05, .32, i % 2 ? timber : timberLight);
+    const aftW = [1.05, 1.4, 1.62];
+    for (let i = 0; i < 3; i++) box(HX, .88 + i * .02, HZ - 2.12 - i * .33, aftW[i], .05, .31, i % 2 ? timberLight : timber);
+    // cabin: corner posts, glowing paper walls with lattice, open front
+    const CZ0 = HZ - 1.95, CZ1 = HZ + 1.15, CM = (CZ0 + CZ1) / 2;
+    box(HX, .58, CM, 1.5, .07, 3.0, C(0x3d2c1e)); // cabin floor, visible through the front opening
+    for (const sx of [-1, 1]) for (const sz of [CZ0, CZ1])
+      tube([[HX + sx * .78, .85, sz], [HX + sx * .78, 2.18, sz]], [.055, .05], wdark, 8);
+    const paperH = C(0xf2e3ba);
+    for (const sx of [-1, 1]) {
+      box(HX + sx * .78, 1.52, CM, .035, 1.28, 2.95, paperH);
+      for (let i = 0; i < 6; i++) box(HX + sx * .805, 1.52, CZ0 + .25 + i * .52, .03, 1.28, .055, wdark);
+      for (const ly of [1.02, 1.52, 2.02]) box(HX + sx * .805, ly, CM, .03, .055, 2.95, wdark);
+    }
+    box(HX, 1.52, CZ0, 1.52, 1.28, .035, paperH); // back wall
+    for (let i = 0; i < 4; i++) box(HX - .58 + i * .39, 1.52, CZ0 - .025, .055, 1.28, .03, wdark);
+    for (const ly of [1.02, 1.52, 2.02]) box(HX, ly, CZ0 - .025, 1.52, .055, .03, wdark);
+    box(HX, 1.55, CZ0 + .18, 1.44, 1.3, .03, paperH); // interior glow panel seen through curtains
+    box(HX, 2.14, CZ1, 1.62, .09, .07, wdark);     // front top rail the curtains hang from
+    box(HX, .9, CZ1, 1.62, .1, .07, wdark);        // front sill
+    // swan-neck brackets from the front corner posts down to the gunwale
+    for (const sx of [-1, 1]) {
+      tube([V(HX + sx * .78, 2.02, CZ1 + .02), V(HX + sx * .97, 1.52, CZ1 + .55), V(HX + sx * .9, 1.02, CZ1 + .95)], [.05, .045, .035], wdark, 7);
+      tube([V(HX + sx * .78, 1.7, CZ1 + .02), V(HX + sx * .88, 1.32, CZ1 + .4), V(HX + sx * .84, 1.05, CZ1 + .62)], [.032, .028, .02], wdark, 6);
+    }
+    // cloth curtains: pleated panels pinned at the top rail, billowing
+    // outward and flaring at the hem like hanging cloth in a light breeze
+    const clothA = C(0xdde3d6), clothB = C(0xcdd5c6);
+    for (const side of [-1, 1]) {
+      const x0c = HX + (side < 0 ? -.78 : .02), nu = 8, nv = 5, ph = side * 1.7;
+      const cPt = (u, v) => {
+        const hemWave = .028 * Math.sin(u * 7 + ph) * Math.pow(v, 3);
+        return [x0c + u * .76,
+                2.1 - v * .96 + hemWave,
+                CZ1 + .07 + v * (.1 * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * .9 + .08)) + .035 * Math.sin(u * 18 + ph) * v + .05 * v * v * v * Math.sin(u * Math.PI))];
+      };
+      for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
+        const shade = .97 + .05 * (0.5 + 0.5 * Math.sin(iu / nu * Math.PI * 6 + ph));
+        face([cPt(iu / nu, iv / nv), cPt((iu + 1) / nu, iv / nv), cPt((iu + 1) / nu, (iv + 1) / nv), cPt(iu / nu, (iv + 1) / nv)],
+          scaleCol(iu % 2 ? clothA : clothB, shade));
+      }
+      const hem = [];
+      for (let iu = 0; iu <= nu; iu++) hem.push(V(...cPt(iu / nu, 1)));
+      tube(hem, hem.map(() => .012), clothB, 5);
+    }
+    // thatched hip roof: straw strips over a flare, rolled eave edge,
+    // upturned corners, ridge finials at both ends
+    {
+      const eY = 2.32, rY = 2.94, eX = 1.04, eZ0 = CZ0 - .3, eZ1 = CZ1 + .3, rX = .34, rZ0 = CZ0 + .4, rZ1 = CZ1 - .4;
+      const straw = [C(0xa8925f), C(0x97855a), C(0xb09a68)];
+      function roofStrip(pa, pb, pc, pd, tone) { // quad corners a-b (top), d-c (bottom)
+        for (let i = 0; i < 3; i++) {
+          const t0 = i / 3, t1 = (i + 1) / 3;
+          const L0 = pa.map((v, k) => v + (pd[k] - v) * t0), L1 = pa.map((v, k) => v + (pd[k] - v) * t1);
+          const R0 = pb.map((v, k) => v + (pc[k] - v) * t0), R1 = pb.map((v, k) => v + (pc[k] - v) * t1);
+          face([L0, R0, R1, L1], scaleCol(straw[(tone + i) % 3], .94 + (i % 2) * .08));
+        }
+      }
+      roofStrip([HX - rX, rY, rZ1], [HX + rX, rY, rZ1], [HX + eX, eY, eZ1], [HX - eX, eY, eZ1], 0);       // south slope
+      roofStrip([HX + rX, rY, rZ0], [HX - rX, rY, rZ0], [HX - eX, eY, eZ0], [HX + eX, eY, eZ0], 1);       // north slope
+      roofStrip([HX + rX, rY, rZ0], [HX + rX, rY, rZ1], [HX + eX, eY, eZ1], [HX + eX, eY, eZ0], 2);       // east slope
+      roofStrip([HX - rX, rY, rZ1], [HX - rX, rY, rZ0], [HX - eX, eY, eZ0], [HX - eX, eY, eZ1], 0);       // west slope
+      const eave = [];
+      for (const [ex2, ez2] of [[-eX, eZ0], [eX, eZ0], [eX, eZ1], [-eX, eZ1], [-eX, eZ0]]) eave.push(V(HX + ex2, eY, ez2));
+      tube(eave, eave.map(() => .045), C(0x77683f), 7);
+      for (const sx of [-1, 1]) for (const ez2 of [eZ0, eZ1])
+        tube([V(HX + sx * eX, eY, ez2), V(HX + sx * (eX + .1), eY + .09, ez2 + (ez2 > CM ? .1 : -.1))], [.042, .02], C(0x77683f), 6);
+      box(HX, rY + .02, (rZ0 + rZ1) / 2, .78, .1, rZ1 - rZ0 + .3, C(0x8a7648)); // ridge cap roll
+      box(HX, rY + .09, (rZ0 + rZ1) / 2, .5, .07, rZ1 - rZ0 + .16, C(0x77683f));
+      for (const rz3 of [rZ1, rZ0]) {
+        ball(HX, rY + .1, rz3, .09, .1, .09, wdark, 8);
+        tube([V(HX, rY + .14, rz3), V(HX, rY + .3, rz3 + (rz3 > CM ? .05 : -.05))], [.035, .008], wdark, 6);
+      }
+    }
+    // hanging lanterns: paper body, caps, ribs, cord and tassel
+    function hangLantern(x, y, z, topY) {
+      tube([[x, topY, z], [x, y + .17, z]], [.011, .011], ink, 5);
+      tube([[x, y + .15, z], [x, y + .1, z]], [.07, .095], ink, 9);
+      tube([[x, y + .1, z], [x, y - .1, z]], [.098, .098], lantern, 10);
+      tube([[x, y - .1, z], [x, y - .16, z]], [.075, .045], ink, 9);
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI / 2 + .4;
+        line(x + Math.cos(a) * .099, y + .09, z + Math.sin(a) * .099, x + Math.cos(a) * .099, y - .09, z + Math.sin(a) * .099, .006, ink);
+      }
+      tube([[x, y - .16, z], [x, y - .3, z]], [.014, .006], C(0xa33b23), 5);
+    }
+    hangLantern(HX - 1.0, 2.02, CZ1 + .3, 2.34);
+    hangLantern(HX + 1.0, 2.02, CZ1 + .3, 2.34);
+    hangLantern(HX - 1.0, 2.02, CZ0 - .3, 2.34);
+    hangLantern(HX + 1.0, 2.02, CZ0 - .3, 2.34);
+    // carved dragon prow (south bow) with its own hanging lantern arm:
+    // upswept stem neck, defined head and snout, swept-back horns, small
+    // crest spikes down the neck, whisker curls at the jaw
+    tube([V(HX, .5, HZ + 3.22), V(HX, .92, HZ + 3.52), V(HX, 1.28, HZ + 3.64), V(HX, 1.44, HZ + 3.6)], [.075, .06, .05, .04], wdark, 8);
+    ball(HX, 1.5, HZ + 3.66, .155, .125, .24, wdark, 9);
+    box(HX, 1.44, HZ + 3.88, .12, .09, .2, C(0x5d4630));
+    box(HX, 1.34, HZ + 3.84, .1, .045, .16, C(0x6b4a33));
+    ball(HX, 1.56, HZ + 3.8, .045, .04, .045, C(0x8a6844), 7);
+    ball(HX, 1.56, HZ + 3.8, .045, .04, .045, C(0x8a6844), 7);
+    for (const sx of [-1, 1]) {
+      tube([V(HX + sx * .07, 1.58, HZ + 3.56), V(HX + sx * .12, 1.76, HZ + 3.38), V(HX + sx * .1, 1.9, HZ + 3.3)], [.024, .015, .005], C(0x8a6844), 6);
+      tube([V(HX + sx * .09, 1.5, HZ + 3.78), V(HX + sx * .17, 1.44, HZ + 3.9), V(HX + sx * .14, 1.36, HZ + 3.96)], [.013, .011, .005], wdark, 5);
+      ball(HX + sx * .09, 1.54, HZ + 3.74, .032, .032, .032, C(0xd8b36a), 7);
+    }
+    for (const [cz4, cy4, ch4] of [[3.52, 1.32, .16], [3.38, 1.12, .13], [3.26, .92, .1]])
+      tube([V(HX, cy4, HZ + cz4), V(HX, cy4 + ch4, HZ + cz4 - .09)], [.026, .004], C(0x6b4a33), 6);
+    tube([V(HX, 1.4, HZ + 3.6), V(HX, 1.58, HZ + 3.88), V(HX, 1.62, HZ + 4.04)], [.024, .02, .016], wdark, 6);
+    hangLantern(HX, 1.28, HZ + 4.02, 1.6);
+    // cormorant perched at the stern tip, rope coil and bucket on foredeck
+    {
+      const bx4 = HX - .12, bz4 = HZ - 3.3;
+      ball(bx4, 1.16, bz4, .13, .11, .3, C(0x2e2a26), 9);
+      ball(bx4, 1.12, bz4 + .05, .1, .07, .2, C(0x3a352e), 8);
+      tube([V(bx4, 1.2, bz4 + .18), V(bx4, 1.38, bz4 + .26), V(bx4, 1.5, bz4 + .3)], [.035, .028, .024], C(0x2e2a26), 7);
+      ball(bx4, 1.52, bz4 + .31, .055, .05, .075, C(0x2e2a26), 8);
+      tube([V(bx4, 1.5, bz4 + .36), V(bx4, 1.44, bz4 + .55)], [.014, .002], C(0x8a7a4a), 6);
+      box(bx4, 1.12, bz4 - .3, .12, .03, .24, C(0x2e2a26), .25);
+    }
+    for (let i = 0; i < 3; i++) {
+      const pts = [];
+      for (let k = 0; k <= 10; k++) { const a = k / 10 * Math.PI * 2, rr = .2 - i * .055; pts.push(V(HX - .35 + Math.cos(a) * rr, .94 + i * .03, HZ + 2.1 + Math.sin(a) * rr)); }
+      tube(pts, pts.map(() => .02), rope, 6);
+    }
+    tube([V(HX + .45, .92, HZ + 1.7), V(HX + .45, 1.1, HZ + 1.7)], [.09, .105], timberDark, 10);
+    tube([V(HX - .72, .95, HZ + 1.3), V(HX - .78, 1.0, HZ + 2.9)], [.028, .022], timberLight, 7); // long pole along the west rail
+    // mooring ropes from the finger pier bollards, sagging over the water
+    tube([V(2.45, .5, 8.3), V(2.7, .34, 8.55), V(HX - .88, .84, HZ - 1.8)], [.016, .014, .016], rope, 6);
+    tube([V(2.45, .5, 12.2), V(2.72, .36, 12.5), V(HX - .82, .9, HZ + 2.2)], [.016, .014, .016], rope, 6);
+  }
+
+  // boat-yard stores on the west shore: crates and a barrel
+  {
+    box(-0.55,1.14,5.85,.42,.42,.42,timber);
+    box(-0.55,1.05,6.06,.44,.06,.03,timberDark);
+    box(-0.55,1.24,6.06,.44,.06,.03,timberDark);
+    box(-0.53,1.56,5.83,.40,.42,.40,timberLight,.16);
+    b.tube([V(-1.85,.93,5.85),V(-1.85,1.21,5.85),V(-1.85,1.48,5.85)],[.15,.185,.15],timber,12);
+    b.tube([V(-1.85,1.06,5.85),V(-1.85,1.12,5.85)],[.19,.19],timberDark,12);
+    b.tube([V(-1.85,1.31,5.85),V(-1.85,1.37,5.85)],[.185,.185],timberDark,12);
+  }
+  // coiled rope and a bucket on the landing; oars racked on its west edge
+  for(const [ccx,ccz] of [[-1.57,9.80]]) {
+    for(let rI=0;rI<3;rI++) {
+      const rr=.16-rI*.05, pts=[];
+      for(let k=0;k<=10;k++) { const a=k/10*Math.PI*2; pts.push(V(ccx+Math.cos(a)*rr,.318+rI*.022,ccz+Math.sin(a)*rr)); }
+      b.tube(pts,pts.map(()=>.018),rope,6);
     }
   }
-  for(const z of [-.55,.35]) {
-    box(bx,.23,bz+z,.66,.07,.16,timberLight);
-    line(bx-.32,.11,bz+z,bx+.32,.11,bz+z,.025,timberDark);
-  }
-  line(bx-.2,.29,bz-.75,bx+.5,.32,bz+.95,.025,timberLight);
-  box(bx+.48,.32,bz+.96,.16,.035,.36,timberLight,-.35);
-  line(.46,.42,9.43,.79,.24,9.34,.014,rope);
+  b.tube([V(-.40,.305,9.95),V(-.40,.52,9.95)],[.09,.105],timberDark,10);
+  for(const pz of [9.80,9.10]) box(-1.85,.81,pz,.07,1.0,.07,timberDark);
+  line(-1.85,1.28,9.80,-1.85,1.28,9.10,.03,timberDark);
+  for(const oz of [-.12,.12])
+    b.tube([V(-1.75,.34,9.45+oz),V(-1.89,.82,9.42+oz),V(-1.95,1.30,9.40+oz)],[.018,.015,.045],timberLight,8);
 
-  // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
-  // lattice, wide cap and jewel. Their warm pigment follows the garden light.
-  function stoneLantern(x,z,y) {
-    box(x,y+.05,z,.44,.10,.44,darkStone);
-    box(x,y+.13,z,.34,.07,.34,stone);
-    line(x,y+.16,z,x,y+.59,z,.095,stone);
-    box(x,y+.61,z,.38,.08,.38,darkStone);
-    box(x,y+.79,z,.28,.29,.28,lantern);
-    for(const dx of [-.145,.145]) for(const dz of [-.145,.145]) line(x+dx,y+.64,z+dz,x+dx,y+.94,z+dz,.018,darkStone);
-    for(const dz of [-.15,.15]) box(x,y+.78,z+dz,.3,.025,.025,darkStone);
-    box(x,y+.98,z,.47,.075,.47,darkStone);
-    ball(x,y+1.055,z,.09,.085,.09,stone);
-  }
-  for(const [lx,lz] of [[-1.35,5.15],[.85,5.10]])
-    stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
 
-  // A small visitor in a layered indigo robe, facing uphill towards the house.
-  // Tapered tubes, separate sleeves, hair and a sash keep the silhouette legible.
-  const hx=-.20,hz=7.32,robe=C(0x405c68),robeLight=C(0x587781),hair=C(0x242d2b);
-  for(const dx of [-.085,.085]) {
-    line(hx+dx,.36,hz,hx+dx,.57,hz,.046,ink,.055);
-    ball(hx+dx,.35,hz-.035,.07,.035,.11,ink);
+  // ---- east garden path to the back fishing yard ----
+  // route: dry garden east edge -> east side, clear of the plaster wall,
+  // the east door steps and the east maple site -> west along the front of the
+  // feature rock at (4.2,-4.6) -> through the north fence gate -> to the
+  // fishing dock head in the clear gap of the back shore. The west and
+  // north-west approaches are blocked by placed rocks and the terrace
+  // corner, so the path goes the long way round the east side.
+  let backFlip = 0;
+  for(const [sx,sz] of eastBackPts)
+    box(sx,gradedGroundY(sx,sz)+.04,sz,.52,.07,.36, backFlip++%2?stone:darkStone, ((backFlip*37)%5-2)*.16);
+  // ---- fishing dock: longer and wider than the front boat dock ----
+  box(1.30,gradedGroundY(1.30,-5.80)+.05,-5.80,1.25,.12,.45,stone);
+  box(1.30,gradedGroundY(1.30,-5.62)+.05,-5.62,1.20,.11,.40,stone);
+  for(let i=0,z=-5.72; z>-9.30; z-=0.145, i++) {
+    const y=.30+(z+5.72)*.009;
+    box(1.2,y,z,1.70,.08,.133, i%4?timber:timberLight);
+    if(i%4===0) for(const nx of [.5,1.9]) ball(nx,y+.047,z,.018,.008,.018,timberDark,6);
   }
-  b.tube([V(hx,.54,hz),V(hx,.88,hz),V(hx,1.04,hz)],[.20,.15,.12],robe,12,0,true);
-  box(hx,.78,hz,.31,.075,.25,C(0xc4ac83));
-  for(const side of [-1,1]) {
-    line(hx+side*.15,.95,hz,hx+side*.22,.72,hz-.04,.075,robeLight,.055);
-    ball(hx+side*.22,.70,hz-.04,.043,.055,.045,skin);
+  for(let i=0,z=-9.37; z>-10.85; z-=0.145, i++)
+    box(1.2,.262,z,2.70,.08,.133, i%3?timber:timberLight);
+  for(const x of [.55,1.85]) box(x,.19,-7.70,.10,.13,3.40,timberDark);
+  for(const x of [.05,2.35]) box(x,.185,-10.05,.10,.13,1.70,timberDark);
+  box(1.2,.20,-5.95,1.95,.09,.12,timberDark);
+  box(1.2,.185,-10.78,2.75,.09,.12,timberDark);
+  for(const z of [-5.90,-7.20,-8.50]) for(const x of [.45,1.95]) {
+    line(x,-.50,z,x,.40,z,.07,timberDark);
+    box(x,.42,z,.15,.05,.15,timberLight);
   }
-  line(hx,1.00,hz,hx,1.09,hz,.055,skin);
-  ball(hx,1.18,hz,.115,.14,.10,skin);
-  ball(hx,1.265,hz+.01,.12,.07,.105,hair);
-  ball(hx,1.30,hz+.055,.055,.055,.055,hair);
-
+  for(const [x,z] of [[.02,-9.50],[2.38,-9.50],[.02,-10.70],[2.38,-10.70],[1.20,-10.75]]) {
+    line(x,-.50,z,x,.44,z,.075,timberDark);
+    box(x,.46,z,.16,.05,.16,timberLight);
+  }
+  for(const [x,z] of [[.18,-10.00],[2.22,-10.00]]) {
+    line(x,-.35,z,x,.52,z,.075,timberDark);
+    ball(x,.53,z,.105,.045,.105,timberLight);
+  }
+  // benches: two on the landing facing the water, one in the yard
+  for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.30,-4.60,gradedGroundY(1.30,-4.60)]]) {
+    box(bx2,by+.30,bz2,1.15,.06,.34,timberLight);
+    for(const lx of [-.48,.48]) {
+      box(bx2+lx,by+.15,bz2,.08,.30,.28,timberDark);
+      box(bx2+lx,by+.55,bz2+.185,.07,.55,.07,timberDark);
+    }
+    box(bx2,by+.58,bz2+.20,1.15,.16,.05,timber);
+  }
+  // fish drying rack down the landing west edge
+  for(const pz of [-10.30,-9.62]) line(0.02,.30,pz,0.02,1.85,pz,.03,timberDark);
+  line(0.02,1.78,-10.30,0.02,1.78,-9.62,.022,timber);
+  for(let k=0;k<6;k++)
+    box(0.02,1.52,-10.18+k*.13,.025,.34,.13, k%2?C(0xb9c2b8):C(0xa8b4ac), (k%2?.12:-.12));
+  // rope coils, a bucket and a crate on the landing
+  for(const [ccx,ccz] of [[0.55,-9.75],[1.80,-9.70]]) {
+    for(let rI=0;rI<3;rI++) {
+      const rr=.16-rI*.05, pts=[];
+      for(let k=0;k<=10;k++) { const a=k/10*Math.PI*2; pts.push(V(ccx+Math.cos(a)*rr,.325+rI*.022,ccz+Math.sin(a)*rr)); }
+      b.tube(pts,pts.map(()=>.018),rope,6);
+    }
+  }
+  b.tube([V(1.35,.302,-9.60),V(1.35,.52,-9.60)],[.09,.105],timberDark,10);
+  box(2.28,.51,-9.50,.42,.42,.42,timber);
+  box(2.28,.42,-9.72,.44,.06,.03,timberDark);
+  box(2.28,.60,-9.72,.44,.06,.03,timberDark);
+  // oars leaning on the east bollard
+  for(const ox of [0,.10])
+    b.tube([V(2.30-ox,.32,-9.82),V(2.40-ox,.72,-10.02),V(2.44-ox,1.05,-10.18)],[.018,.015,.04],timberLight,8);
+  // small rocks armoring the back dock post bases
+  rockQn(b, point(X+.45,-.05,-7.20), {x:.28,y:.20,z:.28}, .9, 11643552, .2, 2);
+  rockQn(b, point(X+1.95,-.05,-7.20), {x:.26,y:.19,z:.26}, 2.2, 12169885, .2, 2);
+  rockQn(b, point(X+.02,-.05,-10.70), {x:.27,y:.20,z:.27}, 1.4, 14075818, .2, 2);
+  rockQn(b, point(X+2.38,-.05,-10.70), {x:.27,y:.20,z:.27}, 2.9, 10064258, .2, 2);
+  // ---- fishing yard stores on the shore behind the fence ----
+  // net drying rack
+  {
+    const gyN = gradedGroundY(0.70,-4.85);
+    for(const px of [0.10,1.30]) {
+      const gy = gradedGroundY(px,-4.85);
+      line(px,gy-.05,-4.85,px,gy+1.78,-4.85,.035,timberDark);
+    }
+    line(0.10,gyN+1.72,-4.85,1.30,gyN+1.72,-4.85,.025,timberDark);
+    box(0.70,gyN+.95,-4.85,1.20,1.30,.015,C(0x8a9078));
+    for(let nx=0.22;nx<1.25;nx+=.15) box(nx,gyN+.95,-4.832,.015,1.30,.018,darkStone);
+    for(let k=0;k<5;k++) box(0.70,gyN+.45+k*.26,-4.832,1.20,.015,.018,darkStone);
+  }
+  // fish crates and barrels
+  {
+    const gyC = gradedGroundY(0.15,-4.55);
+    box(0.15,gyC+.21,-4.55,.42,.42,.42,timber);
+    box(0.15,gyC+.12,-4.325,.44,.06,.03,timberDark);
+    box(0.15,gyC+.31,-4.325,.44,.06,.03,timberDark);
+    box(0.17,gyC+.63,-4.53,.40,.42,.40,timberLight,.15);
+    for(const [bx3,bz3] of [[0.45,-5.50],[0.85,-5.45]]) {
+      const gy = gradedGroundY(bx3,bz3);
+      b.tube([V(bx3,gy,bz3),V(bx3,gy+.28,bz3),V(bx3,gy+.55,bz3)],[.15,.185,.15],timber,12);
+      b.tube([V(bx3,gy+.14,bz3),V(bx3,gy+.20,bz3)],[.19,.19],timberDark,12);
+      b.tube([V(bx3,gy+.39,bz3),V(bx3,gy+.45,bz3)],[.185,.185],timberDark,12);
+    }
+  }
   const extra=b.mesh(material);
   enlargeIsland(extra.geometry);
   scene.add(extra);
