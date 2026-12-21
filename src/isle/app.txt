@@ -5094,59 +5094,186 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const f = tb.vert(point(X + lx, h, lz), nrm, colr);
       if (cI > 0 && rI > 0 && h > -.28) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
     }
-    // Deformed flat-shaded rocks like N1's qn: noise-displaced spheres with
-    // one pigment per rock, emitted through the builder's face() normals.
-    tb.kind = 2; tb.delay = 3;
+    // Rocks ported from the first island's real qn/N1 construction in app.txt:
+    // unit icosphere triangle soups (F1 = IcosahedronGeometry(1,[0,1,2,4,8,12])),
+    // signed-power shaping |v|^f (f .53-.94, .29 when flat), per-rock shear,
+    // three-octave value-noise displacement (Ae/Xs), crease crumple for large
+    // rocks, face normals lerped .36 toward the sphere normal, one pigment
+    // per rock from the zi palette. Placements mirror N1's rules.
+    tb.kind = 2; tb.delay = 0;
     const rockPalette = [10527379, 10392708, 11643552, 9278098, 8947064, 12235943, 10590867];
-    const pickRockCol = () => color(rockPalette[Math.floor(prng() * rockPalette.length)]);
-    function rock(cx, cy, cz, sx, sy, sz, rot, colr, seedOff) {
-      const segU = 12, segV = 8, grid = [], cs = Math.cos(rot), sn = Math.sin(rot);
-      for (let j = 0; j <= segV; j++) {
-        const pol = Math.PI * j / segV, row = [];
-        for (let i = 0; i < segU; i++) {
-          const az = i / segU * Math.PI * 2;
-          const dx = Math.sin(pol) * Math.cos(az), dy = Math.cos(pol), dz = Math.sin(pol) * Math.sin(az);
-          const disp = 1 + .38 * noise3(dx * 1.8 + seedOff, dy * 1.8 + seedOff * 1.7, dz * 1.8 - seedOff)
-            + .18 * noise3(dx * 4.2 - seedOff, dy * 4.2, dz * 4.2 + seedOff)
-            + .09 * hash3(Math.round(dx * 7 + seedOff), Math.round(dy * 7), Math.round(dz * 7 - seedOff));
-          const px = dx * sx * disp, py = dy * sy * disp + .16 * sy * dx * dz, pz = dz * sz * disp;
-          row.push(point(X + cx + px * cs + pz * sn, cy + py, cz - px * sn + pz * cs));
+    const pickRockCol = () => rockPalette[Math.floor(prng() * rockPalette.length)];
+    // === ROCKPORT START === (mirrored in .preview/rock-compare.mjs)
+    const rockHash = (n2, t2, e2) => {
+      let i = Math.imul(n2, 1619) + Math.imul(t2, 31337) + Math.imul(e2, 6971);
+      i = i << 13 ^ i;
+      return (Math.imul(i, Math.imul(Math.imul(i, i), 15731) + 789221) + 1376312589 & 2147483647) / 1073741824 - 1;
+    };
+    const rockNoise = (x, y, z = 0) => {
+      const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+      const fx = x - i, fy = y - j, fz = z - k;
+      const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy), sz = fz * fz * (3 - 2 * fz);
+      const L = (a, b, t) => a + (b - a) * t;
+      const c = (u) => L(L(rockHash(i, j, u), rockHash(i + 1, j, u), sx),
+        L(rockHash(i, j + 1, u), rockHash(i + 1, j + 1, u), sx), sy);
+      return L(c(k), c(k + 1), sz);
+    };
+    const rockSoups = [];
+    {
+      const t = (1 + Math.sqrt(5)) / 2;
+      const V = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]
+        .map(v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; });
+      const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8],
+                 [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+      const soupFor = (detail) => {
+        const n = detail + 1, out = [];
+        const gridPt = (A, B, C, i, j) => {
+          let x = A[0] + (B[0] - A[0]) * i / n + (C[0] - A[0]) * j / n;
+          let y = A[1] + (B[1] - A[1]) * i / n + (C[1] - A[1]) * j / n;
+          let z = A[2] + (B[2] - A[2]) * i / n + (C[2] - A[2]) * j / n;
+          const l = Math.hypot(x, y, z) || 1;
+          return [x / l, y / l, z / l];
+        };
+        const pushTri = (a, b, c) => {
+          const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+          const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+          const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+          const gx = a[0] + b[0] + c[0], gy = a[1] + b[1] + c[1], gz = a[2] + b[2] + c[2];
+          if (cx * gx + cy * gy + cz * gz < 0) out.push(...a, ...c, ...b);
+          else out.push(...a, ...b, ...c);
+        };
+        for (const [ia, ib, ic] of F) {
+          const A = V[ia], B = V[ib], C = V[ic];
+          for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) {
+            const p00 = gridPt(A, B, C, i, j), p10 = gridPt(A, B, C, i + 1, j), p01 = gridPt(A, B, C, i, j + 1);
+            pushTri(p00, p10, p01);
+            if (j < n - i - 1) pushTri(p10, gridPt(A, B, C, i + 1, j + 1), p01);
+          }
         }
-        grid.push(row);
-      }
-      for (let j = 0; j < segV; j++) for (let i = 0; i < segU; i++) {
-        const i2 = (i + 1) % segU;
-        tb.face(grid[j][i], grid[j][i2], grid[j + 1][i2], grid[j + 1][i], colr);
-      }
-      if (Math.max(sx, sz) > .18) rockCentres.push([cx, cz, sx, sz, cy + sy]);
+        return out;
+      };
+      for (const d of [0, 1, 2, 4, 8, 12]) rockSoups.push(soupFor(d));
     }
-    // hand-placed feature rocks: backdrop giants, house corners, landing, stream
-    for (const [fx, fz, fs, fm] of [
-      [-7.9, -3.2, 1.3, 1.15], [7.7, 2.6, 1.2, .85], [-7.5, 3.9, 1.15, .8], [5.2, -4.0, 1.3, .9],
-      [-7.2, .9, 1.0, .85], [8.3, -.6, 1.1, .8], [6.8, -1.5, 1.0, .8], [-5.3, -4.4, 1.15, 1.0],
-      [4.0, -4.3, .95, .8], [-2.6, -4.5, .8, .7], [-5.5, 1.9, .7, .7], [-5.6, .2, .6, .7],
-      [-5.7, 2.9, .65, .7], [3.8, 4.3, .55, .6], [.1, 3.7, .5, .6], [3.6, 3.3, .45, .6],
-      [-3.9, 4.9, .6, .65], [2.9, 5.3, .5, .6],
-    ]) rock(fx, gradedGroundY(fx, fz) + fs * .18, fz, fs, fs * .62 * fm, fs * .78, prange(0, 6.28), pickRockCol(), prange(0, 40));
-    // ellipse ring of shore rocks breaking the waterline
-    for (let k = 0; k < 84; k++) {
-      const a = prange(0, Math.PI * 2), rr = prange(.9, 1.06);
-      const px = Math.cos(a) * (Math.cos(a) < 0 ? 7.6 : 9.3) * rr, pz = Math.sin(a) * 6.1 * rr;
-      const s = .18 + Math.pow(prng(), 1.6) * .5;
-      rock(px, gradedGroundY(px, pz) - s * .42, pz, s, s * prange(.5, 1.1), s * prange(.45, 1.1), prange(0, 6.28), pickRockCol(), prange(0, 40));
+    function rockQn(b, cen, e, rot, hex, disp = .18, level = 3, flat = false) {
+      const soup = rockSoups[level];
+      const c = prange(0, 100), u = prange(-.18, .18), f = flat ? .29 : prange(.53, .94);
+      const hcol = color(hex, prange(.84, 1.09));
+      const shap = v => Math.sign(v) * Math.pow(Math.abs(v), f);
+      const crumple = e.x > .39 && !flat;
+      const cs = Math.cos(rot), sn = Math.sin(rot);
+      const P = [], N = [];
+      for (let m = 0; m < soup.length; m += 3) {
+        const gx = soup[m], gy = soup[m + 1], gz = soup[m + 2];
+        const d = 1 + disp * (rockNoise(gx * 1.8 + c, gy * 1.85, gz * 1.8)
+          + .52 * rockNoise(gx * 4, gy * 4 + c, gz * 4)
+          + .25 * rockNoise(gx * 9, gy * 8, gz * 9 + c));
+        let mx = (shap(gx) + u * gy) * d;
+        let my = (shap(gy) + gx * u * (flat ? 0 : .72)) * d;
+        let mz = shap(gz) * d;
+        if (crumple) {
+          const S = my - .19 * mx + .14 * mz;
+          const yy = rockNoise(mx * 3.3, S * 7.1 + c, mz * 3.6);
+          const A = Math.abs(rockNoise(mx * 2.6 + c, S * 3.6, mz * 2.5));
+          const pin = clamp01((.17 - A) / .17), ps = pin * pin * (3 - 2 * pin);
+          const D = 1 - .096 * ps + .075 * yy + .039 * rockNoise(mx * 13, S * 19, mz * 12);
+          const nx2 = (mx + .107 * S + .045 * yy) * D;
+          const nz2 = (mz + .023 * yy) * D;
+          const ny2 = (my + .045 * rockNoise(mx * 6, S * 3, mz * 5)) * D;
+          mx = nx2; my = ny2; mz = nz2;
+        }
+        const px = mx * e.x, py = my * e.y, pz = mz * e.z;
+        P.push(point(cen.x + px * cs + pz * sn, cen.y + py, cen.z - px * sn + pz * cs));
+        let nx = gx / e.x, ny = gy / e.y, nz = gz / e.z;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        N.push([nx * cs + nz * sn, ny, -nx * sn + nz * cs]);
+        if (P.length === 3) {
+          const ax = P[1].x - P[0].x, ay = P[1].y - P[0].y, az = P[1].z - P[0].z;
+          const bx = P[2].x - P[0].x, by = P[2].y - P[0].y, bz = P[2].z - P[0].z;
+          let fx = ay * bz - az * by, fy = az * bx - ax * bz, fz = ax * by - ay * bx;
+          const fl = Math.hypot(fx, fy, fz) || 1;
+          fx /= fl; fy /= fl; fz /= fl;
+          const base = b.n, blend = flat ? .12 : .36;
+          for (let k = 0; k < 3; k++) {
+            let vx = fx + (N[k][0] - fx) * blend, vy = fy + (N[k][1] - fy) * blend, vz = fz + (N[k][2] - fz) * blend;
+            const vl = Math.hypot(vx, vy, vz) || 1;
+            b.vert(P[k], point(vx / vl, vy / vl, vz / vl), hcol);
+          }
+          b.tri(base, base + 1, base + 2);
+          P.length = 0; N.length = 0;
+        }
+      }
     }
-    // pebbles scattered in the shallows band, like N1's 450
-    for (let k = 0; k < 380; k++) {
+    // === ROCKPORT END ===
+    function rockAt(lx, cy, lz, sx, sy, sz, rot, hex, disp, level, flat, register = false) {
+      rockQn(tb, point(X + lx, cy, lz), { x: sx, y: sy, z: sz }, rot, hex, disp, level, flat);
+      if (register) rockCentres.push([lx, lz, sx, sz, cy + sy * 1.15]);
+    }
+    // hand-placed feature rocks (N1's placed list at house-island sites);
+    // detail 4 like N1's helper default, two backdrop giants detail 5
+    for (const [fx, fz, fsx, fsy, fsz, lvl] of [
+      [-7.9, -3.2, 1.35, 1.05, 1.1, 5], [7.7, 2.6, 1.2, .85, 1.0, 5], [-7.5, 3.9, 1.15, .8, .95, 4], [5.2, -4.0, 1.3, .9, 1.0, 4],
+      [-7.2, .9, 1.0, .85, .9, 4], [8.3, -.6, 1.1, .8, .95, 4], [6.8, -1.5, 1.0, .8, .85, 4], [-5.3, -4.4, 1.15, 1.0, .95, 4],
+      [4.0, -4.3, .95, .8, .8, 4], [-2.6, -4.5, .8, .7, .7, 4], [-5.5, 1.9, .7, .65, .7, 4], [-5.6, .2, .6, .6, .65, 4],
+      [-5.7, 2.9, .65, .6, .7, 4], [3.8, 4.3, .55, .55, .6, 4], [.1, 3.7, .5, .5, .55, 4], [3.6, 3.3, .45, .5, .5, 4],
+      [-3.9, 4.9, .6, .6, .65, 4], [2.9, 5.3, .5, .5, .55, 4],
+    ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .3, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
+    // shoreline ring: N1's size, proportions, seating and rotation rules
+    for (let k = 0; k < 150; k++) {
+      const a = prange(0, Math.PI * 2);
+      const rr = prange(.88, Math.cos(a) < 0 ? 1.0 : 1.04);
+      const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 7.15 : 9.3) * rr;
+      const pz = -.3 + Math.sin(a) * 6.1 * rr;
+      const s = prange(.18, .73);
+      rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
+    }
+    // pebbles in the shallows band, N1's exact rejection rule (450 -> 700 attempts)
+    for (let k = 0; k < 700; k++) {
       const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
       const h = gradedGroundY(px, pz);
       if (h < -.18 || (h > .14 && prng() < .76)) continue;
       const s = prange(.05, .26);
-      rock(px, h + s * .1, pz, s, s * prange(.35, .8), s * prange(.5, .95), prange(0, 6.28), pickRockCol(), prange(0, 40));
+      rockAt(px, h, pz, s, s * prange(.35, .82), s * prange(.46, .95), prange(0, 6), pickRockCol(), .24, 1, false);
     }
-    // flattened moss rocks on the banks, like N1's moss list
-    const mossCols = [9607053, 9803666, 11775910];
-    for (const [mx, mz, ms] of [[-6.3, 1.7, .6], [-5.9, -1.6, .5], [5.9, -3.3, .7], [6.4, 1.1, .55], [-4.9, 4.7, .5], [5.0, 4.9, .6], [2.9, -5.3, .65], [-2.6, -5.5, .55], [7.1, -.6, .5], [-7.1, -2.9, .6], [4.4, 5.6, .5], [-6.8, 4.2, .55]])
-      rock(mx, gradedGroundY(mx, mz) + ms * .08, mz, ms, ms * .24, ms * .6, prange(0, 6.28), color(mossCols[Math.floor(prng() * 3)]), prange(0, 40));
+    // flat-topped path-edge slabs (N1's 15): small fixed sy, detail 3
+    const slabCols = [12169885, 14075818, 10064258];
+    const slabAt = (x, z) => {
+      const gy = gradedGroundY(x, z);
+      if (gy < .02) return;
+      rockAt(x, gy - .068, z, prange(.149, .238), .126, prange(.156, .227), prange(-.43, .43),
+        slabCols[Math.floor(prng() * 3)], .125, 3, false, true);
+    };
+    for (let z = 4.7; z < 7.2; z += .5) {
+      slabAt(-.25 - prange(.55, .85), z + prange(-.1, .1));
+      slabAt(-.25 + prange(.55, .85), z + prange(-.1, .1));
+    }
+    for (let t = 0; t <= 1.001; t += .2) {
+      slabAt(-4.62 + 1.97 * t - .5, 1.3 + 1.34 * t - .35);
+      slabAt(-4.62 + 1.97 * t + .45, 1.3 + 1.34 * t + .4);
+    }
+    // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
+    for (const [mx, mz, ms] of [[-6.3, 1.7, .75], [-5.9, -1.6, .65], [5.9, -3.3, .85], [6.4, 1.1, .7], [-4.9, 4.7, .6], [5.0, 4.9, .7], [2.9, -5.3, .8], [-2.6, -5.5, .7], [7.1, -.6, .65], [-7.1, -2.9, .7], [4.4, 5.6, .6], [-6.8, 4.2, .65]])
+      rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
+    // grey-green shore slabs (N1's west-shore list palette), detail 3
+    for (const [mx, mz, ms] of [[-6.4, .9, .32], [-6.1, 1.6, .26], [-5.7, 2.2, .3], [-6.6, -.4, .28], [-5.9, -1.2, .24], [-6.2, 3.1, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
+      rockAt(mx, gradedGroundY(mx, mz) + ms * .2, mz, ms, ms * prange(.5, .8), ms * prange(.7, 1.1), prange(0, 6.28),
+        [9607053, 9803666, 11775910][Math.floor(prng() * 3)], .25, 3, false);
+    // pebble clusters (N1's 11 sites x 25, detail 1): size .035+.199*rand^3
+    for (const [cx2, cz2] of [[-5.2, 3.1], [3.4, 3.9], [5.4, -2.2], [-4.7, -3.6], [1.8, 5.5], [-6.2, .4], [4.6, .8], [-3.1, -5.2]])
+      for (let k = 0; k < 25; k++) {
+        const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
+        if (inRockRect(px, pz)) continue;
+        const s = .035 + .199 * Math.pow(prng(), 3);
+        rockAt(px, Math.max(gradedGroundY(px, pz), -s * .48), pz, s, s * prange(.42, .92), s * .73, prange(0, 6), pickRockCol(), .16, 1, false);
+      }
+    // path grit (N1's 175 detail-0 pebbles along the south path)
+    for (let k = 0; k < 160; k++) {
+      const px = prange(-1.1, .6), pz = prange(4.3, 7.2);
+      const h = gradedGroundY(px, pz);
+      if (h < -.09 || h > .24) continue;
+      const s = .011 + .069 * Math.pow(prng(), 3);
+      rockAt(px, h, pz, s, s * .52, s * .773, prange(0, 6), pickRockCol(), .09, 0, false);
+    }
     const terrainMesh = tb.mesh(material);
     enlargeIsland(terrainMesh.geometry);
     scene.add(terrainMesh);
