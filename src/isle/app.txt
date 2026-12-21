@@ -6058,8 +6058,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // stepping stones along the south shore to the dock approach
     delay(3);
     let shoreFlip=0;
-    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75]])
-      box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC);
+    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.92,5.13],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75],[-2.12,3.28],[-2.14,3.70]])
+      box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC,(shoreFlip%3-1)*.16);
     // stepping stones from the bridge landing, through the fence gate and
     // around the west wing's south end, to the south walk steps
     for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64]])
@@ -6071,13 +6071,19 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
     // ---- dry stream garden south of the deck: raked gravel, boulders ----
     delay(3);
-    box(1.9,.795,4.15,3.0,.05,1.05,C(0xb7ab8e));
-    for(let i=0;i<14;i++) {
-      const a=i/14*Math.PI*2;
-      const rx=1.9+Math.cos(a)*1.45, rz=4.15+Math.sin(a)*.5;
-      ball(rx,.85,rz,.20+rnd(i*3+1)*.14,.13,.18, i%2?C(0x8f9484):C(0x9aa08c),10);
-      if(i%3===0) ball(rx+.15,.83,rz+.08,.12,.08,.11,C(0x67784f),8);
-    }
+    box(1.9,.795,4.15,3.0,.05,1.05,C(0xcfc9b8));
+    // real qn rocks clustered at the garden ends, clear of the path
+    rockQn(hb, point(X+.82,.80,4.38), {x:.42,y:.30,z:.38}, .7, 10527379, .2, 3);
+    rockQn(hb, point(X+1.24,.80,4.55), {x:.26,y:.20,z:.26}, 2.4, 8947064, .2, 3);
+    rockQn(hb, point(X+1.22,.80,3.90), {x:.24,y:.18,z:.24}, 1.8, 10064258, .2, 3);
+    // dry stream channel of darker gravel, rain basin out to the shore
+    for(const [gx,gz,gw,gd] of [[3.35,3.85,.55,.34],[2.90,4.00,.62,.36],[2.50,4.25,.58,.34],[2.15,4.55,.52,.32],[1.85,4.85,.48,.30],[1.55,5.10,.44,.28]])
+      ball(gx,.82,gz,gw+.07,.07,gd+.04,C(0x84755c),10);
+    // raked furrows across the gravel
+    for(let fz=3.78;fz<4.55;fz+=.155) box(1.9,.832,fz,2.86,.02,.055,C(0x9c8f74));
+    // moss tucked at the rock bases
+    for(const [mx,mz] of [[1.02,4.58],[1.38,4.38],[1.05,3.78]])
+      ball(mx,.835,mz,.17,.045,.12,C(0x67784f),8);
     for(const [mx,mz] of [[1.2,3.95],[2.5,4.30],[1.7,4.45]])
       ball(mx,.825,mz,.3,.04,.2,C(0x6d8a5a),10);
     delay(0);
@@ -6267,9 +6273,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       line(-7.02,1.18,z0,-7.02,1.18,z1,.024,bamboo);
       line(-7.02,1.52,z0,-7.02,1.52,z1,.024,bamboo);
     }
-    for(let x=-4.5;x<=3.3;x+=.9) { const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
-    line(-4.55,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
-    line(-4.55,1.30,-4.12,3.35,1.30,-4.12,.024,bamboo);
+    for(let x=-4.5;x<=3.3;x+=.9) { if(x>1.7&&x<3.1) continue; const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
+    for(const gx of [2.15,3.05]) { const gy=gradedGroundY(gx,-4.15); line(gx,gy-.08,-4.15,gx,gy+1.18,-4.15,.045,bamboo); }
+    line(2.15,1.90,-4.15,3.05,1.90,-4.15,.035,bamboo);
+    line(-4.55,.95,-4.12,2.15,.95,-4.12,.024,bamboo);
+    line(3.05,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
+    line(-4.55,1.30,-4.12,2.15,1.30,-4.12,.024,bamboo);
+    line(3.05,1.30,-4.12,3.35,1.30,-4.12,.024,bamboo);
     delay(3);
     box(3.55,.88,.65,.18,.22,2.2,stoneC);
     delay(0);
@@ -6378,6 +6388,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   buildHouse();
 
+  // stone abutment where the shore path lands on the dock head
+  box(-.25,gradedGroundY(-.25,6.85)+.035,6.85,1.05,.07,.36,stone);
+  box(-.25,.205,7.24,1.58,.09,.13,timberDark);
+  for(const x of [-.72,.22]) box(x,.20,7.02,.10,.14,.55,timberDark);
   // Individually spaced, weathered planks laid on two structural stringers.
   // Their near end meets the original island's stepping-stone approach.
   for (let i=0; i<12; i++) {
@@ -6398,16 +6412,21 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
     ball(x,.49,9.43,.105,.045,.105,timberLight);
   }
+  // small rocks armoring the post bases at the waterline
+  rockQn(b, point(X-.72,-.02,8.70), {x:.30,y:.22,z:.30}, .7, 11643552, .2, 2);
+  rockQn(b, point(X+.22,-.04,8.70), {x:.26,y:.20,z:.28}, 2.1, 12169885, .2, 2);
+  rockQn(b, point(X-.85,.02,7.05), {x:.22,y:.16,z:.24}, 1.2, 14075818, .2, 2);
+  rockQn(b, point(X+.40,.00,7.10), {x:.20,y:.15,z:.22}, 3.0, 10064258, .2, 2);
   // A clinker-built skiff: curved sheer lines, overlapping hull strakes,
   // thwarts, ribs and an oar, rather than a single ellipsoid.
-  const bx=1.18,bz=8.75;
+  const bx=1.55,bz=8.55;
   const hull=[[-1.2,.035,.02],[-1.02,.25,.10],[-.65,.40,.14],[0,.46,.15],[.65,.40,.14],[1.02,.25,.10],[1.2,.035,.02]];
   for(let j=0;j<hull.length-1;j++) {
     const [z0,w0,y0]=hull[j], [z1,w1,y1]=hull[j+1];
     for(const side of [-1,1]) {
       face([[bx,-.02,bz+z0],[bx+side*w0,y0+.13,bz+z0],[bx+side*w1,y1+.13,bz+z1],[bx,-.02,bz+z1]],j%2?timber:timberLight);
       line(bx+side*w0,y0+.13,bz+z0,bx+side*w1,y1+.13,bz+z1,.035,timberDark);
-      line(bx+side*w0*.5,y0+.035,bz+z0,bx+side*w1*.5,y1+.035,bz+z1,.012,timberDark);
+      line(bx+side*w0*.5,y0+.035,bz+z0,bx+side*w1*.5,y1+.035,bz+z1,.02,timberDark);
     }
   }
   for(const z of [-.55,.35]) {
@@ -6416,8 +6435,61 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   line(bx-.2,.29,bz-.75,bx+.5,.32,bz+.95,.025,timberLight);
   box(bx+.48,.32,bz+.96,.16,.035,.36,timberLight,-.35);
-  line(.46,.42,9.43,.79,.24,9.34,.014,rope);
+  // floorboards, a crate and a bucket shipped inside the hull
+  for(const [fo,fw] of [[-.45,.26],[0,.32],[.45,.26]])
+    box(bx,.085,bz+fo,fw,.03,.44,timberDark);
+  box(bx+.02,.20,bz-.15,.34,.24,.42,timber);
+  b.tube([V(bx-.12,.10,bz+.85),V(bx-.12,.26,bz+.85)],[.085,.10],timberDark,10);
+  // mooring lines sagging from the bollards and dock post to the hull
+  b.tube([V(-.96,.48,9.43),V(-.20,.40,9.85),V(bx-.28,.27,bz+1.08)],[.016,.014,.016],rope,6);
+  b.tube([V(.46,.48,9.43),V(1.05,.42,9.80),V(bx+.22,.27,bz+1.10)],[.016,.014,.016],rope,6);
+  b.tube([V(.22,.40,8.70),V(1.00,.30,7.95),V(bx+.02,.20,bz-1.16)],[.015,.013,.015],rope,6);
+  // rope fenders hanging on the landing east edge
+  for(const fz of [9.05,9.65])
+    b.tube([V(.68,.34,fz),V(.70,.04,fz)],[.05,.055],rope,8);
 
+  // boat-yard stores on the west shore: crates and a barrel
+  {
+    const gyC = gradedGroundY(-1.05,5.62);
+    box(-1.05,gyC+.21,5.62,.42,.42,.42,timber);
+    box(-1.05,gyC+.12,5.83,.44,.06,.03,timberDark);
+    box(-1.05,gyC+.31,5.83,.44,.06,.03,timberDark);
+    box(-1.03,gyC+.63,5.60,.40,.42,.40,timberLight,.16);
+    const gyB = gradedGroundY(-1.60,5.60);
+    b.tube([V(-1.60,gyB,5.60),V(-1.60,gyB+.28,5.60),V(-1.60,gyB+.55,5.60)],[.15,.185,.15],timber,12);
+    b.tube([V(-1.60,gyB+.13,5.60),V(-1.60,gyB+.19,5.60)],[.19,.19],timberDark,12);
+    b.tube([V(-1.60,gyB+.38,5.60),V(-1.60,gyB+.44,5.60)],[.185,.185],timberDark,12);
+  }
+  // coiled rope and a bucket on the landing; oars racked on its west edge
+  for(const [ccx,ccz] of [[-.72,9.80]]) {
+    for(let rI=0;rI<3;rI++) {
+      const rr=.16-rI*.05, pts=[];
+      for(let k=0;k<=10;k++) { const a=k/10*Math.PI*2; pts.push(V(ccx+Math.cos(a)*rr,.318+rI*.022,ccz+Math.sin(a)*rr)); }
+      b.tube(pts,pts.map(()=>.018),rope,6);
+    }
+  }
+  b.tube([V(.45,.305,9.95),V(.45,.52,9.95)],[.09,.105],timberDark,10);
+  for(const pz of [9.80,9.10]) box(-1.0,.81,pz,.07,1.0,.07,timberDark);
+  line(-1.0,1.28,9.80,-1.0,1.28,9.10,.03,timberDark);
+  for(const oz of [-.12,.12])
+    b.tube([V(-.90,.34,9.45+oz),V(-1.04,.82,9.42+oz),V(-1.10,1.30,9.40+oz)],[.018,.015,.045],timberLight,8);
+  // spare hull stored keel-up on trestles on the west shore
+  {
+    const hx=-3.0, hz=4.9, gy0=gradedGroundY(hx,hz);
+    const stations=[[-.95,.04],[-.6,.32],[0,.46],[.6,.32],[.95,.04]];
+    for(let j=0;j<stations.length-1;j++) {
+      const [z0,w0]=stations[j], [z1,w1]=stations[j+1];
+      for(const side of [-1,1]) {
+        face([[hx,gy0+.62,hz+z0],[hx,gy0+.62,hz+z1],[hx+side*w1,gy0+.28,hz+z1],[hx+side*w0,gy0+.28,hz+z0]], j%2?timber:timberLight);
+        line(hx+side*w0,gy0+.28,hz+z0,hx+side*w1,gy0+.28,hz+z1,.028,timberDark);
+      }
+    }
+    line(hx,gy0+.62,hz-.95,hx,gy0+.62,hz+.95,.03,timberDark);
+    for(const dz of [-.55,.55]) {
+      const gyT=gradedGroundY(hx,hz+dz), th=(gy0+.26)-gyT;
+      box(hx,gyT+th/2,hz+dz,.66,th,.09,timberDark);
+    }
+  }
   // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
   // lattice, wide cap and jewel. Their warm pigment follows the garden light.
   function stoneLantern(x,z,y) {
@@ -6452,6 +6524,127 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   ball(hx,1.265,hz+.01,.12,.07,.105,hair);
   ball(hx,1.30,hz+.055,.055,.055,.055,hair);
 
+  // ---- east garden path to the back fishing yard ----
+  // route: dry garden east edge -> east side, clear of the plaster wall,
+  // the east door steps and both maples -> west along the front of the
+  // feature rock at (4.2,-4.6) -> through the north fence gate -> to the
+  // fishing dock head in the clear gap of the back shore. The west and
+  // north-west approaches are blocked by placed rocks and the terrace
+  // corner, so the path goes the long way round the east side.
+  let backFlip = 0;
+  for(const [sx,sz] of [[2.30,4.90],[2.65,4.88],[3.30,4.75],[3.90,4.70],[4.50,4.45],[5.05,4.05],[5.15,3.60],[5.05,3.10],[4.75,2.75],[4.15,2.50],[4.10,1.90],[4.15,1.30],[4.20,0.70],[4.20,0.10],[4.15,-0.50],[4.10,-1.10],[4.05,-1.65],[3.92,-2.15],[3.95,-2.70],[4.05,-3.20],[3.55,-3.50],[3.05,-3.70],[2.72,-3.92],[2.60,-4.18],[2.55,-4.50],[2.35,-4.85],[2.15,-5.25],[1.85,-5.60]])
+    box(sx,gradedGroundY(sx,sz)+.04,sz,.52,.07,.36, backFlip++%2?stone:darkStone);
+  // ---- fishing dock: longer and wider than the front boat dock ----
+  box(1.30,gradedGroundY(1.30,-5.80)+.05,-5.80,1.25,.12,.45,stone);
+  box(1.30,gradedGroundY(1.30,-5.62)+.05,-5.62,1.20,.11,.40,stone);
+  for(let i=0,z=-5.72; z>-9.30; z-=0.145, i++) {
+    const y=.30+(z+5.72)*.009;
+    box(1.2,y,z,1.70,.08,.133, i%4?timber:timberLight);
+    if(i%4===0) for(const nx of [.5,1.9]) ball(nx,y+.047,z,.018,.008,.018,timberDark,6);
+  }
+  for(let i=0,z=-9.37; z>-10.85; z-=0.145, i++)
+    box(1.2,.262,z,2.70,.08,.133, i%3?timber:timberLight);
+  for(const x of [.55,1.85]) box(x,.19,-7.70,.10,.13,3.40,timberDark);
+  for(const x of [.05,2.35]) box(x,.185,-10.05,.10,.13,1.70,timberDark);
+  box(1.2,.20,-5.95,1.95,.09,.12,timberDark);
+  box(1.2,.185,-10.78,2.75,.09,.12,timberDark);
+  for(const z of [-5.90,-7.20,-8.50]) for(const x of [.45,1.95]) {
+    line(x,-.50,z,x,.40,z,.07,timberDark);
+    box(x,.42,z,.15,.05,.15,timberLight);
+  }
+  for(const [x,z] of [[.02,-9.50],[2.38,-9.50],[.02,-10.70],[2.38,-10.70],[1.20,-10.75]]) {
+    line(x,-.50,z,x,.44,z,.075,timberDark);
+    box(x,.46,z,.16,.05,.16,timberLight);
+  }
+  for(const [x,z] of [[.18,-10.00],[2.22,-10.00]]) {
+    line(x,-.35,z,x,.52,z,.075,timberDark);
+    ball(x,.53,z,.105,.045,.105,timberLight);
+  }
+  // post lanterns at the dock head and the landing corners
+  for(const [x,z,by] of [[.55,-5.60,gradedGroundY(.55,-5.60)],[2.25,-5.45,gradedGroundY(2.25,-5.45)],[.10,-10.62,.302],[2.30,-10.62,.302]]) {
+    box(x,by+.50,z,.07,1.0,.07,timberDark);
+    box(x,by+.90,z,.24,.20,.24,C(0xb23a26));
+    box(x,by+1.02,z,.30,.05,.30,timberDark);
+    ball(x,by+1.09,z,.035,.035,.035,C(0xc38f54),8);
+  }
+  // benches: two on the landing facing the water, one in the yard
+  for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.85,-4.50,gradedGroundY(1.85,-4.50)]]) {
+    box(bx2,by+.30,bz2,1.15,.06,.34,timberLight);
+    for(const lx of [-.48,.48]) {
+      box(bx2+lx,by+.15,bz2,.08,.30,.28,timberDark);
+      box(bx2+lx,by+.55,bz2+.185,.07,.55,.07,timberDark);
+    }
+    box(bx2,by+.58,bz2+.20,1.15,.16,.05,timber);
+  }
+  // fish drying rack down the landing west edge
+  for(const pz of [-10.30,-9.62]) line(0.02,.30,pz,0.02,1.85,pz,.03,timberDark);
+  line(0.02,1.78,-10.30,0.02,1.78,-9.62,.022,timber);
+  for(let k=0;k<6;k++)
+    box(0.02,1.52,-10.18+k*.13,.025,.34,.13, k%2?C(0xb9c2b8):C(0xa8b4ac), (k%2?.12:-.12));
+  // rope coils, a bucket and a crate on the landing
+  for(const [ccx,ccz] of [[0.55,-9.75],[1.80,-9.70]]) {
+    for(let rI=0;rI<3;rI++) {
+      const rr=.16-rI*.05, pts=[];
+      for(let k=0;k<=10;k++) { const a=k/10*Math.PI*2; pts.push(V(ccx+Math.cos(a)*rr,.325+rI*.022,ccz+Math.sin(a)*rr)); }
+      b.tube(pts,pts.map(()=>.018),rope,6);
+    }
+  }
+  b.tube([V(1.35,.302,-9.60),V(1.35,.52,-9.60)],[.09,.105],timberDark,10);
+  box(2.28,.51,-9.50,.42,.42,.42,timber);
+  box(2.28,.42,-9.72,.44,.06,.03,timberDark);
+  box(2.28,.60,-9.72,.44,.06,.03,timberDark);
+  // oars leaning on the east bollard
+  for(const ox of [0,.10])
+    b.tube([V(2.30-ox,.32,-9.82),V(2.40-ox,.72,-10.02),V(2.44-ox,1.05,-10.18)],[.018,.015,.04],timberLight,8);
+  // small rocks armoring the back dock post bases
+  rockQn(b, point(X+.45,-.05,-7.20), {x:.28,y:.20,z:.28}, .9, 11643552, .2, 2);
+  rockQn(b, point(X+1.95,-.05,-7.20), {x:.26,y:.19,z:.26}, 2.2, 12169885, .2, 2);
+  rockQn(b, point(X+.02,-.05,-10.70), {x:.27,y:.20,z:.27}, 1.4, 14075818, .2, 2);
+  rockQn(b, point(X+2.38,-.05,-10.70), {x:.27,y:.20,z:.27}, 2.9, 10064258, .2, 2);
+  // ---- fishing yard stores on the shore behind the fence ----
+  // net drying rack
+  {
+    const gyN = gradedGroundY(0.70,-4.85);
+    for(const px of [0.10,1.30]) {
+      const gy = gradedGroundY(px,-4.85);
+      line(px,gy-.05,-4.85,px,gy+1.78,-4.85,.035,timberDark);
+    }
+    line(0.10,gyN+1.72,-4.85,1.30,gyN+1.72,-4.85,.025,timberDark);
+    box(0.70,gyN+.95,-4.85,1.20,1.30,.015,C(0x8a9078));
+    for(let nx=0.22;nx<1.25;nx+=.15) box(nx,gyN+.95,-4.832,.015,1.30,.018,darkStone);
+    for(let k=0;k<5;k++) box(0.70,gyN+.45+k*.26,-4.832,1.20,.015,.018,darkStone);
+  }
+  // fish crates and barrels
+  {
+    const gyC = gradedGroundY(0.15,-4.55);
+    box(0.15,gyC+.21,-4.55,.42,.42,.42,timber);
+    box(0.15,gyC+.12,-4.325,.44,.06,.03,timberDark);
+    box(0.15,gyC+.31,-4.325,.44,.06,.03,timberDark);
+    box(0.17,gyC+.63,-4.53,.40,.42,.40,timberLight,.15);
+    for(const [bx3,bz3] of [[0.45,-5.50],[0.85,-5.45]]) {
+      const gy = gradedGroundY(bx3,bz3);
+      b.tube([V(bx3,gy,bz3),V(bx3,gy+.28,bz3),V(bx3,gy+.55,bz3)],[.15,.185,.15],timber,12);
+      b.tube([V(bx3,gy+.14,bz3),V(bx3,gy+.20,bz3)],[.19,.19],timberDark,12);
+      b.tube([V(bx3,gy+.39,bz3),V(bx3,gy+.45,bz3)],[.185,.185],timberDark,12);
+    }
+  }
+  // spare hull stored keel-up west of the dock head
+  {
+    const hx=-0.55, hz=-5.35, gy0=gradedGroundY(hx,hz);
+    const stations=[[-.95,.04],[-.6,.32],[0,.46],[.6,.32],[.95,.04]];
+    for(let j=0;j<stations.length-1;j++) {
+      const [z0,w0]=stations[j], [z1,w1]=stations[j+1];
+      for(const side of [-1,1]) {
+        face([[hx,gy0+.62,hz+z0],[hx,gy0+.62,hz+z1],[hx+side*w1,gy0+.28,hz+z1],[hx+side*w0,gy0+.28,hz+z0]], j%2?timber:timberLight);
+        line(hx+side*w0,gy0+.28,hz+z0,hx+side*w1,gy0+.28,hz+z1,.028,timberDark);
+      }
+    }
+    line(hx,gy0+.62,hz-.95,hx,gy0+.62,hz+.95,.03,timberDark);
+    for(const dz of [-.55,.55]) {
+      const gyT=gradedGroundY(hx,hz+dz), th=(gy0+.26)-gyT;
+      box(hx,gyT+th/2,hz+dz,.66,th,.09,timberDark);
+    }
+  }
   const extra=b.mesh(material);
   enlargeIsland(extra.geometry);
   scene.add(extra);
