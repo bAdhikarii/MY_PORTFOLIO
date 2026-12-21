@@ -126,9 +126,9 @@ function createFeatherMaterial(
 
         vec3 lit = vColor * (
           hemi * mix(0.82, 0.65, uNight) +
-          uLightColor * uLightInt * wrap * 0.58 +
-          uLightColor * edgeGlow * (0.35 + uLightInt * 0.42) +
-          mix(uSkyHorizon, uLightColor, shadowSide * 0.5) * rim * 0.24
+          uLightColor * uLightInt * wrap * 0.42 +
+          uLightColor * edgeGlow * (0.22 + uLightInt * 0.26) +
+          mix(uSkyHorizon, uLightColor, shadowSide * 0.5) * rim * 0.15
         );
 
         // Slight crisp moon/twilight readability when night is deep

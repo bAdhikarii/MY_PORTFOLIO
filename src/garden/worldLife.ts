@@ -232,7 +232,7 @@ function buildFigure(robeHex: string, hatHex?: string, sitting = false) {
 /** Graceful white swan mesh. */
 function buildSwan() {
   const g = new THREE.Group();
-  const whiteMat = new THREE.MeshStandardMaterial({ color: "#f6f5f0", roughness: 0.68 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: "#ded8ca", roughness: 0.82 });
   const beakMat = new THREE.MeshStandardMaterial({ color: "#d67a2a", roughness: 0.45 });
   const darkMat = new THREE.MeshStandardMaterial({ color: "#202224", roughness: 0.7 });
 

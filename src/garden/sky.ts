@@ -25,6 +25,7 @@ uniform float uCloudCover;
 uniform float uStars;
 uniform float uSunVis;
 uniform float uMoonVis;
+uniform float uMoonPhaseK;
 `;
 
 export const SKY_FN = /* glsl */ `
@@ -107,12 +108,19 @@ vec3 skyColor(vec3 dRaw, float discAmount) {
   float disc = smoothstep(0.99955, 0.99986, sdot);
   sky = mix(sky, uSunColor * 1.8 + vec3(0.12), disc * discAmount * uSunVis * (1.0 - cloudMask * 0.8));
 
-  // moon
+  // moon: aureole + maria disc shaded by the ephemeris phase terminator
+  // (lit side faces the sun; k = illuminated fraction from config ephemeris).
   float mdot = max(dot(d, uMoonDir), 0.0);
   sky += uMoonColor * (pow(mdot, 10.0) * 0.045 + pow(mdot, 160.0) * 0.34) * uMoonVis * (1.0 - cloudMask * 0.6);
   float mdisc = smoothstep(0.99938, 0.9997, mdot);
   vec3 mc = uMoonColor * 1.3 + vec3(0.05);
   mc *= 0.8 + 0.3 * skyFbm(d.xz * 30.0 + 4.0);
+  vec3 mRight = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonDir));
+  vec3 mUp = cross(uMoonDir, mRight);
+  vec2 mp = vec2(dot(d, mRight), dot(d, mUp)) / 0.035;
+  vec2 sunSide = normalize(vec2(dot(uSunDir, mRight), dot(uSunDir, mUp)) + vec2(1e-4));
+  float moonLit = smoothstep(-0.12, 0.12, dot(mp, sunSide) - (1.0 - 2.0 * uMoonPhaseK) * 0.9);
+  mc *= 0.05 + 0.95 * moonLit;
   sky = mix(sky, mc, mdisc * discAmount * uMoonVis * (1.0 - cloudMask * 0.5));
 
   // stars, only when the cloud deck lets them through
@@ -184,6 +192,7 @@ export function createSky(shared?: SharedUniforms): SkyHandle {
     uStars: { value: 0 },
     uSunVis: { value: 1 },
     uMoonVis: { value: 0 },
+    uMoonPhaseK: { value: 1 },
   };
   const geometry = new THREE.SphereGeometry(2400, 48, 28);
   const material = new THREE.ShaderMaterial({
@@ -221,6 +230,7 @@ export function createSky(shared?: SharedUniforms): SkyHandle {
       uniforms.uStars.value = atmo.stars;
       uniforms.uSunVis.value = atmo.sunVis;
       uniforms.uMoonVis.value = atmo.moonVis;
+      uniforms.uMoonPhaseK.value = atmo.moonPhaseK;
     },
     dispose() {
       geometry.dispose();

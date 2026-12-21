@@ -759,10 +759,12 @@ void main() {
   /* ---- mipmapped planar reflection, blurred by roughness ---- */
   vec2 uv = vRefl.xy / max(vRefl.w, 1e-4);
   float contactDist = smoothstep(0.0, 0.35, max(0.0, shoreDist));
-  vec2 distort = vec2(grad.x * 0.032, grad.y * 0.052) * (0.45 + 0.85 * contactDist);
+  vec2 distort = vec2(grad.x * 0.02, grad.y * 0.033) * (0.25 + 0.55 * contactDist);
+  float distortLen = length(distort);
+  distort *= (distortLen > 0.012) ? (0.012 / distortLen) : 1.0;
   vec2 ruv = uv + distort;
-  float blurPx = mix(0.5, 2.4, contactDist) + uRain * 1.6 + (uWind - 1.0) * 1.1 + specRough * 22.0;
-  float reflLod = clamp(log2(max(1.0, blurPx * 0.55)), 0.0, 5.5);
+  float blurPx = mix(0.4, 1.6, contactDist) + uRain * 1.6 + (uWind - 1.0) * 1.1 + specRough * 10.0;
+  float reflLod = clamp(log2(max(1.0, blurPx * 0.4)), 0.0, 4.0);
   float rtA = 0.0;
   vec3 rtRGB = sampleReflectionPM(ruv, reflLod, rtA);
 
@@ -790,14 +792,25 @@ void main() {
   float aEff = clamp(rtA * mix(0.5, 0.95, reflMix), 0.0, 1.0);
   col = col * (1.0 - aEff) + rtRGB * aEff;
 
-  /* ---- GGX sun & moon glitter + facet glints ---- */
+  /* ---- GGX sun & moon glitter + facet glints (T3 shaped paths) ---- */
   float sunGlint = ggxSpec(N, V, uSunDir, specRough) * geoAA;
   float sunBroad = ggxSpec(N, V, uSunDir, specRough * 2.4);
-  col += uSunColor * (sunGlint * 0.2 + sunBroad * 0.05) * uSunPower * (1.0 - uMist * 0.45);
-  col += uSunColor * facetGlints(N, V, uSunDir, vWorld.xz, t, mss + unresolved * 0.3, camDist) * uSunPower * 1.7 * (1.0 - uMist * 0.5);
+  vec3 spec = vec3(0.0);
+  spec += uSunColor * (sunGlint * 0.2 + sunBroad * 0.05) * uSunPower * (1.0 - uMist * 0.45);
+  spec += uSunColor * facetGlints(N, V, uSunDir, vWorld.xz, t, mss + unresolved * 0.3, camDist) * uSunPower * 1.7 * (1.0 - uMist * 0.5);
 
+  // Moon gets the same broken facet-sparkle path as the sun (previously a
+  // smooth GGX column); its broad GGX term is softened so the path reads as
+  // a narrow, broken glitter streak under the moon position.
   float moonGlint = ggxSpec(N, V, uMoonDir, specRough * 1.15) * geoAA;
-  col += uMoonColor * moonGlint * 0.18 * uMoonPower * (1.0 - uMist * 0.4);
+  spec += uMoonColor * moonGlint * 0.10 * uMoonPower * (1.0 - uMist * 0.4);
+  spec += uMoonColor * facetGlints(N, V, uMoonDir, vWorld.xz, t, mss + unresolved * 0.3, camDist) * uMoonPower * 1.15 * (1.0 - uMist * 0.45);
+
+  // Energy clamp (T3): preserve hue, cap luminance so ACES never blows a
+  // broad white region — sparkle path, not a solid column.
+  float specLum = dot(spec, vec3(0.2126, 0.7152, 0.0722));
+  spec *= min(1.0, 1.9 / max(specLum, 1e-4));
+  col += spec;
 
   /* ---- lantern shimmer columns ---- */
   if (uLantern > 0.01) {

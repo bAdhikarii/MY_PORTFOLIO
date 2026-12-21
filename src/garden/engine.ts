@@ -33,6 +33,7 @@ import { SimEventQueue, type SimCtx, type SimSystem } from "./sim";
 import { isSimSnapshot, type SimSnapshot } from "./snapshot";
 import { envFields } from "./envFields";
 import { createForeground3D } from "./foreground";
+import { CompositePass } from "./composite";
 
 export interface AmbienceInfo {
   /** 0 (day) … 1 (deep night), derived from atmo.daylight. */
@@ -259,6 +260,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const water = new Water(sky.uniforms, sharedUniforms);
   scene.add(water.mesh);
 
+  // T1 custom composite: HDR scene RT + depth, bloom scatter, DOF/AO/mist/grade.
+  const composite = new CompositePass(opts.quality);
+
   // T2: register shared climate/light uniforms on the three standard-material
   // groups (unique materials only; the helper chains existing sway injectors
   // and ignores non-standard materials). Runs before the first render.
@@ -412,7 +416,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
-    const rScale = quality === "standard" ? 0.38 : quality === "high" ? 0.55 : 0.8;
+    const rScale = quality === "standard" ? 0.5 : quality === "high" ? 0.72 : 1.0;
     water.setSize(Math.round(w * pixelRatio), Math.round(h * pixelRatio), rScale);
   }
 
@@ -1225,7 +1229,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     weatherCur.rain += (wt.rain - weatherCur.rain) * wk;
     weatherCur.gust += (wt.gust - weatherCur.gust) * wk;
 
-    evaluateAtmosphere(hourCur, weatherCur, seasonW[3], atmo);
+    evaluateAtmosphere(hourCur, weatherCur, seasonW[3], atmo, seasonW);
     // Feed the CPU wave twin (same wind/rain/windDir the water shader uses) so
     // every floater below rides the actual shader swell.
     {
@@ -1354,8 +1358,17 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     rain.group.visible = true;
     fauna.motes.visible = true;
     foreground.group.visible = true;
-    renderer.setRenderTarget(null);
-    renderer.render(scene, camera);
+    // T1: final composite pass to the canvas (scene RT → bloom → grade).
+    composite.render(renderer, scene, camera, {
+      focusDist: camera.position.distanceTo(camTargetV),
+      night: clamp(1 - atmo.daylight, 0, 1),
+      time,
+      mist: atmo.mist,
+      sunDir: atmo.sunDir,
+      sunColor: atmo.sunColor,
+      sunVis: atmo.sunVis,
+      fogColor: atmo.fogColor,
+    });
   }
 
   function frame(nowMs: number) {
@@ -1398,7 +1411,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   function capture(): string {
     const w = 1920;
     const h = 1080;
-    const rScale = quality === "standard" ? 0.38 : quality === "high" ? 0.55 : 0.8;
+    const rScale = quality === "standard" ? 0.5 : quality === "high" ? 0.72 : 1.0;
     // Render the wallpaper through the full pipeline (planar reflection pass +
     // main pass) at 1920x1080 so reflections match the live view.
     renderer.setPixelRatio(1);
@@ -1423,6 +1436,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       if (q === quality) return;
       quality = q;
       ensureShadowQuality();
+      composite.setQuality(q);
       resize();
       shadowDirty = true;
     },
@@ -1511,6 +1525,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       sky.dispose();
       birds.dispose();
       foreground.dispose();
+      composite.dispose();
       rain.dispose();
       scene.traverse((o: any) => {
         if (o.geometry) o.geometry.dispose?.();

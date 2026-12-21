@@ -467,8 +467,11 @@ export interface Atmo {
   lightColor: THREE.Color;
   lightIntensity: number;
   sunElev: number;
-  /** Sun elevation rate (rad/hour) through the anchor lerp; sign = morning/evening. */
+  /** Sun elevation rate (rad/hour); sign = morning/evening (T3 ephemeris). */
   sunElevRate: number;
+  /** Moon elevation (rad, T3 ephemeris) and illuminated fraction 0..1. */
+  moonElev: number;
+  moonPhaseK: number;
   daylight: number;
 }
 
@@ -506,6 +509,8 @@ export function createAtmo(): Atmo {
     lightIntensity: 1,
     sunElev: 0.5,
     sunElevRate: 0,
+    moonElev: 0.4,
+    moonPhaseK: 1,
     daylight: 1,
   };
 }
@@ -522,11 +527,86 @@ function desatTo(color: THREE.Color, amount: number) {
   color.lerp(_grey, clamp(amount, 0, 1));
 }
 
+/* ------------------------------------------------------------------ */
+/*  Ephemeris (T3): real sun/moon directions from compact position     */
+/*  math — NOAA-style solar declination/hour-angle for the sun; lunar  */
+/*  ecliptic longitude from synodic phase + GMST/LST for the moon.     */
+/*  The sim has no calendar date, so each season maps to a fixed       */
+/*  representative date (spring Apr 15, summer solstice, autumn        */
+/*  equinox, winter solstice) blended by the season weights; the       */
+/*  observer sits at Tokyo (35.68°N, 139.69°E, JST ≈ UTC+9). World    */
+/*  axes: +x = east, −z = north (the convention sky/water already use).*/
+/*  Anchor sunElev/sunAz/moonElev/moonAz fields now only envelope      */
+/*  colours/intensities — directions come from here.                   */
+/* ------------------------------------------------------------------ */
+
+const D2R = Math.PI / 180;
+const LAT_RAD = 35.68 * D2R;
+const LON_RAD = 139.69 * D2R;
+const _tmpDir = new THREE.Vector3();
+
+function gardenDayOfYear(seasonW: number[] | undefined, winter: number): number {
+  const SEASON_DOY = [105, 172, 266, 355];
+  if (seasonW && seasonW.length === 4) {
+    let sum = 0;
+    let acc = 0;
+    for (let i = 0; i < 4; i++) {
+      const wgt = Math.max(0, seasonW[i] || 0);
+      acc += wgt * SEASON_DOY[i];
+      sum += wgt;
+    }
+    if (sum > 0.001) return acc / sum;
+  }
+  return 172 + (355 - 172) * clamp(winter, 0, 1);
+}
+
+/** Equatorial (declination, hour angle) → horizon direction; returns elevation (rad). */
+function equatorialToDir(dec: number, hourAngle: number, out: THREE.Vector3): number {
+  const sinEl = Math.sin(dec) * Math.sin(LAT_RAD) + Math.cos(dec) * Math.cos(LAT_RAD) * Math.cos(hourAngle);
+  const el = Math.asin(clamp(sinEl, -1, 1));
+  const east = -Math.cos(dec) * Math.sin(hourAngle);
+  const north = Math.sin(dec) * Math.cos(LAT_RAD) - Math.cos(dec) * Math.sin(LAT_RAD) * Math.cos(hourAngle);
+  out.set(east, sinEl, -north).normalize();
+  return el;
+}
+
+function sunDirectionAt(doy: number, hour: number, out: THREE.Vector3): number {
+  const decl = -23.44 * D2R * Math.cos((2 * Math.PI * (doy + 10)) / 365);
+  const H = (hour - 12) * 15 * D2R;
+  return equatorialToDir(decl, H, out);
+}
+
+const SYNODIC_DAYS = 29.530588853;
+const NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14);
+const J2000_MS = Date.UTC(2000, 0, 1, 12, 0, 0);
+const _moonTmp = { el: 0, k: 1 };
+
+function moonDirectionAt(doy: number, hour: number, out: THREE.Vector3): { el: number; k: number } {
+  // Garden local time → UTC (JST = UTC+9) for the astronomical epoch math.
+  const ms = Date.UTC(2026, 0, 1) + ((doy - 1) * 24 + hour - 9) * 3600000;
+  const ageDays = (((ms - NEW_MOON_MS) / 86400000) % SYNODIC_DAYS + SYNODIC_DAYS) % SYNODIC_DAYS;
+  const phase = (ageDays / SYNODIC_DAYS) * 2 * Math.PI;
+  const k = (1 - Math.cos(phase)) / 2;
+  const sunLon = (((doy - 80) / 365.24) * 360) * D2R;
+  const moonLon = sunLon + phase;
+  const eps = 23.44 * D2R;
+  const dec = Math.asin(Math.sin(eps) * Math.sin(moonLon));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(moonLon), Math.cos(moonLon));
+  const gmst = (280.46061837 + 360.98564736629 * ((ms - J2000_MS) / 86400000)) * D2R;
+  let H = gmst + LON_RAD - ra;
+  H = Math.atan2(Math.sin(H), Math.cos(H));
+  _moonTmp.el = equatorialToDir(dec, H, out);
+  _moonTmp.k = k;
+  return _moonTmp;
+}
+
 /**
  * Fill `out` with the blended atmosphere for a 24h hour and weather vector.
  * All colors are linear (three.js working color space).
+ * `seasonW` (optional) selects the ephemeris date; without it the date is
+ * derived from the scalar `winter` weight alone.
  */
-export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, out: Atmo) {
+export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, out: Atmo, seasonW?: number[]) {
   const h = ((hour % 24) + 24) % 24;
   let i = 0;
   while (i < SEQ.length - 2 && h >= SEQ[i + 1].h) i++;
@@ -546,18 +626,16 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.waterDeep.copy(A.waterDeep).lerp(B.waterDeep, k);
   out.waterShallow.copy(A.waterShallow).lerp(B.waterShallow, k);
 
-  const sunElev = lerp(A.sunElev, B.sunElev, k);
-  out.sunElevRate = (B.sunElev - A.sunElev) / Math.max(0.01, SEQ[i + 1].h - SEQ[i].h);
-  const sunAz = lerp(A.sunAz, B.sunAz, k);
-  const moonElev = lerp(A.moonElev, B.moonElev, k);
-  const moonAz = lerp(A.moonAz, B.moonAz, k);
-  out.sunElev = sunElev;
-  out.sunDir
-    .set(Math.sin(sunAz) * Math.cos(sunElev), Math.sin(sunElev), -Math.cos(sunAz) * Math.cos(sunElev))
-    .normalize();
-  out.moonDir
-    .set(Math.sin(moonAz) * Math.cos(moonElev), Math.sin(moonElev), -Math.cos(moonAz) * Math.cos(moonElev))
-    .normalize();
+  // T3: directions + elevations from the ephemeris (season→date), replacing
+  // the anchor-lerped azimuth/elevation. Elevation rate = numeric derivative.
+  const doy = gardenDayOfYear(seasonW, winter);
+  out.sunElev = sunDirectionAt(doy, h, out.sunDir);
+  out.sunElevRate =
+    (sunDirectionAt(doy, h + 0.15, _tmpDir) - sunDirectionAt(doy, h - 0.15, _tmpDir)) / 0.3;
+  const moonInfo = moonDirectionAt(doy, h, out.moonDir);
+  out.moonElev = moonInfo.el;
+  out.moonPhaseK = moonInfo.k;
+  const sunElev = out.sunElev;
 
   const baseCloud = lerp(A.cloudCover, B.cloudCover, k);
   const overcast = clamp(w.mist * 0.42 + w.drizzle * 0.62 + w.rain * 0.9, 0, 1);
@@ -576,7 +654,11 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.cloudLit.lerp(out.cloudShade, overcast * 0.42);
 
   out.sunIntensity = lerp(A.sunIntensity, B.sunIntensity, k) * clamp(1 - w.mist * 0.3 - w.drizzle * 0.55 - w.rain * 0.8, 0, 1);
-  out.moonIntensity = lerp(A.moonIntensity, B.moonIntensity, k) * clamp(1 - overcast * 0.8, 0, 1);
+  out.moonIntensity =
+    lerp(A.moonIntensity, B.moonIntensity, k) *
+    clamp(1 - overcast * 0.8, 0, 1) *
+    (0.22 + 0.78 * out.moonPhaseK) *
+    smoothstep(-0.04, 0.1, out.moonElev);
   out.hemiIntensity =
     lerp(A.hemiIntensity, B.hemiIntensity, k) *
     clamp(1 - w.mist * 0.08 - w.drizzle * 0.15 - w.rain * 0.25, 0, 1) *
@@ -601,8 +683,10 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.stars = lerp(A.stars, B.stars, k) * clamp(1 - out.cloudCover * 0.95, 0, 1);
   out.daylight = smoothstep(-0.06, 0.16, sunElev);
 
-  out.sunVis = (out.sunIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.93, 0, 1);
-  out.moonVis = (out.moonIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.85, 0, 1);
+  out.sunVis =
+    (out.sunIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.93, 0, 1) * smoothstep(-0.025, 0.045, out.sunElev);
+  out.moonVis =
+    (out.moonIntensity > 0.015 ? 1 : 0) * clamp(1 - out.cloudCover * 0.85, 0, 1) * smoothstep(-0.03, 0.06, out.moonElev);
 
   out.wind = 1 + w.mist * 0.2 + w.drizzle * 0.55 + w.rain * 0.95 + w.gust * 1.25 + winter * 0.12;
   out.rain = w.drizzle * 0.38 + w.rain;

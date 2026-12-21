@@ -1852,7 +1852,7 @@ export function createEstate(
 
   /* ---------------- Perched White Egret on shoreline boulder near pier ---------------- */
   const egret = new THREE.Group();
-  const egWhite = new THREE.MeshStandardMaterial({ color: "#f4f2ec", roughness: 0.72 });
+  const egWhite = new THREE.MeshStandardMaterial({ color: "#ddd6c6", roughness: 0.82 });
   const egBeak = new THREE.MeshStandardMaterial({ color: "#d49a38", roughness: 0.5 });
   const egLeg = new THREE.MeshStandardMaterial({ color: "#2b2f33", roughness: 0.6 });
   // Standing boulder at (-2.8, 7.2) top
