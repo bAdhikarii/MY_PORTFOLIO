@@ -1,8 +1,17 @@
 // The companion island uses the same meshes, shader attributes and procedural
 // vegetation as the original garden. The shader expects world-space vertices,
 // so transformed copies are baked into independent geometry, not Object3D poses.
+//
+// Its house is a courtyard compound -- two-storey north range, west and
+// east wings and a front pavilion before a dry stream garden -- built from the same parts
+// kit as the first island's monument: stone terrace and column drums,
+// tapered vermilion columns with collars, stacked bracket clusters,
+// lattice shoji, curved tile hip-and-gable roofs with ridge ornaments and
+// swinging eave chimes -- each component tagged with the builder's finish
+// delay (stone/column/slate/metal/chime) so the shader shades it like the
+// corresponding monument part.
 function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower }) {
-  const X = 16.2, scale = .82, islandSize = 1.16;
+  const X = 18.2, scale = .82, islandSize = 1.16;
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
   function enlargeIsland(geometry) {
@@ -15,144 +24,270 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       attr.needsUpdate = true;
     }
   }
-  // Broaden the back, front and outer shore while leaving the bridge-facing
-  // (negative X) edge fixed. Plant vertices follow their roots so foliage keeps
-  // its shape; terrain is stretched smoothly vertex by vertex.
-  function extendShore(geometry, terrainMesh = false) {
-    const position = geometry.getAttribute('position');
-    const origin = geometry.getAttribute('origin');
-    const ease = t => { t = Math.max(0, Math.min(1, t)); return t*t*(3-2*t); };
-    const offsetX = x => 2.0 * ease((x - X - 1.4) / 3.0);
-    const offsetZ = z => -1.8 * ease((-z - 1.5) / 2.3) + 2.7 * ease((z - 1.6) / 2.2);
-    for (let i = 0; i < position.count; i++) {
-      const px=position.getX(i), pz=position.getZ(i);
-      const ox=origin.getX(i), oz=origin.getZ(i);
-      const dx=offsetX(terrainMesh ? px : ox), dz=offsetZ(terrainMesh ? pz : oz);
-      position.setX(i, px + dx);
-      position.setZ(i, pz + dz);
-      origin.setX(i, ox + (terrainMesh ? offsetX(ox) : dx));
-      origin.setZ(i, oz + (terrainMesh ? offsetZ(oz) : dz));
-    }
-    position.needsUpdate = true;
-    origin.needsUpdate = true;
+  // ---- the island ground itself, built the way the first island's N1/Cm
+  // are: its own heightfield (ellipse falloff + value noise + bank bumps),
+  // a heightfield grid with height/noise vertex colour cut at the waterline,
+  // noise-deformed flat-shaded rocks, and planting generated on that ground
+  // with rock clearances — not a stretched copy of the first island's mesh.
+  let rngState = 918273645;
+  const prng = () => ((rngState = (Math.imul(1664525, rngState) + 1013904223) >>> 0) / 4294967296);
+  const prange = (a, b) => a + (b - a) * prng();
+  const hash3 = (x, y, z) => {
+    let i = Math.imul(x, 1619) + Math.imul(y, 31337) + Math.imul(z, 6971);
+    i = i << 13 ^ i;
+    return ((Math.imul(i, Math.imul(Math.imul(i, i), 15731) + 789221) + 1376312589) & 2147483647) / 1073741824 - 1;
+  };
+  const sm01 = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+  const clamp01 = t => Math.max(0, Math.min(1, t));
+  const lerpN = (a, b, t) => a + (b - a) * t;
+  function noise3(x, y, z) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    const sx = sm01(x - ix), sy = sm01(y - iy), sz = sm01(z - iz);
+    return lerpN(
+      lerpN(lerpN(hash3(ix, iy, iz), hash3(ix + 1, iy, iz), sx), lerpN(hash3(ix, iy + 1, iz), hash3(ix + 1, iy + 1, iz), sx), sy),
+      lerpN(lerpN(hash3(ix, iy, iz + 1), hash3(ix + 1, iy, iz + 1), sx), lerpN(hash3(ix, iy + 1, iz + 1), hash3(ix + 1, iy + 1, iz + 1), sx), sy), sz);
   }
-  // Grade the existing terrain under the house into a low, natural clearing.
-  // The edges blend back to the original slope instead of adding a raised base.
-  function gradeHouseSite(geometry) {
-    const p=geometry.getAttribute('position'), n=geometry.getAttribute('normal');
-    const traits=geometry.getAttribute('traits'), index=geometry.getIndex();
-    const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
-    const influence=(x,z)=>(1-smooth((Math.abs(x-X)-1.72)/1.05)) *
-      (1-smooth((Math.abs(z+1)-.95)/.95));
-    for(let i=0;i<p.count;i++) {
-      if(Math.abs(traits.getX(i)-1)>.01) continue;
-      const weight=influence(p.getX(i),p.getZ(i));
-      if(weight<=0) continue;
-      p.setY(i,p.getY(i)*(1-weight)+.82*weight);
-      const nx=n.getX(i)*(1-weight), ny=n.getY(i)*(1-weight)+weight, nz=n.getZ(i)*(1-weight);
-      const length=Math.hypot(nx,ny,nz)||1;
-      n.setXYZ(i,nx/length,ny/length,nz/length);
+  const noise2 = (x, y, s = 0) => noise3(x, y, s);
+  const gauss = (dx, dz, a, b) => Math.exp(-(dx * dx) / (a * a) - (dz * dz) / (b * b));
+  const smoothDown = (a, b, x) => sm01((x - a) / (b - a));
+  const mixCol = (c1, c2, t) => [lerpN(c1[0], c2[0], t), lerpN(c1[1], c2[1], t), lerpN(c1[2], c2[2], t)];
+  const scaleCol = (c, s) => [c[0] * s, c[1] * s, c[2] * s];
+
+  // Natural island height (house-local pre-enlarge coords), shaped like
+  // Nn: ellipse shore falloff with noise, bank bumps, capped at 2.29.
+  function naturalHeight(lx, lz) {
+    const erx = lx < -.4 ? 7.6 : 9.3;
+    let e = Math.sqrt(((lx + .4) / erx) ** 2 + ((lz + .3) / 6.1) ** 2);
+    e += .076 * noise2(lx * .85, lz * .85, 4) + .035 * noise2(lx * 2, lz * 2, 0) + .032 * Math.sin(lx * 1.7 + lz * .4);
+    e += .48 * gauss(lx + .65, lz - 3.65, 2.03, 1.65) - .18 * gauss(lx - 3.2, lz - 3.3, 1.5, 1.75);
+    e += .10 * gauss(lx - 6, lz - 2.3, 1, 1.2);
+    let h = -.38 + .85 * smoothDown(1.102, .83, e);
+    h += smoothDown(1.1, .74, e) * (.125 * noise2(lx * 1.2, lz * 1.1, 0) + .046 * noise2(lx * 3, lz * 3, 0) + .145 * Math.cos(lx * 1.06 + lz * .6) + .13 * Math.sin(lz * 1.5 - lx * .7));
+    h += .28 * gauss(lx + 5, lz + .9, 1.6, 2.3) + .34 * gauss(lx - 4, lz + .6, 1.55, 1.82);
+    h += 1.18 * gauss(lx + .16, lz + 1.34, 2.25, 1.65) + .37 * gauss(lx - .25, lz + 1.22, 1.04, .95);
+    return Math.min(h, 2.29);
+  }
+  // The house clearing: natural ground blended to the .78 terrace level
+  // inside the compound's plateau (west edge pulled in so real water
+  // separates the two islands at the bridge), plus the descending dock path.
+  function plateauWeight(lx, lz) {
+    const dz = lz + .3, rz = dz > 0 ? 4.9 : 4.4;
+    const ax = Math.abs(lx + .4);
+    return (1 - sm01((ax - 5.2) / 1.4)) * (1 - sm01((Math.abs(dz) - rz) / 1.4));
+  }
+  function gradedGroundY(lx, lz) {
+    const und = .06 * noise2(lx * .45 + 9, lz * .45 - 3, 5) * sm01((Math.hypot(lx + .4, lz + .3) - 3) / 3);
+    let h = lerpN(naturalHeight(lx, lz), .78 + und, plateauWeight(lx, lz));
+    if (lz > 4.2 && lz < 7.6) {
+      const cw = (1 - sm01((Math.abs(lx + .25) - .55) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
+      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2.7)), cw);
     }
-    // Remove original large rocks directly under the new floor, without
-    // affecting the rocks and stepping stones around the clearing.
-    if(index) for(let i=0;i<index.count;i+=3) {
-      const a=index.getX(i),c=index.getX(i+1),d=index.getX(i+2);
-      const x=(p.getX(a)+p.getX(c)+p.getX(d))/3-X;
-      const z=(p.getZ(a)+p.getZ(c)+p.getZ(d))/3;
-      if(Math.abs(traits.getX(a)-2)<.01 && Math.abs(x)<1.95 && z>-2.12 && z<.05) {
-        index.setX(i+1,a);index.setX(i+2,a);
+    return h;
+  }
+
+  // Terrain grid like N1: sandy-to-grey vertex colour by height + noise,
+  // quads only where the lakebed is above -.28 so the edge breaks naturally.
+  const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
+  {
+    const tb = new Builder();
+    tb.kind = 1;
+    const cols = 240, rows = 156, x0 = -10.8, x1 = 10.8, z0 = -7.0, z1 = 7.0;
+    const heights = new Float32Array((cols + 1) * (rows + 1));
+    for (let rI = 0; rI <= rows; rI++) for (let cI = 0; cI <= cols; cI++)
+      heights[rI * (cols + 1) + cI] = gradedGroundY(x0 + (x1 - x0) * cI / cols, z0 + (z1 - z0) * rI / rows);
+    const sand = color(13811615), rockGrey = color(5792297);
+    for (let rI = 0; rI <= rows; rI++) for (let cI = 0; cI <= cols; cI++) {
+      const lx = x0 + (x1 - x0) * cI / cols, lz = z0 + (z1 - z0) * rI / rows;
+      const i = rI * (cols + 1) + cI, h = heights[i];
+      const hl = heights[rI * (cols + 1) + Math.max(cI - 1, 0)], hr = heights[rI * (cols + 1) + Math.min(cI + 1, cols)];
+      const hu = heights[Math.max(rI - 1, 0) * (cols + 1) + cI], hd = heights[Math.min(rI + 1, rows) * (cols + 1) + cI];
+      const nrm = point(hl - hr, .12, hu - hd).normalize();
+      const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .268);
+      const colr = scaleCol(mixCol(sand, rockGrey, ct), .92 + .25 * noise2(lx * 2, lz * 2, 0));
+      const f = tb.vert(point(X + lx, h, lz), nrm, colr);
+      if (cI > 0 && rI > 0 && h > -.28) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
+    }
+    // Deformed flat-shaded rocks like N1's qn: noise-displaced spheres with
+    // one pigment per rock, emitted through the builder's face() normals.
+    tb.kind = 2; tb.delay = 3;
+    const rockPalette = [10527379, 10392708, 11643552, 9278098, 8947064, 12235943, 10590867];
+    const pickRockCol = () => color(rockPalette[Math.floor(prng() * rockPalette.length)]);
+    function rock(cx, cy, cz, sx, sy, sz, rot, colr, seedOff) {
+      const segU = 12, segV = 8, grid = [], cs = Math.cos(rot), sn = Math.sin(rot);
+      for (let j = 0; j <= segV; j++) {
+        const pol = Math.PI * j / segV, row = [];
+        for (let i = 0; i < segU; i++) {
+          const az = i / segU * Math.PI * 2;
+          const dx = Math.sin(pol) * Math.cos(az), dy = Math.cos(pol), dz = Math.sin(pol) * Math.sin(az);
+          const disp = 1 + .38 * noise3(dx * 1.8 + seedOff, dy * 1.8 + seedOff * 1.7, dz * 1.8 - seedOff)
+            + .18 * noise3(dx * 4.2 - seedOff, dy * 4.2, dz * 4.2 + seedOff)
+            + .09 * hash3(Math.round(dx * 7 + seedOff), Math.round(dy * 7), Math.round(dz * 7 - seedOff));
+          const px = dx * sx * disp, py = dy * sy * disp + .16 * sy * dx * dz, pz = dz * sz * disp;
+          row.push(point(X + cx + px * cs + pz * sn, cy + py, cz - px * sn + pz * cs));
+        }
+        grid.push(row);
       }
+      for (let j = 0; j < segV; j++) for (let i = 0; i < segU; i++) {
+        const i2 = (i + 1) % segU;
+        tb.face(grid[j][i], grid[j][i2], grid[j + 1][i2], grid[j + 1][i], colr);
+      }
+      if (Math.max(sx, sz) > .18) rockCentres.push([cx, cz, sx, sz, cy + sy]);
     }
-    p.needsUpdate=true;n.needsUpdate=true;if(index)index.needsUpdate=true;
+    // hand-placed feature rocks: backdrop giants, house corners, landing, stream
+    for (const [fx, fz, fs, fm] of [
+      [-7.9, -3.2, 1.3, 1.15], [7.7, 2.6, 1.2, .85], [-7.5, 3.9, 1.15, .8], [5.2, -4.0, 1.3, .9],
+      [-7.2, .9, 1.0, .85], [8.3, -.6, 1.1, .8], [6.8, -1.5, 1.0, .8], [-5.3, -4.4, 1.15, 1.0],
+      [4.0, -4.3, .95, .8], [-2.6, -4.5, .8, .7], [-5.5, 1.9, .7, .7], [-5.6, .2, .6, .7],
+      [-5.7, 2.9, .65, .7], [3.8, 4.3, .55, .6], [.1, 3.7, .5, .6], [3.6, 3.3, .45, .6],
+      [-3.9, 4.9, .6, .65], [2.9, 5.3, .5, .6],
+    ]) rock(fx, gradedGroundY(fx, fz) + fs * .18, fz, fs, fs * .62 * fm, fs * .78, prange(0, 6.28), pickRockCol(), prange(0, 40));
+    // ellipse ring of shore rocks breaking the waterline
+    for (let k = 0; k < 84; k++) {
+      const a = prange(0, Math.PI * 2), rr = prange(.9, 1.06);
+      const px = Math.cos(a) * (Math.cos(a) < 0 ? 7.6 : 9.3) * rr, pz = Math.sin(a) * 6.1 * rr;
+      const s = .18 + Math.pow(prng(), 1.6) * .5;
+      rock(px, gradedGroundY(px, pz) - s * .42, pz, s, s * prange(.5, 1.1), s * prange(.45, 1.1), prange(0, 6.28), pickRockCol(), prange(0, 40));
+    }
+    // pebbles scattered in the shallows band, like N1's 450
+    for (let k = 0; k < 380; k++) {
+      const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
+      const h = gradedGroundY(px, pz);
+      if (h < -.18 || (h > .14 && prng() < .76)) continue;
+      const s = prange(.05, .26);
+      rock(px, h + s * .1, pz, s, s * prange(.35, .8), s * prange(.5, .95), prange(0, 6.28), pickRockCol(), prange(0, 40));
+    }
+    // flattened moss rocks on the banks, like N1's moss list
+    const mossCols = [9607053, 9803666, 11775910];
+    for (const [mx, mz, ms] of [[-6.3, 1.7, .6], [-5.9, -1.6, .5], [5.9, -3.3, .7], [6.4, 1.1, .55], [-4.9, 4.7, .5], [5.0, 4.9, .6], [2.9, -5.3, .65], [-2.6, -5.5, .55], [7.1, -.6, .5], [-7.1, -2.9, .6], [4.4, 5.6, .5], [-6.8, 4.2, .55]])
+      rock(mx, gradedGroundY(mx, mz) + ms * .08, mz, ms, ms * .24, ms * .6, prange(0, 6.28), color(mossCols[Math.floor(prng() * 3)]), prange(0, 40));
+    const terrainMesh = tb.mesh(material);
+    enlargeIsland(terrainMesh.geometry);
+    scene.add(terrainMesh);
   }
-  function copyGardenMesh(source, factor = scale, height = 0, recolor = false, terrainMesh = false) {
+
+  // The flowering tree: the first island's tree mirrored to the house's
+  // east bank, re-seated so its trunk base sits .08 under the new ground.
+  function copyGardenMesh(source, factor, height, shift) {
     const copy = source.clone();
     copy.geometry = source.geometry.clone();
     const position = copy.geometry.getAttribute('position');
     const origin = copy.geometry.getAttribute('origin');
-    // The upper pavilion is scaled around the original pavilion centre so that
-    // the two floors share their axis, rather than scaling around the lake.
-    const anchorX = .28, anchorZ = -1.22;
-    const tx = X - anchorX * (scale - factor);
-    const tz = anchorZ * (scale - factor);
     for (const attr of [position, origin]) {
       for (let i = 0; i < attr.count; i++) {
-        attr.setXYZ(i, tx - attr.getX(i) * factor,
-          attr.getY(i) * factor + height, tz + attr.getZ(i) * factor);
+        attr.setXYZ(i, X - attr.getX(i) * factor + shift[0],
+          attr.getY(i) * factor + height, attr.getZ(i) * factor + shift[1]);
       }
       attr.needsUpdate = true;
     }
-    // Mirror the composition: the flowering tree and the rocky approach now
-    // sit on the opposite shore. Normals must be mirrored along with vertices.
     const normal = copy.geometry.getAttribute('normal');
-    for (let i = 0; i < normal.count; i++)
-      normal.setXYZ(i, -normal.getX(i), normal.getY(i), normal.getZ(i));
+    for (let i = 0; i < normal.count; i++) normal.setXYZ(i, -normal.getX(i), normal.getY(i), normal.getZ(i));
     normal.needsUpdate = true;
-    if (recolor) {
-      const pigment = copy.geometry.getAttribute('pigment');
-      for (let i = 0; i < pigment.count; i++) {
-        const r = pigment.getX(i), g = pigment.getY(i), blue = pigment.getZ(i);
-        // Warm vermilion timber and blue-green slate distinguish the residence
-        // from the pale original without losing its modeled surface variation.
-        if (r > g * 1.13 && r > blue * 1.15)
-          pigment.setXYZ(i, Math.min(1, r * 1.15), g * .67, blue * .64);
-        else if (blue >= r * .91 && g >= r * .91 && r < .53)
-          pigment.setXYZ(i, r * .78, g * .94, blue * 1.02);
-      }
-      pigment.needsUpdate = true;
-    }
-    if(terrainMesh) gradeHouseSite(copy.geometry);
-    extendShore(copy.geometry, terrainMesh);
     enlargeIsland(copy.geometry);
     copy.frustumCulled = false;
     scene.add(copy);
     return copy;
   }
-  // The original's terrain includes its individually modeled shoreline rocks,
-  // moss, stepping stones and winding approach. The other copies include the
-  // original's detailed flowering tree, groundcover and animated foliage.
-  copyGardenMesh(terrain, scale, 0, false, true);
-  copyGardenMesh(tree);
-  copyGardenMesh(planting);
+  copyGardenMesh(tree, scale, gradedGroundY(5.17, -2.59) - .08 - 1.22 * scale, [4.02, -1.26]);
 
-  // Fill the house's own banks with the same individual grass blades and
-  // multi-petal flowers the original garden generates, sampled directly from
-  // its terrain function. These are real wind- and season-aware shader meshes,
-  // not simplified spheres or painted textures.
+  // Planting generated like Cm on the new ground: dense grass tufts with a
+  // noise tint field and rock clearances, curated + random flower clusters,
+  // fern fans, and lily pads in the shallows.
   const garden = new DetailedBuilder();
-  let gardenSeed=927341;
-  const gardenRandom=()=>((gardenSeed=(gardenSeed*1664525+1013904223)>>>0)/4294967296);
-  const gardenColors=[0xff6385,0xff9daf,0xffd4a8,0xffe2b7,0xf5a183,0xeaaeb5];
-  for(let i=0;i<3500;i++) {
-    const x=(gardenRandom()*2-1)*5.8, z=(gardenRandom()*2-1)*3.5;
-    const y=groundHeight(-x/scale,z/scale)*scale;
-    // Do not grow vegetation through the house, stairway or wooden landing.
-    if(y<.05 || y>1.58 || (Math.abs(x)<2.25 && z>-2.4 && z<.5) ||
-       (Math.abs(x)<.68 && z>.25 && z<3.05)) continue;
-    const base=point(X+x,y-.015,z), tint=color(i%3===0?0x6c8b4d:0x78935b,.83+gardenRandom()*.25);
-    garden.kind=5;
-    const bladeHeight=.10+gardenRandom()*.14;
-    for(let j=0;j<5;j++) grassBlade(garden,base,bladeHeight, gardenRandom()*Math.PI*2,tint);
-    if(i%13===0) {
-      flower(garden,base,.14+gardenRandom()*.14,.028+gardenRandom()*.035,
-        gardenColors[Math.floor(gardenRandom()*gardenColors.length)]);
+  let gardenSeed = 927341;
+  const gardenRandom = () => ((gardenSeed = (gardenSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const grange = (a, b) => a + (b - a) * gardenRandom();
+  const plantRects = [
+    [-4.6, 3.4, -4.05, -1.45],   // north range + terrace
+    [-4.6, -2.6, -1.95, 2.55],   // west wing
+    [1.5, 3.4, -1.95, 1.05],     // east wing
+    [0.3, 3.4, 1.5, 3.65],       // pavilion + deck
+    [-3.1, 2.0, -1.95, 2.7],     // courtyard + south walk
+    [0.15, 3.65, 3.4, 4.9],      // dry stream gravel
+  ];
+  const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+  const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
+    top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
+  const tintA = color(6128677), tintB = color(11843144);
+  garden.kind = 5;
+  for (let i = 0; i < 30000; i++) {
+    const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
+    const y = gradedGroundY(lx, lz);
+    if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
+    if (Math.abs(lx + .25) < .8 && lz > 4.6 && lz < 7.3) continue;   // dock path
+    if (Math.abs(lx + 4.6) < .55 && lz > .7 && lz < 2.9) continue;   // bridge landing path
+    if (inRock(lx, lz, y)) continue;
+    const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
+    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
+    const f0 = gardenRandom() * Math.PI * 2;
+    for (let j = 0; j < 6; j++) {
+      const m = j * 2.39 + f0;
+      grassBlade(garden, point(X + lx + Math.cos(m) * grange(.006, .062), y - .021, lz + Math.sin(m) * grange(.006, .062)),
+        bh * grange(.41, 1.32), m, scaleCol(tint, grange(.73, 1.13)));
     }
   }
-  // Distinct fern-like fans soften the terrace edges and the dock approach.
-  for(const [x,z] of [[-2.5,.05],[-2.6,-1.8],[2.4,-1.6],[2.45,.15],[-1.15,1.45],[1.15,1.5]]) {
-    const y=groundHeight(-x/scale,z/scale)*scale;
-    if(y<0) continue;
-    const root=point(X+x,y,z);
-    garden.kind=5; garden.root=root;
-    for(let j=0;j<15;j++) {
-      const angle=j*2.4, length=.16+gardenRandom()*.24;
-      garden.leaf(root,point(Math.cos(angle)*length,length*.7,Math.sin(angle)*length),
-        point(-Math.sin(angle)*.045,.03,Math.cos(angle)*.045),
-        color(0x4a6f3e),color(0x91ad6b),.04);
+  // flower clusters: curated along the paths and banks, plus random drifts
+  const gc = [16734085, 16751535, 16767592, 16775398, 16775935, 15418755, 16757556, 15392767];
+  const flowerCentres = [[-4.9, 1.9], [-4.4, 2.7], [-3.2, 3.1], [-1.8, 3.3], [3.9, 2.9], [4.3, -1.2], [4.0, -3.4], [-5.4, -2.2], [-5.2, 3.2], [2.2, 5.2], [-1.9, 4.9], [5.6, .6], [-6.3, -.6], [1.5, -4.6], [3.9, 4.3], [-5.0, -3.6]];
+  for (let i = 0; i < 40; i++) flowerCentres.push([grange(-8.5, 8.5), grange(-5.2, 5.2)]);
+  for (const [fx, fz] of flowerCentres) {
+    const n = Math.floor(grange(8, 22));
+    for (let o = 0; o < n; o++) {
+      const a = gardenRandom() * Math.PI * 2, rr = grange(.01, .58);
+      const px = fx + Math.cos(a) * rr, pz = fz + Math.sin(a) * rr;
+      const y = gradedGroundY(px, pz);
+      if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y)) continue;
+      flower(garden, point(X + px, y - .028, pz), grange(.145, .41), grange(.026, .066),
+        gc[Math.floor(gardenRandom() * gc.length)]);
     }
   }
-  const gardenMesh=garden.mesh(material);
-  extendShore(gardenMesh.geometry);
+  // fern fans: curated at the terrace corners, then scattered like Cm's 330
+  function fernFan(lx, lz) {
+    const y = gradedGroundY(lx, lz);
+    if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y)) return;
+    const root = point(X + lx, y - .014, lz);
+    garden.kind = 5; garden.root = root;
+    const lcol = color([7709490, 9808168, 8495402, 6525493][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
+    for (let c = 0; c < 11; c++) {
+      const u = c * 2.4, w = grange(.029, .066);
+      garden.leaf(root, point(Math.sin(u) * grange(.12, .39), grange(.11, .3), Math.cos(u) * grange(.12, .39)),
+        point(Math.cos(u) * w, grange(.029, .066), -Math.sin(u) * w), scaleCol(lcol, .46), lcol, grange(.073, .128));
+    }
+  }
+  for (const [fx, fz] of [[-4.75, -1.2], [-4.75, 2.2], [3.6, -2.0], [3.8, 1.35], [-1.3, 5.3], [1.3, 5.4], [-4.95, 2.5], [3.9, 2.6], [-5.9, -3.4]]) fernFan(fx, fz);
+  for (let i = 0; i < 220; i++) fernFan(grange(-9.2, 9.2), grange(-5.9, 5.9));
+  // lily pads in the shallows, like Cm's o0 fans at the waterline points
+  function lilyPad(base, r) {
+    garden.root = base; garden.kind = 8;
+    const greens = [8232511, 9087288, 5802819, 8361780, 9743438];
+    const s = scaleCol(color(greens[Math.floor(gardenRandom() * greens.length)]), grange(.63, 1.02));
+    const up = point(grange(-.11, .11), 1, grange(-.1, .1)).normalize();
+    const a0 = gardenRandom() * Math.PI * 2;
+    const centre = garden.vert(base, up, scaleCol(s, .76));
+    let prev = -1;
+    for (let o = 0; o <= 18; o++) {
+      const ang = a0 + o / 18 * Math.PI * 2, rr = r * grange(.94, 1.065);
+      const px = base.x + Math.cos(ang) * rr, pz = base.z + Math.sin(ang) * rr;
+      const py = base.y + r * grange(.024, .139) - ((px - base.x) * up.x + (pz - base.z) * up.z) * up.y;
+      const c = garden.vert(point(px, py, pz), up, scaleCol(s, grange(.92, 1.12)), 1);
+      if (prev >= 0) garden.tri(centre, prev, c);
+      prev = c;
+    }
+  }
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2 + grange(-.18, .18);
+    let px = 0, pz = 0, ok = false;
+    for (let s2 = 1; s2 > .72; s2 -= .02) {
+      px = Math.cos(a) * 9.6 * s2; pz = Math.sin(a) * 6.3 * s2;
+      const y = gradedGroundY(px, pz);
+      if (y <= .01 && y >= -.3) { ok = true; break; }
+    }
+    if (!ok || (Math.abs(px + .25) < 1.2 && pz > 4)) continue;
+    lilyPad(point(X + px, grange(.012, .031), pz), grange(.042, .178));
+    if (gardenRandom() < .105)
+      flower(garden, point(X + px, .02, pz), grange(.04, .147), grange(.073, .133),
+        [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
+  }
+  const gardenMesh = garden.mesh(material);
   enlargeIsland(gardenMesh.geometry);
   scene.add(gardenMesh);
 
@@ -166,135 +301,778 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const stone=C(0x949589), darkStone=C(0x646d63), rope=C(0xd0b995);
   const lantern=C(0xf4d99d), ink=C(0x303735), skin=C(0xd8ac8c);
 
-  // The building sits at the level of the graded island itself: no mound,
-  // brickwork, or raised stone foundation beneath the floor.
-  const redWood=C(0x754333), redDark=C(0x4a3029), wall=C(0xd7c8aa);
-  const paper=C(0xe9d6aa), slate=C(0x4c5c59), slateEdge=C(0x323f3e);
-  const moss=C(0x728365), zc=-1.0, deck=.90;
-  // Timber sill and boards continue beyond the walls to form a veranda.
-  box(0,deck-.04,zc,4.25,.17,2.67,redDark);
-  for(let i=0;i<30;i++) box(-2.05+i*.14,deck+.055,zc, .13,.055,2.54, i%4?timber:timberLight);
-  function storey(width,depth,base,height,upper=false) {
-    box(0,base+height/2,zc,width,height,depth,wall);
-    const front=zc+depth/2, back=zc-depth/2;
-    for(const x of [-width/2,-width/4,0,width/4,width/2]) {
-      for(const z of [front,back]) {
-        box(x,base+height/2,z,.115,height+.14,.115,redWood);
-        // projecting carved beam ends and stone footing
-        box(x,base+height+.02,z,.18,.12,.19,redDark);
-        box(x,base+.03,z,.16,.10,.16,stone);
-      }
+  // The house is now the courtyard compound of the reference diorama,
+  // rebuilt in the monument's parts language: a two-storey north range
+  // across the back, single-storey west and east wings closing the sides
+  // of a gravel courtyard, and a low front pavilion (lighter wood-shingle
+  // roof, noren curtain, moon door) opening onto a boardwalk deck before
+  // a dry stream garden. Stone terrace and column drums, tapered vermilion
+  // columns,
+  // stacked bracket clusters, shoji/plaster walls, curved tile hip roofs
+  // with gablets, ridge ornaments and swinging eave chimes are shared by
+  // every range; each component carries the monument finish delay
+  // (0 beam, 1 column, 2 slate, 3 stone, 4 metal, 5 chime, 6 soffit).
+  function buildHouse() {
+    const hb = new Builder();
+    const box = (x,y,z,w,h,d,c,angle=0) => hb.box(V(x,y,z),w,h,d,c,angle);
+    const line = (x,y,z,xx,yy,zz,r,c,end=r) => hb.line(V(x,y,z),V(xx,yy,zz),r,c,7,end);
+    const ball = (x,y,z,w,h,d,c,segments=12) => hb.ball(V(x,y,z),P(w,h,d),c,segments,8);
+    const face = (pts,c) => hb.face(...pts.map(p=>V(...p)),c);
+    const tube = (pts,r,c,seg=10) => hb.tube(pts.map(p=>V(...p)),r,c,seg);
+    const rnd = i => { const v = Math.sin(i*127.1+311.7)*43758.5453; return v-Math.floor(v); };
+    const verm=C(0xa33b23), beam=C(0x722d1b), dark=C(0x51221b), redBr=C(0x924228);
+    const brass=C(0xc38f54), stoneC=C(0xaca999), stonePale=C(0xc9c4b1);
+    const plaster=C(0xd8cbb0), plaster2=C(0xcbb894), paper=C(0xe9dcc0), paperWarm=C(0xf2e3ba);
+    const slate=C(0x2c3743), slateMid=C(0x55606a), slateDark=C(0x212932), slateTile=C(0x39434f);
+    const soffitA=C(0x823c26), soffitB=C(0x48251f), bronze=C(0x706b4f), bronzeL=C(0xb1945b);
+    const bamboo=C(0x7a7d4a), water=C(0x39555c), moss=C(0x728365);
+    const floorA=C(0x8a6844), floorB=C(0x9a704d);
+    const woodRoof={a:C(0x8a6844),b:C(0x9a704d),rib:C(0x6d4c30),mid:C(0xb08a5e)};
+    const slateRoof={a:slate,b:slateTile,rib:slateDark,mid:slateMid};
+    const delay = d => { hb.delay = d; };
+    let seed = 0, bayTone = 0;
+    const colSet = new Set(), bracketSet = new Set();
+
+    // ---- columns: stone drum, tapered vermilion shaft, collars ----
+    function column(x,z,top,baseY,sd) {
+      delay(3);
+      tube([[x,baseY,z],[x,baseY+.09,z],[x,baseY+.16,z],[x,baseY+.24,z],[x,baseY+.30,z]],
+        [.135,.124,.10,.114,.09], stoneC, 14);
+      delay(1);
+      tube([[x,baseY+.26,z],[x,baseY+.55,z],[x,top-.3,z],[x,top,z]],
+        [.068,.064,.060,.056], C(0xa33b23,.93+rnd(sd)*.12), 14);
+      delay(0);
+      ball(x,baseY+.33,z,.088,.034,.088,dark,12);
+      ball(x,top-.04,z,.082,.03,.082,dark,12);
     }
-    for(const side of [-1,1]) for(const z of [zc-depth/4,zc,zc+depth/4])
-      box(side*width/2,base+height/2,z,.10,height+.06,.10,redWood);
-    for(const y of [base+.11,base+height-.06]) {
-      for(const z of [front,back]) box(0,y,z,width+.12,.10,.09,redDark);
-      for(const x of [-width/2,width/2]) box(x,y,zc,.09,.10,depth,redDark);
+    function columnOnce(x,z,top,baseY) {
+      const key = x.toFixed(3)+'|'+z.toFixed(3)+'|'+top+'|'+baseY;
+      if(colSet.has(key)) return;
+      colSet.add(key);
+      column(x,z,top,baseY,seed++);
     }
-    // Fine wood lattice laid over recessed shoji panels on the front and sides.
-    const panelHeight=height*.64, panelWidth=width*.19;
-    for(const x of [-width*.36,-width*.12,width*.12,width*.36]) {
-      // Lower-floor centre becomes a dark, recessed entrance.
-      const door=!upper && Math.abs(x)<width*.2;
-      box(x,base+height*.52,front+.015,panelWidth, panelHeight,.035,door?redDark:paper);
-      if(!door) {
-        for(let k=-2;k<=2;k++) box(x+k*panelWidth/5,base+height*.52,front+.043,.018,panelHeight,.022,redWood);
-        for(let k=-2;k<=2;k++) box(x,base+height*.52+k*panelHeight/5,front+.045,panelWidth,.018,.022,redWood);
+    // stacked bracket cluster outside a column head (out = face normal axis)
+    function bracket(x,z,topY,ox,oz) {
+      delay(0);
+      box(x,topY+.15,z,.30,.07,.30,beam);
+      if(oz !== 0) {
+        box(x,topY+.22,z,.44,.06,.17,redBr);
+        box(x,topY+.29,z,.17,.06,.44,beam);
+        box(x,topY+.38,z+oz*.10,.15,.07,.66,dark);
+        box(x-.17,topY+.22,z,.09,.12,.09,dark); box(x+.17,topY+.22,z,.09,.12,.09,dark);
       } else {
-        line(x,base+.20,front+.05,x,base+height*.78,front+.05,.015,timberLight);
-        ball(x+(x<0?.08:-.08),base+height*.46,front+.07,.025,.025,.018,C(0xc4a56c),8);
+        box(x,topY+.22,z,.17,.06,.44,redBr);
+        box(x,topY+.29,z,.44,.06,.17,beam);
+        box(x+ox*.10,topY+.38,z,.66,.07,.15,dark);
+        box(x,topY+.22,z-.17,.09,.12,.09,dark); box(x,topY+.22,z+.17,.09,.12,.09,dark);
       }
     }
-    for(const side of [-1,1]) for(const z of [zc-depth*.25,zc+depth*.25]) {
-      box(side*(width/2+.02),base+height*.53,z,.04,panelHeight,depth*.37,paper);
-      for(let k=-2;k<=2;k++) box(side*(width/2+.045),base+height*.53,z+k*depth*.07,.02,panelHeight,.018,redWood);
-      for(let k=-1;k<=1;k++) box(side*(width/2+.047),base+height*.53+k*panelHeight*.25,z,.02,.018,depth*.37,redWood);
+    function bracketOnce(x,z,topY,ox,oz) {
+      const key = x.toFixed(3)+'|'+z.toFixed(3)+'|'+topY+'|'+ox+'|'+oz;
+      if(bracketSet.has(key)) return;
+      bracketSet.add(key);
+      bracket(x,z,topY,ox,oz);
     }
-  }
-  storey(3.35,1.86,deck+.09,1.14);
-  // A deliberately narrower second floor sits within the broad first roof.
-  storey(2.15,1.34,2.33,.98,true);
-  // Roof panels are segmented and swept upward at the corners, with individual
-  // standing tile seams, deep fascia, ridge caps and exposed rafters underneath.
-  function roof(y,width,depth,rise) {
-    const a=width/2, d=depth/2, segments=16;
-    const edgeY=x=>y+.16*Math.pow(Math.abs(x)/a,6);
-    const ridgeY=x=>y+rise+.035*Math.pow(Math.abs(x)/a,4);
-    for(let i=0;i<segments;i++) {
-      const x0=-a+width*i/segments,x1=-a+width*(i+1)/segments;
+
+    // ---- shoji panels and round (moon) windows ----
+    function shoji(cx,cy,cz,w,h,dir,sgn=1) {
+      const alongX = dir===0;
+      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, paper);
+      for(let k=-4;k<=4;k++) {
+        if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,.016,h,.018,dark);
+        else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,.016,dark);
+      }
+      for(let k=-1;k<=1;k++) {
+        if(alongX) box(cx,cy+k*h/4,cz+sgn*.022,w,.016,.018,dark);
+        else box(cx+sgn*.022,cy+k*h/4,cz,w,.018,.016,dark);
+      }
+      if(alongX) {
+        box(cx,cy+h/2,cz+sgn*.01,w+.05,.045,.035,dark); box(cx,cy-h/2,cz+sgn*.01,w+.05,.045,.035,dark);
+        box(cx-w/2,cy,cz+sgn*.01,.045,h,.035,dark); box(cx+w/2,cy,cz+sgn*.01,.045,h,.035,dark);
+      } else {
+        box(cx+sgn*.01,cy+h/2,cz,.035,.045,w+.05,dark); box(cx+sgn*.01,cy-h/2,cz,.035,.045,w+.05,dark);
+        box(cx+sgn*.01,cy,cz-w/2,.035,h,.045,dark); box(cx+sgn*.01,cy,cz+w/2,.035,h,.045,dark);
+      }
+    }
+    function roundWindow(cx,cy,cz,r,dir) {
+      const sideWall = dir===1||dir===3;
+      const pts=[];
+      for(let k=0;k<=12;k++) {
+        const a=k/12*Math.PI*2, ca=Math.cos(a)*r, sa=Math.sin(a)*r;
+        pts.push(sideWall ? [cx,cy+sa,cz+ca] : [cx+ca,cy+sa,cz]);
+      }
+      tube(pts,.028,dark,8);
+      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paper,20);
+      else ball(cx,cy,cz,r*.94,r*.94,.018,paper,20);
+      if(sideWall) {
+        const o = dir===1?.032:-.032;
+        line(cx+o,cy-r,cz,cx+o,cy+r,cz,.014,dark);
+        line(cx+o,cy,cz-r,cx+o,cy,cz+r,.014,dark);
+      } else {
+        const o = dir===0?.032:-.032;
+        line(cx-r,cy,cz+o,cx+r,cy,cz+o,.014,dark);
+        line(cx,cy-r,cz+o,cx,cy+r,cz+o,.014,dark);
+      }
+    }
+
+    // ---- one rectangular hall: perimeter columns, sills, top beams,
+    // brackets, frieze, and per-bay walls. faces[side](bay,n) picks the
+    // bay style; skip[side] omits a face shared with a neighbouring range.
+    function buildHall(o) {
+      const cx=o.cx, cz=o.cz, hx=o.hx, hz=o.hz;
+      const baseY=o.baseY!==undefined?o.baseY:.96, topY=o.topY;
+      const sillY=baseY+(o.sillOff!==undefined?o.sillOff:.18);
+      const boardY=baseY+(o.boardOff!==undefined?o.boardOff:.35), boardH=o.boardH||.42;
+      const panelY=baseY+(o.panelOff!==undefined?o.panelOff:.94), panelH=o.panelH||.76;
+      const friezeOff=o.friezeOff!==undefined?o.friezeOff:.22, friezeH=o.friezeH||.17;
+      const beamOff=o.beamOff!==undefined?o.beamOff:.04;
+      const skip=o.skip||{};
+      const xs=[], zs=[];
+      for(let i=0;i<=o.nX;i++) xs.push(cx-hx+i*(2*hx/o.nX));
+      for(let i=0;i<=o.nZ;i++) zs.push(cz-hz+i*(2*hz/o.nZ));
+      function drawBay(style,face,along,fixed,w) {
+        const alongX = face==='S'||face==='N';
+        const sgn = (face==='S'||face==='E') ? 1 : -1;
+        const dir = face==='S'?0:face==='N'?2:face==='E'?1:3;
+        const at=(a,y,c,aw,ah,cw,col)=>{ if(alongX) box(a,y,c,aw,ah,cw,col); else box(c,y,a,cw,ah,aw,col); };
+        const atShoji=(a,y,c,ww,hh)=>{ if(alongX) shoji(a,y,c,ww,hh,0,sgn); else shoji(c,y,a,ww,hh,1,sgn); };
+        if(style==='open') return;
+        if(style==='door') {
+          const doorH=topY-baseY-.10, doorCY=baseY+.18+doorH/2;
+          at(along,doorCY,fixed,w-.05,doorH,.06,dark);
+          for(const s of [-1,1]) {
+            const off=s*w*.235, pw=w*.42;
+            at(along+off,baseY+.74,fixed+sgn*.035,pw,doorH-.26,.025, s<0?paperWarm:paper);
+            at(along+off,baseY+.37,fixed+sgn*.05,pw,.34,.02,redBr);
+            for(let k=-1;k<=1;k++) at(along+off+k*pw/3,baseY+1.03,fixed+sgn*.055,.016,.52,.018,dark);
+            for(let k=0;k<3;k++) at(along+off,baseY+.84+k*.17,fixed+sgn*.055,pw,.016,.018,dark);
+          }
+          ball(along-w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
+          ball(along+w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
+          return;
+        }
+        at(along,boardY,fixed,w-.03,boardH,.07, bayTone++%2?C(0x8a4a30):C(0x7c4230));
+        if(style==='shoji') {
+          atShoji(along,panelY,fixed,w-.07,panelH-.02);
+        } else if(style==='plaster') {
+          at(along,panelY,fixed,w-.03,panelH,.06, bayTone%2?plaster:plaster2);
+        } else if(style==='plasterShoji') {
+          at(along,panelY,fixed,w-.03,panelH,.06, bayTone%2?plaster2:plaster);
+          atShoji(along,panelY+.02,fixed+sgn*.04,(w-.07)*.62,panelH*.66);
+        } else if(style==='moon') {
+          at(along,panelY,fixed,w-.03,panelH,.06, bayTone%2?plaster:plaster2);
+          const r=Math.max(.15,Math.min(.22,panelH*.24));
+          if(alongX) roundWindow(along,panelY+.04,fixed+sgn*.045,r,dir);
+          else roundWindow(fixed+sgn*.045,panelY+.04,along,r,dir);
+        }
+      }
+      function wallFace(face) {
+        if(face==='S'||face==='N') {
+          const fixed = face==='S' ? cz+hz : cz-hz;
+          for(let i=0;i<o.nX;i++) {
+            const along = cx-hx+(i+.5)*(2*hx/o.nX);
+            drawBay(o.faces[face](i,o.nX), face, along, fixed, 2*hx/o.nX);
+          }
+        } else {
+          const fixed = face==='E' ? cx+hx : cx-hx;
+          for(let i=0;i<o.nZ;i++) {
+            const along = cz-hz+(i+.5)*(2*hz/o.nZ);
+            drawBay(o.faces[face](i,o.nZ), face, along, fixed, 2*hz/o.nZ);
+          }
+        }
+      }
+      function edgeFrame(face) {
+        const alongX = face==='S'||face==='N';
+        const sgn = (face==='S'||face==='E') ? 1 : -1;
+        const fixed = face==='S'?cz+hz:face==='N'?cz-hz:face==='E'?cx+hx:cx-hx;
+        const len = alongX ? 2*hx+.3 : 2*hz+.3;
+        delay(0);
+        if(alongX) {
+          box(cx,sillY,fixed,len,.10,.13,dark);
+          box(cx,topY+beamOff,fixed,len,.13,.16,beam);
+          box(cx,topY+friezeOff,fixed,len-.1,friezeH,.09,dark);
+          box(cx,topY+friezeOff,fixed+sgn*.052,len-.15,.02,.014,brass);
+        } else {
+          box(fixed,sillY,cz,.13,.10,len,dark);
+          box(fixed,topY+beamOff,cz,.16,.13,len,beam);
+          box(fixed,topY+friezeOff,cz,.09,friezeH,len-.1,dark);
+          box(fixed+sgn*.052,topY+friezeOff,cz,.014,.02,len-.15,brass);
+        }
+      }
+      function edgeColumns(face) {
+        const sgn = (face==='S'||face==='E') ? 1 : -1;
+        if(face==='S') for(const x of xs) { columnOnce(x,cz+hz,topY,baseY); bracketOnce(x,cz+hz,topY,0,1); }
+        if(face==='N') for(const x of xs) { columnOnce(x,cz-hz,topY,baseY); bracketOnce(x,cz-hz,topY,0,-1); }
+        if(face==='E') for(const z of zs) { columnOnce(cx+hx,z,topY,baseY); bracketOnce(cx+hx,z,topY,1,0); }
+        if(face==='W') for(const z of zs) { columnOnce(cx-hx,z,topY,baseY); bracketOnce(cx-hx,z,topY,-1,0); }
+      }
+      for(const face of ['S','N','E','W']) {
+        if(skip[face]) continue;
+        edgeColumns(face);
+        edgeFrame(face);
+      }
+      // corner columns belonging to a skipped face still come from the
+      // adjoining edges above; walls follow once the frame stands.
+      delay(0);
+      for(const face of ['S','N','E','W']) if(!skip[face]) wallFace(face);
+      // gablets (irimoya triangles) closing the hip-roof ends
+      for(const g of (o.gablets||[])) {
+        const {axis,sign,apexY,gBase} = g;
+        const bY = gBase!==undefined ? gBase : topY;
+        const friezeTop = topY+friezeOff+friezeH/2;
+        const vh = Math.max(.10, Math.min(.20,(apexY-friezeTop)*.62));
+        const vy = friezeTop+vh/2+.015;
+        if(axis==='x') {
+          const gx = cx+sign*hx, half = hz-.02;
+          const pts = sign>0
+            ? [[gx,bY,cz+half],[gx,bY,cz-half],[gx,apexY,cz],[gx,apexY,cz]]
+            : [[gx,bY,cz-half],[gx,bY,cz+half],[gx,apexY,cz],[gx,apexY,cz]];
+          face(pts,plaster);
+          tube([[gx+sign*.03,bY+(apexY-bY)*.45,cz-half*.62],[gx+sign*.03,apexY-.05,cz],[gx+sign*.03,bY+(apexY-bY)*.45,cz+half*.62]],.026,dark,8);
+          box(gx+sign*.02,vy,cz,.035,vh,.26,dark);
+          box(gx+sign*.038,vy,cz,.02,vh*.72,.20,paper);
+          for(let k=-1;k<=1;k++) box(gx+sign*.05,vy,cz+k*.066,.015,vh*.72,.014,dark);
+        } else {
+          const gz = cz+sign*hz, half = hx-.02;
+          const pts = sign>0
+            ? [[cx-half,bY,gz],[cx+half,bY,gz],[cx,apexY,gz],[cx,apexY,gz]]
+            : [[cx+half,bY,gz],[cx-half,bY,gz],[cx,apexY,gz],[cx,apexY,gz]];
+          face(pts,plaster);
+          tube([[cx-half*.62,bY+(apexY-bY)*.45,gz+sign*.03],[cx,apexY-.05,gz+sign*.03],[cx+half*.62,bY+(apexY-bY)*.45,gz+sign*.03]],.026,dark,8);
+          box(cx,vy,gz+sign*.02,.26,vh,.035,dark);
+          box(cx,vy,gz+sign*.038,.20,vh*.72,.02,paper);
+          for(let k=-1;k<=1;k++) box(cx+k*.066,vy,gz+sign*.05,.014,vh*.72,.015,dark);
+        }
+      }
+      // an upper storey on a deep mid slab, inset on all sides
+      if(o.upper) {
+        delay(0);
+        box(cx,2.60,cz,2*hx+.15,.09,2*hz+.25,dark);
+        buildHall({
+          cx,cz,hx:hx-o.upper.inset,hz:hz-o.upper.inset,nX:o.nX,nZ:o.nZ,
+          baseY:o.upper.baseY,topY:o.upper.topY,sillOff:.045,boardOff:.295,boardH:.42,
+          panelOff:1.075,panelH:1.06,friezeOff:.36,friezeH:.34,beamOff:0,
+          faces:o.upper.faces,skip:o.skip,gablets:o.upper.gablets,
+        });
+      }
+    }
+
+    // ---- curved tile hip roof, ridge along X or Z ----
+    function hipRoof(cx,cz,hx,hz,eaveY,ridgeY,ridgeHalf,lift,wallHX,wallHZ,alongZ,pal) {
+      pal = pal||slateRoof;
+      const rows=9;
+      const colsS=Math.max(6,Math.min(18,Math.round(hx*4.2)));
+      const colsE=Math.max(6,Math.min(18,Math.round(hz*4.2)));
+      function pt(fc,s,t) {
+        let ex,ez,rx,rz;
+        if(fc==='S') { ex=cx+s*hx; ez=cz+hz; rx=cx+(alongZ?0:s*ridgeHalf); rz=cz+(alongZ?ridgeHalf:0); }
+        else if(fc==='N') { ex=cx+s*hx; ez=cz-hz; rx=cx+(alongZ?0:s*ridgeHalf); rz=cz-(alongZ?ridgeHalf:0); }
+        else if(fc==='E') { ex=cx+hx; ez=cz+s*hz; rx=cx+(alongZ?0:ridgeHalf); rz=cz+(alongZ?s*ridgeHalf:0); }
+        else { ex=cx-hx; ez=cz+s*hz; rx=cx-(alongZ?0:ridgeHalf); rz=cz+(alongZ?s*ridgeHalf:0); }
+        return [ex+(rx-ex)*t,
+          eaveY+(ridgeY-eaveY)*Math.pow(t,2.2)+lift*Math.pow(Math.abs(s),4)*Math.pow(1-t,1.5),
+          ez+(rz-ez)*t];
+      }
+      delay(2);
+      for(const [fc,flip,cols] of [['S',false,colsS],['N',true,colsS],['E',true,colsE],['W',false,colsE]]) {
+        for(let i=0;i<rows;i++) {
+          const t0=i/rows, t1=(i+1)/rows;
+          for(let j=0;j<cols;j++) {
+            const f0=-1+2*j/cols, f1=-1+2*(j+1)/cols;
+            const quad=[pt(fc,f0,t0),pt(fc,f1,t0),pt(fc,f1,t1),pt(fc,f0,t1)];
+            face(flip?[quad[1],quad[0],quad[3],quad[2]]:quad, j%2?pal.b:pal.a);
+          }
+        }
+        for(let j=0;j<=cols;j++) {
+          const f=-1+2*j/cols;
+          tube([0,.25,.5,.75,1].map(t=>{ const q=pt(fc,f,t); return [q[0],q[1]+.012,q[2]]; }),.016,pal.rib,6);
+        }
+      }
+      const longFaces = alongZ ? ['E','W'] : ['S','N'];
+      for(const fc of longFaces) {
+        const cols = (fc==='S'||fc==='N') ? colsS : colsE;
+        for(const t of [.3,.55,.8]) for(let j=0;j<cols;j++) {
+          const a=pt(fc,-1+2*j/cols,t), b=pt(fc,-1+2*(j+1)/cols,t);
+          line(a[0],a[1]+.006,a[2],b[0],b[1]+.006,b[2],.0100,pal.mid);
+        }
+        const out = fc==='S'?[0,1]:fc==='N'?[0,-1]:fc==='E'?[1,0]:[-1,0];
+        for(let j=0;j<6;j++) {
+          const a=pt(fc,-1+2*j/6,0), b=pt(fc,-1+2*(j+1)/6,0);
+          line(a[0]+out[0]*.03,a[1]-.05,a[2]+out[1]*.03,b[0]+out[0]*.03,b[1]-.05,b[2]+out[1]*.03,.02,pal.mid);
+        }
+      }
+      for(const sx of [-1,1]) for(const sz of [-1,1]) {
+        const rx = alongZ ? cx : cx+sx*ridgeHalf;
+        const rz = alongZ ? cz+sz*ridgeHalf : cz;
+        tube([0,.33,.66,1].map(u=>[cx+sx*hx+(rx-(cx+sx*hx))*u,
+          eaveY+(ridgeY-eaveY)*Math.pow(u,2.2)+lift*Math.pow(1-u,1.5),
+          cz+sz*hz+(rz-(cz+sz*hz))*u]),.04,pal.rib,8);
+      }
+      const edge=[];
+      for(let j=0;j<=6;j++) edge.push(pt('S',-1+2*j/6,0));
+      for(let j=1;j<=6;j++) edge.push(pt('E',1-2*j/6,0));
+      for(let j=1;j<=6;j++) edge.push(pt('N',1-2*j/6,0));
+      for(let j=1;j<6;j++) edge.push(pt('W',-1+2*j/6,0));
+      edge.push(edge[0]);
+      tube(edge,.045,pal.rib,8);
+      const r0 = alongZ ? [cx,cz-ridgeHalf] : [cx-ridgeHalf,cz];
+      const r1 = alongZ ? [cx,cz+ridgeHalf] : [cx+ridgeHalf,cz];
+      line(r0[0],ridgeY+.02,r0[1],r1[0],ridgeY+.02,r1[1],.07,pal.rib);
+      for(let d=0,k=0;d<ridgeHalf*2;d+=.24,k++) {
+        const u0=-ridgeHalf+d, u1=Math.min(u0+.24,ridgeHalf);
+        const p0 = alongZ ? [cx,cz+u0] : [cx+u0,cz];
+        const p1 = alongZ ? [cx,cz+u1] : [cx+u1,cz];
+        line(p0[0],ridgeY+.045,p0[1],p1[0],ridgeY+.045,p1[1],.082, k%2?pal.a:pal.mid);
+      }
+      // soffit strips and exposed rafter tails under the eaves
+      delay(6);
+      const soffitY=eaveY-.12;
+      function innerPt(fc,f) {
+        if(fc==='S') return [cx+f*wallHX,soffitY,cz+wallHZ];
+        if(fc==='N') return [cx+f*wallHX,soffitY,cz-wallHZ];
+        if(fc==='E') return [cx+wallHX,soffitY,cz+f*wallHZ];
+        return [cx-wallHX,soffitY,cz+f*wallHZ];
+      }
+      for(const [fc,cols,rev] of [['S',colsS,false],['N',colsS,true],['E',colsE,true],['W',colsE,false]]) {
+        for(let j=0;j<cols;j++) {
+          const f0=-1+2*j/cols, f1=-1+2*(j+1)/cols;
+          const ea=pt(fc,f0,0), eb=pt(fc,f1,0), ia=innerPt(fc,f0), ib=innerPt(fc,f1);
+          const ea2=[ea[0],ea[1]-.03,ea[2]], eb2=[eb[0],eb[1]-.03,eb[2]];
+          face(rev?[[ea2[0],ea2[1],ea2[2]],[eb2[0],eb2[1],eb2[2]],[ib[0],ib[1],ib[2]],[ia[0],ia[1],ia[2]]]
+                  :[[eb2[0],eb2[1],eb2[2]],[ea2[0],ea2[1],ea2[2]],[ia[0],ia[1],ia[2]],[ib[0],ib[1],ib[2]]],
+               j%2?soffitB:soffitA);
+        }
+      }
       for(const side of [-1,1]) {
-        face([[x0,edgeY(x0),zc+side*d],[x1,edgeY(x1),zc+side*d],
-              [x1*.76,ridgeY(x1),zc],[x0*.76,ridgeY(x0),zc]],i%3===0?slateEdge:slate);
-        line(x0,edgeY(x0)+.012,zc+side*d,x0*.76,ridgeY(x0)+.012,zc,.014,slateEdge);
-        line(x0,edgeY(x0)-.08,zc+side*(d-.04),x1,edgeY(x1)-.08,zc+side*(d-.04),.045,redDark);
-        if(i%2===0) line(x0,edgeY(x0)-.09,zc+side*(d-.07),x0*.8,y+.15,zc+side*.38,.026,redWood);
+        for(let x=-hx+.1;x<hx;x+=.19) {
+          const liftAt=lift*Math.pow(Math.abs(x/hx),4);
+          line(cx+x,eaveY-.04+liftAt,cz+side*(hz-.04),cx+x,soffitY+.02,cz+side*(wallHZ+.04),.018,dark);
+        }
+        for(let z=-hz+.1;z<hz;z+=.19) {
+          const liftAt=lift*Math.pow(Math.abs(z/hz),4);
+          line(cx+side*(hx-.04),eaveY-.04+liftAt,cz+z,cx+side*(wallHX+.04),soffitY+.02,cz+z,.018,dark);
+        }
       }
-      line(x0*.76,ridgeY(x0)+.025,zc,x1*.76,ridgeY(x1)+.025,zc,.055,slateEdge);
+      delay(0);
     }
-    for(const side of [-1,1]) {
-      for(let i=0;i<segments;i++) {
-        const x0=-a+width*i/segments,x1=-a+width*(i+1)/segments;
-        line(x0,edgeY(x0),zc+side*d,x1,edgeY(x1),zc+side*d,.065,slateEdge);
+    function ridgeOrnaments(cx,cz,ridgeY,ridgeHalf,alongZ,ribColor) {
+      const rc = ribColor||slate;
+      delay(2);
+      for(const sign of [-1,1]) {
+        const ex = alongZ ? cx : cx+sign*ridgeHalf;
+        const ez = alongZ ? cz+sign*ridgeHalf : cz;
+        const ox = alongZ ? 0 : sign, oz = alongZ ? sign : 0;
+        tube([[ex,ridgeY-.02,ez],[ex+ox*.12,ridgeY+.05,ez+oz*.12],[ex+ox*.18,ridgeY+.14,ez+oz*.18],[ex+ox*.15,ridgeY+.22,ez+oz*.15]],
+          [.08,.06,.042,.016],rc,10);
+        delay(4);
+        ball(ex+ox*.15,ridgeY+.24,ez+oz*.15,.032,.04,.032,bronzeL,10);
+        delay(2);
       }
-      line(-a,edgeY(-a),zc+side*d,-a-.17,edgeY(-a)+.12,zc+side*(d+.08),.055,slateEdge);
-      line(a,edgeY(a),zc+side*d,a+.17,edgeY(a)+.12,zc+side*(d+.08),.055,slateEdge);
+      delay(4);
+      tube([[cx,ridgeY,cz],[cx,ridgeY+.08,cz],[cx,ridgeY+.13,cz],[cx,ridgeY+.19,cz]],[.042,.026,.036,.014],bronzeL,12);
+      ball(cx,ridgeY+.22,cz,.026,.032,.026,brass,10);
+      delay(0);
     }
-  }
-  roof(2.23,4.20,2.65,.43);
-  roof(3.34,2.94,2.10,.48);
-  // Veranda rail, with an open entrance and steps descending to the landing.
-  const railZ=zc+1.24;
-  for(const x of [-1.98,-1.35,-.72,.72,1.35,1.98]) {
-    box(x,deck+.38,railZ,.07,.68,.07,redDark);
-    ball(x,deck+.74,railZ,.052,.04,.052,timberLight,8);
-  }
-  for(const [x,w] of [[-1.36,1.24],[1.36,1.24]]) {
-    box(x,deck+.66,railZ,w,.06,.06,redWood);
-    box(x,deck+.27,railZ,w,.05,.05,redWood);
-    for(let i=0;i<8;i++) box(x-w*.43+i*w*.12,deck+.46,railZ,.025,.36,.025,redWood);
-  }
-  // Each tread follows the hillside down to the dock rather than ending in air.
-  for(let i=0;i<5;i++) {
-    const y=deck-.10-i*.12,z=.35+i*.19;
-    box(0,y,z,1.05,.12,.23,stone);
-    if(i%2===0) for(const side of [-1,1]) ball(side*.59,y-.05,z,.15,.11,.15,moss,8);
-  }
-  for(let i=0;i<7;i++) {
-    const z=1.38+i*.20, natural=groundHeight(0,z/scale)*scale;
-    box(0,Math.max(.30,natural)+.025,z,.88,.07,.17,stone);
-  }
-  // Potted shrubs by the entrance provide a soft transition to the garden.
-  for(const x of [-.74,.74]) {
-    ball(x,deck+.14,.08,.16,.17,.15,darkStone,10);
-    for(let k=0;k<9;k++) {
-      const a=k*2.4, r=.12*Math.sqrt(k/9);
-      ball(x+Math.cos(a)*r,deck+.39+(k%3)*.06,.08+Math.sin(a)*r,.10,.09,.09,C(k%3?0x6a875b:0xa0a873),8);
+    function chime(x,pinY,z) {
+      const pin = P(X+x,pinY,z);
+      hb.root = pin;
+      delay(5);
+      line(x,pinY,z,x,pinY+.06,z,.008,dark);
+      tube([[x,pinY,z],[x,pinY-.08,z],[x,pinY-.14,z],[x,pinY-.19,z]],[.012,.032,.043,.034],bronze,10);
+      line(x,pinY-.20,z,x,pinY-.32,z,.006,dark);
+      face([[x+.035,pinY-.27,z],[x-.035,pinY-.27,z],[x-.035,pinY-.39,z],[x+.03,pinY-.39,z]],paperWarm);
+      hb.root = P(0,0,0);
+      delay(0);
     }
+    function andon(x,z,baseY) {
+      delay(0);
+      box(x,baseY+.025,z,.20,.03,.20,dark);
+      box(x,baseY+.195,z,.16,.26,.16,paperWarm);
+      for(const dx of [-.085,.085]) for(const dz of [-.085,.085])
+        box(x+dx,baseY+.195,z+dz,.025,.30,.025,dark);
+      box(x,baseY+.365,z,.23,.035,.23,dark);
+      ball(x,baseY+.41,z,.02,.02,.02,brass,8);
+    }
+
+    // ---- stone terrace: abutting strips under each range, pale slab
+    // tops, segmented faces, then timber floorboards per range ----
+    delay(3);
+    box(-0.6,.80,-2.65,7.9,.36,2.6,stoneC);     // north range + veranda
+    box(-3.55,.80,.30,2.0,.36,4.1,stoneC);      // west wing (lengthened south)
+    box(2.425,.80,-0.45,1.85,.36,2.7,stoneC);   // east wing (lengthened south)
+    box(1.85,.80,2.45,3.0,.36,1.6,stoneC);      // pavilion + deck terrace
+    box(-1.1,.80,2.35,2.9,.36,.5,stoneC);       // south walk between wings
+    box(-0.6,.995,-2.65,7.68,.05,2.38,stonePale);
+    box(-3.55,.995,.30,1.78,.05,3.88,stonePale);
+    box(2.425,.995,-0.45,1.63,.05,2.48,stonePale);
+    box(1.85,.995,2.45,2.78,.05,1.38,stonePale);
+    box(-1.1,.995,2.35,2.68,.05,.32,stonePale);
+    for(let x=.47;x<3.3;x+=.47) box(x,.83,3.27,.43,.30,.07, Math.round(x*10)%2?stonePale:stoneC);
+    for(let x=-2.45;x<.35;x+=.47) box(x,.83,2.62,.43,.30,.07, Math.round(x*10)%2?stoneC:stonePale);
+    for(let z=-3.7;z<.9;z+=.47) box(3.37,.83,z,.07,.30,.43, Math.round(z*10)%2?stoneC:stonePale);
+    for(let z=1.75;z<3.25;z+=.47) box(3.37,.83,z,.07,.30,.43, Math.round(z*10)%2?stonePale:stoneC);
+    for(let x=-4.4;x<3.3;x+=.47) box(x,.83,-1.33,.43,.30,.07, Math.round(x*10)%2?stonePale:stoneC);
+    for(let z=-1.2;z<2.2;z+=.47) box(-2.53,.83,z,.07,.30,.43, Math.round(z*10)%2?stonePale:stoneC);
+    for(let z=-1.2;z<.75;z+=.47) box(1.48,.83,z,.07,.30,.43, Math.round(z*10)%2?stonePale:stoneC);
+    delay(0);
+    function floorRect(x0,x1,z0,z1,alongZ) {
+      if(alongZ) { let i=0; for(let x=x0+.07;x<x1;x+=.145,i++) box(x,1.045,(z0+z1)/2,.132,.055,z1-z0, i%4?floorA:floorB); }
+      else { let i=0; for(let z=z0+.07;z<z1;z+=.145,i++) box((x0+x1)/2,1.045,z,x1-x0,.055,.132, i%4?floorB:floorA); }
+    }
+    floorRect(-4.3,3.1,-3.75,-1.4,true);
+    floorRect(-4.3,-2.6,-1.6,2.25,false);
+    floorRect(1.55,3.1,-1.6,.75,true);
+    floorRect(.4,3.1,1.7,2.95,true);
+    floorRect(-2.5,.3,2.2,2.6,true);
+
+    // gravel courtyard between the wings, with a stepping-stone path
+    delay(3);
+    box(-0.55,.79,.35,4.4,.07,3.4,C(0xb7ab8e));
+    let stoneFlip=0;
+    for(const [sx,sz] of [[-1.5,.75],[-1.1,.25],[-1.35,-.3],[-.95,-.85],[-.75,-1.2],[0,.35],[.1,.8],[-.8,1.3],[-.3,1.7]]) {
+      box(sx,.845,sz,.55,.04,.38, stoneFlip++%2?stonePale:stoneC);
+    }
+    delay(0);
+
+    // ---- the four ranges ----
+    const northS=['shoji','shoji','plasterShoji','door','door','plasterShoji','shoji','shoji'];
+    const northN=['shoji','plasterShoji','plaster','shoji','moon','plaster','plasterShoji','shoji'];
+    buildHall({cx:-0.6,cz:-2.75,hx:3.75,hz:1.05,nX:8,nZ:2,topY:2.30,
+      faces:{
+        S:i=>northS[i], N:i=>northN[i],
+        E:i=>i===0?'moon':'shoji', W:i=>i===0?'shoji':'plaster',
+      },
+      upper:{inset:.28,baseY:2.645,topY:4.32,faces:{
+        S:()=>'shoji',
+        N:i=> i===4?'moon':(i===1||i===6?'plasterShoji':'plaster'),
+        E:i=> i===0?'moon':'plasterShoji', W:i=> i===0?'plasterShoji':'shoji',
+      },gablets:[{axis:'x',sign:-1,apexY:5.05},{axis:'x',sign:1,apexY:5.05}]},
+    });
+    hipRoof(-0.6,-2.75,4.15,1.50,5.02,5.85,2.45,.24,3.47,.77,false,slateRoof);
+    ridgeOrnaments(-0.6,-2.75,5.85,2.45,false);
+    for(const x of [-3.2,-0.6,2.0]) chime(x,4.90,-1.50);
+    andon(-1.35,-1.78,2.65); andon(0.15,-1.78,2.65);
+    andon(-1.78,-1.47,1.07); andon(0.58,-1.47,1.07);
+
+    buildHall({cx:-3.6,cz:0.3,hx:.75,hz:2.0,nX:2,nZ:4,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
+      faces:{
+        S:()=>'shoji',
+        E:i=> i===2?'door':'shoji',
+        W:i=> i===1?'plasterShoji':'plaster',
+      },
+      gablets:[{axis:'z',sign:1,apexY:3.36}],
+    });
+    hipRoof(-3.6,0.45,1.20,2.15,3.30,4.02,1.45,.16,.75,1.85,true,slateRoof);
+    ridgeOrnaments(-3.6,0.45,4.02,1.45,true);
+    chime(-3.6,3.16,2.25);
+    // red banner across the west wing's south face
+    box(-3.6,2.66,2.36,1.25,.16,.03,redBr);
+    box(-3.6,2.66,2.385,1.25,.035,.02,paperWarm);
+
+    buildHall({cx:2.45,cz:-0.45,hx:.7,hz:1.25,nX:2,nZ:3,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
+      faces:{
+        S:i=> i===1?'moon':'plaster',
+        E:i=> i===2?'shoji':'plaster',
+        W:i=> i===0?'plasterShoji':'shoji',
+      },
+      gablets:[{axis:'z',sign:1,apexY:3.24}],
+    });
+    hipRoof(2.45,-0.38,1.15,1.40,3.30,3.98,0.75,.15,.7,1.25,true,slateRoof);
+    ridgeOrnaments(2.45,-0.38,3.98,0.75,true);
+
+    // front pavilion: open south face under a lighter wood-shingle roof,
+    // noren curtain, and a moon door in the interior back wall
+    buildHall({cx:1.85,cz:2.35,hx:1.3,hz:.6,nX:4,nZ:2,topY:2.52,panelOff:1.02,panelH:.94,
+      faces:{
+        S:()=>'open',
+        N:i=> (i===1||i===2)?'shoji':'plaster',
+        E:i=> i===1?'moon':'plaster',
+        W:()=>'shoji',
+      },
+      gablets:[{axis:'x',sign:-1,apexY:3.24},{axis:'x',sign:1,apexY:3.24}],
+    });
+    hipRoof(1.85,2.42,1.68,0.95,3.22,3.82,.78,.20,1.3,.53,false,woodRoof);
+    ridgeOrnaments(1.85,2.42,3.82,.78,false,woodRoof.rib);
+    chime(0.75,3.08,3.09); chime(2.95,3.08,3.09);
+    delay(0);
+    box(1.85,1.31,2.20,2.34,.42,.07,C(0x8a4a30));
+    box(1.85,2.06,2.20,2.34,1.02,.06,plaster);
+    box(1.85,1.84,2.245,.98,1.48,.05,dark);
+    box(1.63,1.55,2.275,.36,.78,.025,paperWarm);
+    box(2.07,1.55,2.275,.36,.78,.025,paper);
+    box(1.63,1.20,2.285,.36,.18,.02,redBr);
+    box(2.07,1.20,2.285,.36,.18,.02,redBr);
+    shoji(1.05,2.06,2.235,.5,.92,0,1); shoji(2.65,2.06,2.235,.5,.92,0,1);
+    roundWindow(1.85,2.24,2.29,.30,0);
+    andon(1.12,2.58,1.07); andon(2.58,2.58,1.07);
+    // noren strips across the open front, centre left open
+    for(let i=0;i<8;i++) {
+      if(i===3||i===4) continue;
+      const x=.71+i*.325;
+      box(x,2.31,3.00,.30,.42,.03, i%2?C(0xd8cbb0):redBr);
+      if(i%2===0) box(x,2.17,3.025,.30,.05,.035,paperWarm);
+    }
+    box(1.85,2.52,3.00,2.6,.07,.035,dark);
+    // (the pavilion's north wall is built by buildHall now that it stands
+    // detached from the east wing, closing its interior room)
+
+    // ---- boardwalk deck before the pavilion, steps and shore path ----
+    delay(0);
+    for(let i=0,x=.47;x<3.3;x+=.145,i++)
+      box(x,1.03,3.40,.132,.055,.48, i%4?floorA:floorB);
+    box(1.85,.92,3.22,2.9,.12,.12,dark);
+    box(1.85,.92,3.58,2.9,.12,.12,dark);
+    for(const [px,pz] of [[.5,3.55],[1.85,3.58],[3.2,3.55],[.5,3.25],[3.2,3.25]])
+      box(px,.86,pz,.11,.22,.11,dark);
+    function railRun(x0,z0,x1,z1) {
+      delay(0);
+      const alongX = z0===z1;
+      const len = alongX ? Math.abs(x1-x0) : Math.abs(z1-z0);
+      const mx=(x0+x1)/2, mz=(z0+z1)/2;
+      if(alongX) {
+        box(mx,1.70,mz,len,.06,.07,beam);
+        box(mx,1.36,mz,len,.045,.05,redBr);
+        for(let x=Math.min(x0,x1)+.08;x<Math.max(x0,x1);x+=.17) line(x,1.12,z0,x,1.67,z0,.015,redBr);
+      } else {
+        box(mx,1.70,mz,.07,.06,len,beam);
+        box(mx,1.36,mz,.05,.045,len,redBr);
+        for(let z=Math.min(z0,z1)+.08;z<Math.max(z0,z1);z+=.17) line(x0,1.12,z,x0,1.67,z,.015,redBr);
+      }
+      const nPost = Math.max(2,Math.round(len/1.1)+1);
+      for(let k=0;k<nPost;k++) {
+        const t=k/(nPost-1), px=x0+(x1-x0)*t, pz=z0+(z1-z0)*t;
+        box(px,1.40,pz,.07,.64,.07,dark);
+        ball(px,1.75,pz,.05,.04,.05,brass,10);
+      }
+    }
+    railRun(.45,3.62,1.65,3.62);
+    railRun(2.25,3.62,3.28,3.62);
+    railRun(3.28,3.22,3.28,3.62);
+    railRun(.45,3.32,.45,3.62);
+    // steps from the deck down to the dry stream garden
+    box(1.95,.94,3.74,.6,.06,.18,floorB);
+    box(1.95,.88,3.92,.6,.06,.18,floorA);
+    box(1.95,.83,4.10,.6,.06,.18,floorB);
+    // stepping stones along the south shore to the dock approach
+    delay(3);
+    let shoreFlip=0;
+    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75]])
+      box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC);
+    // stepping stones from the bridge landing, through the fence gate and
+    // around the west wing's south end, to the south walk steps
+    for(const [sx,sz] of [[-4.62,1.30],[-4.58,1.95],[-4.25,2.45],[-3.45,2.60],[-2.65,2.64]])
+      box(sx,gradedGroundY(sx,sz)+.04,sz,.42,.06,.30, stoneC);
+    // steps down from the south walk to the west shore stones
+    box(-2.1,.93,2.68,.7,.07,.22,stoneC);
+    box(-2.1,.85,2.88,.7,.07,.22,stonePale);
+    delay(0);
+
+    // ---- dry stream garden south of the deck: raked gravel, boulders ----
+    delay(3);
+    box(1.9,.795,4.15,3.0,.05,1.05,C(0xb7ab8e));
+    for(let i=0;i<14;i++) {
+      const a=i/14*Math.PI*2;
+      const rx=1.9+Math.cos(a)*1.45, rz=4.15+Math.sin(a)*.5;
+      ball(rx,.85,rz,.20+rnd(i*3+1)*.14,.13,.18, i%2?C(0x8f9484):C(0x9aa08c),10);
+      if(i%3===0) ball(rx+.15,.83,rz+.08,.12,.08,.11,C(0x67784f),8);
+    }
+    for(const [mx,mz] of [[1.2,3.95],[2.5,4.30],[1.7,4.45]])
+      ball(mx,.825,mz,.3,.04,.2,C(0x6d8a5a),10);
+    delay(0);
+    // rain chain from the pavilion's south-east eave corner to its basin
+    delay(2);
+    for(let i=0;i<30;i++) {
+      const t=i/29;
+      ball(3.53+(3.45-3.53)*t, 3.38-(3.38-1.02)*t, 3.37+(3.80-3.37)*t,
+        i%2?.034:.026,.07,.034, i%2?slateMid:slateDark, 8);
+    }
+    const basinY=gradedGroundY(3.45,3.8);
+    delay(3);
+    ball(3.45,basinY+.08,3.8,.26,.16,.26,stoneC,14);
+    delay(0);
+    ball(3.45,basinY+.155,3.8,.18,.02,.18,water,14);
+
+    // ---- lanterns: red pole lanterns (photo) and stone lanterns ----
+    function redLantern(x,z,baseY) {
+      delay(0);
+      box(x,baseY+.50,z,.07,1.0,.07,dark);
+      box(x,baseY+.15,z,.20,.05,.20,dark);
+      box(x,baseY+.78,z,.30,.05,.30,dark);
+      box(x,baseY+.90,z,.24,.20,.24,C(0xb23a26));
+      box(x,baseY+1.02,z,.30,.05,.30,dark);
+      ball(x,baseY+1.09,z,.035,.035,.035,brass,8);
+    }
+    redLantern(-2.42,-1.28,.83);
+    redLantern(1.38,-1.28,.83);
+    redLantern(.60,3.48,1.06);
+    redLantern(3.12,3.48,1.06);
+    redLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
+    redLantern(-.55,4.62,gradedGroundY(-.55,4.62));
+    function stoneLanternHb(x,z,baseY) {
+      delay(3);
+      box(x,baseY+.04,z,.34,.08,.34,stoneC);
+      box(x,baseY+.13,z,.26,.07,.26,stonePale);
+      delay(0);
+      line(x,baseY+.16,z,x,baseY+.48,z,.07,stoneC);
+      box(x,baseY+.52,z,.36,.06,.36,stoneC);
+      box(x,baseY+.67,z,.22,.22,.22,paperWarm);
+      for(const dx of [-.115,.115]) for(const dz of [-.115,.115])
+        box(x+dx,baseY+.67,z+dz,.025,.26,.025,dark);
+      box(x,baseY+.81,z,.38,.06,.38,stoneC);
+      ball(x,baseY+.89,z,.07,.06,.07,stonePale,10);
+    }
+    stoneLanternHb(-1.85,.95,.83);
+    stoneLanternHb(.95,-.5,.83);
+    stoneLanternHb(-.55,4.05,gradedGroundY(-.55,4.05));
+
+    // ---- courtyard pine, shrubs, and the two maples ----
+    function pine(x,z,baseY,s,lean) {
+      delay(0);
+      const bark=C(0x5a4632);
+      tube([[x,baseY,z],[x+.06*lean*s,baseY+.65*s,z+.03*s],[x+.16*lean*s,baseY+1.15*s,z-.02*s],[x+.22*lean*s,baseY+1.5*s,z+.04*s]],
+        [.07*s,.055*s,.04*s,.025*s],bark,8);
+      line(x+.14*s,baseY+1.05*s,z, x-.28*s,baseY+1.28*s,z+.18*s,.022*s,bark);
+      line(x+.18*s,baseY+1.25*s,z, x+.38*lean*s,baseY+1.44*s,z-.14*s,.02*s,bark);
+      const pads=[[x-.28*s,baseY+1.32*s,z+.18*s,.40,.13,.33,C(0x3f5c36)],
+                  [x+.38*lean*s,baseY+1.47*s,z-.14*s,.36,.12,.30,C(0x4a663f)],
+                  [x+.18*lean*s,baseY+1.58*s,z+.05*s,.42,.13,.35,C(0x3f5c36)],
+                  [x-.08*s,baseY+1.45*s,z-.26*s,.32,.11,.27,C(0x556f45)]];
+      for(const [px,py,pz,pw,ph,pd,pc] of pads) {
+        ball(px,py,pz,pw,ph,pd,pc,10);
+        ball(px-pw*.32,py+ph*.35,pz+pd*.18,pw*.55,ph*.8,pd*.55,pc,10);
+        ball(px+pw*.30,py-ph*.25,pz-pd*.14,pw*.5,ph*.75,pd*.5,pc,10);
+      }
+    }
+    pine(-2.15,-1.05,.83,.8,1);
+    pine(1.15,-1.05,.83,.65,-1);
+    pine(-5.5,-0.6,gradedGroundY(-5.5,-0.6),1.05,.6);
+    for(const [sx,sz,ss] of [[-2.15,-1.02,.34],[1.15,-1.05,.30],[-2.25,.15,.28],[.35,-1.08,.26],[-2.2,.72,.26]])
+      ball(sx,.92,sz,ss,.26,ss*.8, ss>.3?C(0x5d7d4a):moss,10);
+    for(const [mx,mz] of [[-1.8,-.5],[.6,-.9],[-.4,.55],[1.1,.15],[-2.1,.5]])
+      ball(mx,.84,mz,.34,.05,.26,C(0x6d8a5a),10);
+    // tsukubai water basin by the courtyard pine
+    delay(3);
+    ball(-1.65,.88,-.55,.30,.16,.30,stoneC,14);
+    delay(0);
+    ball(-1.65,.945,-.55,.17,.02,.17,water,14);
+    line(-1.92,.83,-.72,-1.92,1.22,-.72,.025,bamboo);
+    line(-1.92,1.22,-.72,-1.70,.99,-.57,.03,bamboo);
+    function maple(x,z,baseY,s,seedOff) {
+      delay(0);
+      const bark=C(0x4c3a2e);
+      tube([[x,baseY,z],[x+.08*s,baseY+.8*s,z],[x-.05*s,baseY+1.5*s,z+.05*s],[x+.08*s,baseY+1.95*s,z]],
+        [.09*s,.07*s,.05*s,.03*s],bark,8);
+      const centres=[[x+.08*s,baseY+2.35*s,z]];
+      for(let k=0;k<5;k++) {
+        const a=k*1.256+seedOff;
+        const ex=x+Math.cos(a)*.62*s, ey=baseY+(2.15+(k%3)*.22)*s, ez=z+Math.sin(a)*.55*s;
+        centres.push([ex,ey,ez]);
+        line(x,baseY+1.5*s,z, ex,ey,ez,.022*s,bark);
+      }
+      const tones=[C(0xc65a2e),C(0xd97b36),C(0xb23a26),C(0xe0a458)];
+      const darks=[C(0xa34a28),C(0xbc622c),C(0x8e2f20),C(0xc98a44)];
+      hb.kind=5;
+      hb.root=P(X+x,baseY,z);
+      let li=0;
+      for(const [ccx,ccy,ccz] of centres) {
+        for(let i=0;i<22;i++,li++) {
+          const a=rnd(li*7+seedOff*13)*Math.PI*2, b=(rnd(li*11+seedOff*7)-.5)*1.6;
+          const rr=(.10+rnd(li*13+seedOff*3)*.30)*s;
+          const px=ccx+Math.cos(a)*Math.cos(b)*rr;
+          const py=ccy+Math.sin(b)*rr*.7;
+          const pz=ccz+Math.sin(a)*Math.cos(b)*rr;
+          const ti=Math.floor(rnd(li*5+seedOff)*4)%4;
+          hb.leaf(P(X+px,py,pz),
+            P(Math.cos(a)*.24*s+(rnd(li*17+seedOff)-.5)*.14, .20*s+(rnd(li*19+seedOff)-.5)*.12, Math.sin(a)*.24*s+(rnd(li*23+seedOff)-.5)*.14),
+            P(-Math.sin(a)*.075*s,.03,Math.cos(a)*.075*s),
+            darks[ti],tones[ti],.03);
+        }
+      }
+      hb.kind=0;
+      hb.root=P(0,0,0);
+      delay(0);
+    }
+    maple(-5.45,3.35,gradedGroundY(-5.45,3.35),0.95,3);
+    maple(4.45,-2.1,gradedGroundY(4.45,-2.1),1.0,7);
+    maple(-5.6,-2.6,gradedGroundY(-5.6,-2.6),0.8,5);
+    maple(4.7,3.6,gradedGroundY(4.7,3.6),0.85,11);
+
+    // ---- lived-in details: veranda pots, firewood, bamboo blinds ----
+    delay(0);
+    for(const [px,pz,pb] of [[3.02,3.40,1.06],[-1.9,-1.45,1.02],[.78,2.76,1.02]]) {
+      tube([[px,pb,pz],[px,pb+.18,pz],[px,pb+.30,pz]],[.13,.165,.125],redBr,12);
+      ball(px,pb+.42,pz,.17,.13,.17,C(0x556f45),10);
+      ball(px-.07,pb+.36,pz+.05,.11,.09,.11,C(0x5d7d4a),10);
+    }
+    for(const [ly,lz] of [[1.12,-1.58],[1.12,-1.50],[1.12,-1.42],[1.21,-1.54],[1.21,-1.46],[1.30,-1.50]])
+      line(-2.72,ly,lz,-2.22,ly,lz,.045,floorB);
+    for(const bx of [-2.94,1.75]) {
+      box(bx,1.95,-1.60,.78,.72,.015,C(0xbfa77e));
+      for(let k=0;k<5;k++) box(bx,1.68+k*.14,-1.585,.78,.018,.02,dark);
+      box(bx,1.58,-1.60,.82,.04,.03,dark);
+      line(bx-.36,2.32,-1.62,bx-.36,1.60,-1.62,.008,dark);
+      line(bx+.36,2.32,-1.62,bx+.36,1.60,-1.62,.008,dark);
+    }
+    // ---- water barrel by the west wing, bamboo fences, east plaster wall ----
+    delay(0);
+    tube([[-2.72,.98,1.15],[-2.72,1.18,1.15],[-2.72,1.38,1.15],[-2.72,1.56,1.15]],[.17,.205,.195,.16],redBr,12);
+    delay(4);
+    tube([[-2.72,1.15,1.15],[-2.72,1.23,1.15]],[.212,.212],slateDark,12);
+    tube([[-2.72,1.40,1.15],[-2.72,1.48,1.15]],[.202,.202],slateDark,12);
+    delay(0);
+    ball(-2.72,1.52,1.15,.145,.018,.145,water,14);
+    delay(0);
+    // west fence with a gate opening where the island bridge lands
+    for(let z=-1.3;z<=2.35;z+=.9) { if(z>.6&&z<1.8) continue; line(-4.85,.74,z,-4.85,1.62,z,.032,bamboo); }
+    line(-4.85,.74,1.85,-4.85,1.62,1.85,.032,bamboo);
+    for(let z=-1.3;z<2.35;z+=.18) { if(z>.5&&z<1.8) continue; line(-4.85,.78,z,-4.85,1.58,z,.014,bamboo); }
+    for(const [z0,z1] of [[-1.35,.5],[1.8,2.4]]) {
+      line(-4.82,1.18,z0,-4.82,1.18,z1,.024,bamboo);
+      line(-4.82,1.52,z0,-4.82,1.52,z1,.024,bamboo);
+    }
+    for(let x=-4.5;x<=3.3;x+=.9) { const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
+    line(-4.55,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
+    line(-4.55,1.30,-4.12,3.35,1.30,-4.12,.024,bamboo);
+    delay(3);
+    box(3.55,.88,.65,.18,.22,2.2,stoneC);
+    delay(0);
+    box(3.55,1.42,.65,.14,1.28,2.2,plaster);
+    box(3.63,1.42,.65,.03,.06,2.2,dark);
+    for(let wz=-0.3;wz<=1.61;wz+=.5) box(3.64,1.42,wz,.04,1.24,.07,dark);
+    delay(2);
+    box(3.55,2.10,.65,.22,.09,2.3,slateDark);
+    delay(0);
+
+    const houseMesh = hb.mesh(material);
+    enlargeIsland(houseMesh.geometry);
+    scene.add(houseMesh);
+    return houseMesh;
   }
+  buildHouse();
 
   // Individually spaced, weathered planks laid on two structural stringers.
   // Their near end meets the original island's stepping-stone approach.
-  for (let i=0; i<30; i++) {
-    const z=2.75+i*.145, y=.29-(i/29)*.035;
+  for (let i=0; i<12; i++) {
+    const z=7.15+i*.145, y=.29-(i/11)*.035;
     box(-.25,y,z,1.28,.085,.133,i%4===0?timberLight:timber);
     if(i%3===0) for(const x of [-.78,.28]) ball(x,y+.047,z,.018,.008,.018,timberDark,6);
   }
   for(const x of [-.72,.22]) {
-    box(x,.2,4.86,.10,.14,4.63,timberDark);
-    for(const z of [2.9,3.65,4.4,5.18,5.9,6.63]) {
+    box(x,.2,8.0,.10,.14,1.9,timberDark);
+    for(const z of [7.3,8.0,8.7]) {
       line(x,-.32,z,x,.35,z,.065,timberDark);
       box(x,.36,z,.16,.06,.16,timberLight);
     }
   }
   // A wider landing and a pair of short mooring bollards.
-  for(let i=0;i<9;i++) box(-.25,.265,7.0+i*.145,1.75,.08,.133,i%3?timber:timberLight);
+  for(let i=0;i<9;i++) box(-.25,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
   for(const x of [-.96,.46]) {
-    line(x,-.3,7.53,x,.48,7.53,.075,timberDark);
-    ball(x,.49,7.53,.105,.045,.105,timberLight);
+    line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
+    ball(x,.49,9.43,.105,.045,.105,timberLight);
   }
   // A clinker-built skiff: curved sheer lines, overlapping hull strakes,
   // thwarts, ribs and an oar, rather than a single ellipsoid.
-  const bx=1.18,bz=6.50;
+  const bx=1.18,bz=8.75;
   const hull=[[-1.2,.035,.02],[-1.02,.25,.10],[-.65,.40,.14],[0,.46,.15],[.65,.40,.14],[1.02,.25,.10],[1.2,.035,.02]];
   for(let j=0;j<hull.length-1;j++) {
     const [z0,w0,y0]=hull[j], [z1,w1,y1]=hull[j+1];
@@ -310,7 +1088,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   line(bx-.2,.29,bz-.75,bx+.5,.32,bz+.95,.025,timberLight);
   box(bx+.48,.32,bz+.96,.16,.035,.36,timberLight,-.35);
-  line(.46,.42,7.53,.79,.24,7.09,.014,rope);
+  line(.46,.42,9.43,.79,.24,9.34,.014,rope);
 
   // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
   // lattice, wide cap and jewel. Their warm pigment follows the garden light.
@@ -325,12 +1103,12 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(x,y+.98,z,.47,.075,.47,darkStone);
     ball(x,y+1.055,z,.09,.085,.09,stone);
   }
-  stoneLantern(-1.08,2.36,.31);
-  stoneLantern(.65,2.34,.32);
+  for(const [lx,lz] of [[-1.35,5.15],[.85,5.10]])
+    stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
 
   // A small visitor in a layered indigo robe, facing uphill towards the house.
   // Tapered tubes, separate sleeves, hair and a sash keep the silhouette legible.
-  const hx=-.20,hz=3.35,robe=C(0x405c68),robeLight=C(0x587781),hair=C(0x242d2b);
+  const hx=-.20,hz=7.32,robe=C(0x405c68),robeLight=C(0x587781),hair=C(0x242d2b);
   for(const dx of [-.085,.085]) {
     line(hx+dx,.36,hz,hx+dx,.57,hz,.046,ink,.055);
     ball(hx+dx,.35,hz-.035,.07,.035,.11,ink);
