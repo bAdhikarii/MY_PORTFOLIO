@@ -5079,11 +5079,11 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // grass/flower/fern scatter rejects seeds on the path (N1's io() rule),
   // and gravel grit is scattered along the beds. eastBackPts is the single
   // source for both the exclusion corridor and the stone boxes below.
-  const eastBackPts = [[2.30,4.90],[2.65,4.88],[3.30,4.75],[3.90,4.70],[4.50,4.45],[5.05,4.05],[5.15,3.60],[5.05,3.10],[4.75,2.75],[4.15,2.50],[4.10,1.90],[4.15,1.30],[4.20,0.70],[4.20,0.10],[4.15,-0.50],[4.10,-1.10],[4.05,-1.65],[3.92,-2.15],[3.95,-2.70],[4.05,-3.20],[3.55,-3.50],[3.05,-3.70],[2.72,-3.92],[2.50,-4.18],[2.32,-4.52],[2.08,-4.92],[1.82,-5.32],[1.58,-5.66],[1.40,-5.90]];
+  const eastBackPts = [[2.30,4.90],[2.75,4.98],[3.30,4.90],[3.85,4.72],[4.35,4.42],[4.80,4.10],[5.08,3.68],[5.12,3.22],[4.92,2.85],[4.55,2.60],[4.15,2.50],[4.10,1.90],[4.15,1.30],[4.20,0.70],[4.20,0.10],[4.15,-0.50],[4.10,-1.10],[4.05,-1.65],[3.92,-2.15],[3.95,-2.70],[4.05,-3.20],[3.55,-3.50],[3.05,-3.70],[2.72,-3.92],[2.50,-4.18],[2.32,-4.52],[2.08,-4.92],[1.82,-5.32],[1.58,-5.66],[1.40,-5.90]];
   const pathLines = [
-    [[2.45,1.28],[2.25,2.4],[2.05,3.3],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.92,5.13],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-.18,7.45]], // east door -> garden -> front dock
-    [[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75],[-2.12,3.28]], // west shore branch
-    [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-2.1,2.9],[-2.12,3.28]], // bridge landing -> house
+    [[-1.1,2.95],[-1.1,3.55],[-1.1,4.15],[-1.08,4.75],[-1.06,5.30],[-1.08,5.80],[-1.1,6.35],[-1.1,6.9]], // courtyard -> straight south path -> front dock
+    [[-1.06,5.30],[-0.35,5.18],[0.35,5.08],[1.05,5.00],[1.70,4.92],[2.30,4.90]], // dock path -> garden -> back path
+    [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-1.9,2.82],[-1.38,3.02],[-1.1,3.2]], // bridge landing -> courtyard path
     eastBackPts, // garden east edge -> east side -> gate -> back fishing dock
   ];
   const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
@@ -5268,9 +5268,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       rockAt(x, gy - .068, z, prange(.149, .238), .126, prange(.156, .227), prange(-.43, .43),
         slabCols[Math.floor(prng() * 3)], .125, 3, false, true);
     };
-    for (let z = 4.7; z < 7.2; z += .5) {
-      slabAt(-.25 - prange(.55, .85), z + prange(-.1, .1));
-      slabAt(-.25 + prange(.55, .85), z + prange(-.1, .1));
+    for (let z = 3.1; z < 6.2; z += .5) {
+      slabAt(-1.1 - prange(.55, .85), z + prange(-.1, .1));
+      slabAt(-1.1 + prange(.55, .85), z + prange(-.1, .1));
     }
     for (let t = 0; t <= 1.001; t += .2) {
       slabAt(-6.55 + 2.1 * t - .5, 1.22 + 1.08 * t - .4);
@@ -5293,7 +5293,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
     // path grit (N1's 175 detail-0 pebbles along the south path)
     for (let k = 0; k < 160; k++) {
-      const px = prange(-1.1, .6), pz = prange(4.3, 7.2);
+      const px = prange(-1.9, -.3), pz = prange(4.3, 7.2);
       const h = gradedGroundY(px, pz);
       if (h < -.09 || h > .24 || inRockRect(px, pz)) continue;
       const s = .011 + .069 * Math.pow(prng(), 3);
@@ -6084,16 +6084,12 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // stepping stones along the south shore to the dock approach
     delay(3);
     let shoreFlip=0;
-    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.92,5.13],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75],[-2.12,3.28],[-2.14,3.70]])
+    for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.70,4.92],[1.05,5.00],[0.35,5.08],[-0.35,5.18],[-1.06,5.30],[-1.08,4.75],[-1.1,4.15],[-1.1,3.55],[-1.1,2.95],[-1.08,5.80]])
       box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC,(shoreFlip%3-1)*.16);
-    box(-.18,gradedGroundY(-.18,7.32)+.05,7.32,.62,.08,.42,stonePale);
     // stepping stones from the bridge landing, through the fence gate and
     // around the west wing's south end, to the south walk steps
-    for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64]])
+    for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-1.9,2.82],[-1.38,3.02]])
       box(sx,gradedGroundY(sx,sz)+.04,sz,.42,.06,.30, stoneC);
-    // steps down from the south walk to the west shore stones
-    box(-2.1,.93,2.68,.7,.07,.22,stoneC);
-    box(-2.1,.85,2.88,.7,.07,.22,stonePale);
     delay(0);
 
     // ---- dry stream garden south of the deck: raked gravel, boulders ----
@@ -6416,37 +6412,37 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   buildHouse();
 
   // stone abutment where the shore path lands on the dock head
-  box(-.25,gradedGroundY(-.25,6.85)+.035,6.85,1.05,.07,.36,stone);
-  box(-.25,.205,7.24,1.58,.09,.13,timberDark);
-  for(const x of [-.72,.22]) box(x,.20,7.02,.10,.14,.55,timberDark);
+  box(-1.1,gradedGroundY(-1.1,6.45)+.20,6.45,1.35,.38,.85,stone);
+  box(-1.1,.205,7.24,1.58,.09,.13,timberDark);
+  for(const x of [-1.57,-.63]) box(x,.20,7.02,.10,.14,.55,timberDark);
   // Individually spaced, weathered planks laid on two structural stringers.
   // Their near end meets the original island's stepping-stone approach.
-  for (let i=0; i<12; i++) {
-    const z=7.15+i*.145, y=.29-(i/11)*.035;
-    box(-.25,y,z,1.28,.085,.133,i%4===0?timberLight:timber);
-    if(i%3===0) for(const x of [-.78,.28]) ball(x,y+.047,z,.018,.008,.018,timberDark,6);
+  for (let i=0; i<15; i++) {
+    const z=6.72+i*.145, y=.295-(i/14)*.04;
+    box(-1.1,y,z,1.28,.085,.133,i%4===0?timberLight:timber);
+    if(i%3===0) for(const x of [-1.63,-.57]) ball(x,y+.047,z,.018,.008,.018,timberDark,6);
   }
-  for(const x of [-.72,.22]) {
+  for(const x of [-1.57,-.63]) {
     box(x,.2,8.0,.10,.14,1.9,timberDark);
-    for(const z of [7.3,8.0,8.7]) {
+    for(const z of [6.6,7.3,8.0,8.7]) {
       line(x,-.32,z,x,.35,z,.065,timberDark);
       box(x,.36,z,.16,.06,.16,timberLight);
     }
   }
   // A wider landing and a pair of short mooring bollards.
-  for(let i=0;i<9;i++) box(-.25,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
-  for(const x of [-.96,.46]) {
+  for(let i=0;i<9;i++) box(-1.1,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
+  for(const x of [-1.81,-.39]) {
     line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
     ball(x,.49,9.43,.105,.045,.105,timberLight);
   }
   // small rocks armoring the post bases at the waterline
-  rockQn(b, point(X-.72,-.02,8.70), {x:.30,y:.22,z:.30}, .7, 11643552, .2, 2);
-  rockQn(b, point(X+.22,-.04,8.70), {x:.26,y:.20,z:.28}, 2.1, 12169885, .2, 2);
-  rockQn(b, point(X-.85,.02,7.05), {x:.22,y:.16,z:.24}, 1.2, 14075818, .2, 2);
-  rockQn(b, point(X+.40,.00,7.10), {x:.20,y:.15,z:.22}, 3.0, 10064258, .2, 2);
+  rockQn(b, point(X-1.57,-.02,8.70), {x:.30,y:.22,z:.30}, .7, 11643552, .2, 2);
+  rockQn(b, point(X-.63,-.04,8.70), {x:.26,y:.20,z:.28}, 2.1, 12169885, .2, 2);
+  rockQn(b, point(X-2.00,.02,7.05), {x:.22,y:.16,z:.24}, 1.2, 14075818, .2, 2);
+  rockQn(b, point(X-.18,.00,7.10), {x:.20,y:.15,z:.22}, 3.0, 10064258, .2, 2);
   // A clinker-built skiff: curved sheer lines, overlapping hull strakes,
   // thwarts, ribs and an oar, rather than a single ellipsoid.
-  const bx=1.55,bz=8.55;
+  const bx=0.70,bz=8.55;
   const hull=[[-1.2,.035,.02],[-1.02,.25,.10],[-.65,.40,.14],[0,.46,.15],[.65,.40,.14],[1.02,.25,.10],[1.2,.035,.02]];
   for(let j=0;j<hull.length-1;j++) {
     const [z0,w0,y0]=hull[j], [z1,w1,y1]=hull[j+1];
@@ -6468,55 +6464,38 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   box(bx+.02,.20,bz-.15,.34,.24,.42,timber);
   b.tube([V(bx-.12,.10,bz+.85),V(bx-.12,.26,bz+.85)],[.085,.10],timberDark,10);
   // mooring lines sagging from the bollards and dock post to the hull
-  b.tube([V(-.96,.48,9.43),V(-.20,.40,9.85),V(bx-.28,.27,bz+1.08)],[.016,.014,.016],rope,6);
-  b.tube([V(.46,.48,9.43),V(1.05,.42,9.80),V(bx+.22,.27,bz+1.10)],[.016,.014,.016],rope,6);
-  b.tube([V(.22,.40,8.70),V(1.00,.30,7.95),V(bx+.02,.20,bz-1.16)],[.015,.013,.015],rope,6);
+  b.tube([V(-1.81,.48,9.43),V(-1.05,.40,9.85),V(bx-.28,.27,bz+1.08)],[.016,.014,.016],rope,6);
+  b.tube([V(-.39,.48,9.43),V(0.20,.42,9.80),V(bx+.22,.27,bz+1.10)],[.016,.014,.016],rope,6);
+  b.tube([V(-.63,.40,8.70),V(0.15,.30,7.95),V(bx+.02,.20,bz-1.16)],[.015,.013,.015],rope,6);
   // rope fenders hanging on the landing east edge
   for(const fz of [9.05,9.65])
-    b.tube([V(.68,.34,fz),V(.70,.04,fz)],[.05,.055],rope,8);
+    b.tube([V(-.17,.34,fz),V(-.15,.04,fz)],[.05,.055],rope,8);
 
   // boat-yard stores on the west shore: crates and a barrel
   {
-    const gyC = gradedGroundY(-1.05,5.62);
-    box(-1.05,gyC+.21,5.62,.42,.42,.42,timber);
-    box(-1.05,gyC+.12,5.83,.44,.06,.03,timberDark);
-    box(-1.05,gyC+.31,5.83,.44,.06,.03,timberDark);
-    box(-1.03,gyC+.63,5.60,.40,.42,.40,timberLight,.16);
+    const gyC = gradedGroundY(-0.30,5.75);
+    box(-0.30,gyC+.21,5.75,.42,.42,.42,timber);
+    box(-0.30,gyC+.12,5.96,.44,.06,.03,timberDark);
+    box(-0.30,gyC+.31,5.96,.44,.06,.03,timberDark);
+    box(-0.28,gyC+.63,5.73,.40,.42,.40,timberLight,.16);
     const gyB = gradedGroundY(-1.60,5.60);
     b.tube([V(-1.60,gyB,5.60),V(-1.60,gyB+.28,5.60),V(-1.60,gyB+.55,5.60)],[.15,.185,.15],timber,12);
     b.tube([V(-1.60,gyB+.13,5.60),V(-1.60,gyB+.19,5.60)],[.19,.19],timberDark,12);
     b.tube([V(-1.60,gyB+.38,5.60),V(-1.60,gyB+.44,5.60)],[.185,.185],timberDark,12);
   }
   // coiled rope and a bucket on the landing; oars racked on its west edge
-  for(const [ccx,ccz] of [[-.72,9.80]]) {
+  for(const [ccx,ccz] of [[-1.57,9.80]]) {
     for(let rI=0;rI<3;rI++) {
       const rr=.16-rI*.05, pts=[];
       for(let k=0;k<=10;k++) { const a=k/10*Math.PI*2; pts.push(V(ccx+Math.cos(a)*rr,.318+rI*.022,ccz+Math.sin(a)*rr)); }
       b.tube(pts,pts.map(()=>.018),rope,6);
     }
   }
-  b.tube([V(.45,.305,9.95),V(.45,.52,9.95)],[.09,.105],timberDark,10);
-  for(const pz of [9.80,9.10]) box(-1.0,.81,pz,.07,1.0,.07,timberDark);
-  line(-1.0,1.28,9.80,-1.0,1.28,9.10,.03,timberDark);
+  b.tube([V(-.40,.305,9.95),V(-.40,.52,9.95)],[.09,.105],timberDark,10);
+  for(const pz of [9.80,9.10]) box(-1.85,.81,pz,.07,1.0,.07,timberDark);
+  line(-1.85,1.28,9.80,-1.85,1.28,9.10,.03,timberDark);
   for(const oz of [-.12,.12])
-    b.tube([V(-.90,.34,9.45+oz),V(-1.04,.82,9.42+oz),V(-1.10,1.30,9.40+oz)],[.018,.015,.045],timberLight,8);
-  // spare hull stored keel-up on trestles on the west shore
-  {
-    const hx=-3.0, hz=4.9, gy0=gradedGroundY(hx,hz);
-    const stations=[[-.95,.04],[-.6,.32],[0,.46],[.6,.32],[.95,.04]];
-    for(let j=0;j<stations.length-1;j++) {
-      const [z0,w0]=stations[j], [z1,w1]=stations[j+1];
-      for(const side of [-1,1]) {
-        face([[hx,gy0+.62,hz+z0],[hx,gy0+.62,hz+z1],[hx+side*w1,gy0+.28,hz+z1],[hx+side*w0,gy0+.28,hz+z0]], j%2?timber:timberLight);
-        line(hx+side*w0,gy0+.28,hz+z0,hx+side*w1,gy0+.28,hz+z1,.028,timberDark);
-      }
-    }
-    line(hx,gy0+.62,hz-.95,hx,gy0+.62,hz+.95,.03,timberDark);
-    for(const dz of [-.55,.55]) {
-      const gyT=gradedGroundY(hx,hz+dz), th=(gy0+.26)-gyT;
-      box(hx,gyT+th/2,hz+dz,.66,th,.09,timberDark);
-    }
-  }
+    b.tube([V(-1.75,.34,9.45+oz),V(-1.89,.82,9.42+oz),V(-1.95,1.30,9.40+oz)],[.018,.015,.045],timberLight,8);
   // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
   // lattice, wide cap and jewel. Their warm pigment follows the garden light.
   function stoneLantern(x,z,y) {
@@ -6530,7 +6509,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(x,y+.98,z,.47,.075,.47,darkStone);
     ball(x,y+1.055,z,.09,.085,.09,stone);
   }
-  for(const [lx,lz] of [[-1.35,5.15],[.85,5.10]])
+  for(const [lx,lz] of [[-1.78,4.30],[-0.42,6.15]])
     stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
 
 
@@ -6543,7 +6522,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // corner, so the path goes the long way round the east side.
   let backFlip = 0;
   for(const [sx,sz] of eastBackPts)
-    box(sx,gradedGroundY(sx,sz)+.04,sz,.52,.07,.36, backFlip++%2?stone:darkStone);
+    box(sx,gradedGroundY(sx,sz)+.04,sz,.52,.07,.36, backFlip++%2?stone:darkStone, ((backFlip*37)%5-2)*.16);
   // ---- fishing dock: longer and wider than the front boat dock ----
   box(1.30,gradedGroundY(1.30,-5.80)+.05,-5.80,1.25,.12,.45,stone);
   box(1.30,gradedGroundY(1.30,-5.62)+.05,-5.62,1.20,.11,.40,stone);
@@ -6636,23 +6615,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       b.tube([V(bx3,gy,bz3),V(bx3,gy+.28,bz3),V(bx3,gy+.55,bz3)],[.15,.185,.15],timber,12);
       b.tube([V(bx3,gy+.14,bz3),V(bx3,gy+.20,bz3)],[.19,.19],timberDark,12);
       b.tube([V(bx3,gy+.39,bz3),V(bx3,gy+.45,bz3)],[.185,.185],timberDark,12);
-    }
-  }
-  // spare hull stored keel-up west of the dock head
-  {
-    const hx=-0.55, hz=-5.35, gy0=gradedGroundY(hx,hz);
-    const stations=[[-.95,.04],[-.6,.32],[0,.46],[.6,.32],[.95,.04]];
-    for(let j=0;j<stations.length-1;j++) {
-      const [z0,w0]=stations[j], [z1,w1]=stations[j+1];
-      for(const side of [-1,1]) {
-        face([[hx,gy0+.62,hz+z0],[hx,gy0+.62,hz+z1],[hx+side*w1,gy0+.28,hz+z1],[hx+side*w0,gy0+.28,hz+z0]], j%2?timber:timberLight);
-        line(hx+side*w0,gy0+.28,hz+z0,hx+side*w1,gy0+.28,hz+z1,.028,timberDark);
-      }
-    }
-    line(hx,gy0+.62,hz-.95,hx,gy0+.62,hz+.95,.03,timberDark);
-    for(const dz of [-.55,.55]) {
-      const gyT=gradedGroundY(hx,hz+dz), th=(gy0+.26)-gyT;
-      box(hx,gyT+th/2,hz+dz,.66,th,.09,timberDark);
     }
   }
   const extra=b.mesh(material);
