@@ -5217,21 +5217,21 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [fx, fz, fsx, fsy, fsz, lvl] of [
       [-6.9, -3.4, 1.25, .95, 1.1, 5], [-6.2, -2.2, .8, .6, .75, 4], [-7.3, -1.6, .65, .5, .6, 4],
       [-6.3, 1.9, .9, .65, .8, 4], [-5.7, 2.6, .6, .45, .6, 4], [-6.6, .9, .55, .5, .55, 4],
-      [7.6, 2.8, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
-      [7.9, -1.2, .85, .6, .75, 4], [6.9, -2.6, .6, .45, .6, 4],
+      [7.9, -2.2, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
+      [8.4, -.4, .7, .55, .65, 4], [6.9, -2.6, .6, .45, .6, 4],
       [4.2, -4.6, .9, .6, .8, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
       [4.05, 3.3, .55, .4, .5, 4], [-1.6, 6.3, .5, .35, .5, 4],
     ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
-    // shoreline ring: N1's size, proportions, seating and rotation rules,
-    // dense on the far arc like N1's 67, sparse and small on the south
-    // dock shore where N1 keeps sand, path and pebbles instead
-    for (let k = 0; k < 150; k++) {
-      const a = prange(0, Math.PI * 2);
-      const south = Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < .55;
+    // shoreline ring on the far arc only, like N1 (its 67 ring rocks cover
+    // the far half; the near shore is sand, path and pebbles meeting the
+    // water naturally). Count scaled by shore length at lower density so
+    // the edge stays mostly terrain, rocks in broken clusters.
+    for (let k = 0; k < 54; k++) {
+      const a = prange(Math.PI, Math.PI * 2); // sin(a) <= 0: far half
       const rr = prange(.88, Math.cos(a) < 0 ? 1.0 : 1.04);
       const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 7.15 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
-      const s = south ? prange(.14, .42) : prange(.18, .73);
+      const s = prange(.18, .73);
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
@@ -5263,7 +5263,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       slabAt(-4.62 + 1.97 * t + .45, 1.3 + 1.34 * t + .4);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-6.3, 1.7, .7], [6.4, 1.1, .65], [5.9, -3.3, .8], [-7.1, -2.9, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
+    for (const [mx, mz, ms] of [[-6.3, 1.7, .7], [5.9, -3.3, .8], [-7.1, -2.9, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
     for (const [mx, mz, ms] of [[-6.4, .9, .32], [-6.1, 1.6, .26], [-5.7, 2.2, .3], [-6.6, -.4, .28], [-5.9, -1.2, .24], [-6.2, 3.1, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
