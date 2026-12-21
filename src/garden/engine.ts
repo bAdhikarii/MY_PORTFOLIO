@@ -26,6 +26,7 @@ import { createRain } from "./rain";
 import { createLilies } from "./lilies";
 import { createWorldLife } from "./worldLife";
 import { createDrift } from "./drift";
+import { SimEventQueue, type SimCtx, type SimSystem } from "./sim";
 import { Foreground } from "./foreground";
 
 export interface AmbienceInfo {
@@ -65,6 +66,9 @@ export interface GardenOptions {
   hour: number;
   weather: WeatherName;
   season: number;
+  /** Master seed for runtime RNG streams (rain ripples, fauna spawns). Omit =
+   *  legacy fixed seeds (byte-identical behaviour to before). */
+  seed?: number;
   initialView?: "garden" | "pavilion" | "house";
   coarse?: boolean;
   reducedMotion?: boolean;
@@ -79,6 +83,8 @@ export interface GardenHandle {
   regrow: () => void;
   /** Trigger the keeper's greeting (same as clicking him or pressing E). */
   greet: () => void;
+  /** Simulation speed multiplier (1 = real time; 0 freezes stepping). */
+  setTimeScale: (scale: number) => void;
   setPaused: (paused: boolean) => void;
   stepFrame: () => void;
   getRenderer: () => THREE.WebGLRenderer;
@@ -172,6 +178,10 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(sun.target);
 
   /* ------------------------------ world ------------------------------- */
+  // Simulation event queue: systems and input handlers push events (ripples,
+  // koi splashes, scares, bait drops, boat pokes, greetings); the engine
+  // drains them once at the end of each sim step (see sim.ts).
+  const simEvents = new SimEventQueue();
   const detail = coarse ? 0.72 : 1;
   const terrain = createTerrain();
   scene.add(terrain.group);
@@ -181,10 +191,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (o.isMesh) o.userData.pick = "hall";
   });
   const estate = createEstate(detail, {
-    onRipple: (x, z, s) => spawnRipple(x, z, s),
-    // Deferred to fauna (created just below) — only fired from the egret's
-    // per-frame update, long after construction has finished.
-    onKoiScare: (x, z, s) => fauna.scareAt(x, z, s),
+    onRipple: (x, z, s) => simEvents.push({ kind: "ripple", x, z, strength: s }),
+    onKoiScare: (x, z, s) => simEvents.push({ kind: "scare", x, z, strength: s }),
   });
   scene.add(estate.group);
   estate.house.traverse((o: any) => {
@@ -201,9 +209,14 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(flora.group);
   const blooms = createBlooms(detail);
   scene.add(blooms.group);
+  // Master seed for runtime RNG streams. Without opts.seed every stream keeps
+  // its legacy fixed seed (byte-identical behaviour); with one, each system
+  // forks an independent deterministic stream from the master.
+  const masterRng = new Rng(opts.seed ?? 20260318);
   const fauna = createFauna({
     sources: [...flora.sources, ...estate.sources],
-    onKoiSplash: (x, z) => spawnRipple(x, z, 0.72),
+    seed: opts.seed !== undefined ? masterRng.fork("fauna").getState() : undefined,
+    onKoiSplash: (x, z) => simEvents.push({ kind: "koiSplash", x, z }),
   });
   scene.add(fauna.group);
   const birds = createBirds();
@@ -215,8 +228,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const lilies = createLilies(detail);
   scene.add(lilies.group);
   const worldLife = createWorldLife(detail, {
-    onWaterRipple: (x, z, s) => spawnRipple(x, z, s),
-    attractFish: (x, z) => fauna.attractAt(x, z),
+    onWaterRipple: (x, z, s) => simEvents.push({ kind: "ripple", x, z, strength: s }),
+    attractFish: (x, z) => simEvents.push({ kind: "attract", x, z }),
   });
   scene.add(worldLife.group);
   const drift = createDrift(detail);
@@ -306,6 +319,12 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const seasonW = oneHot(opts.season);
   let weatherCur: WeatherVec = targetWeather(opts.weather, localHour());
   let time = 0;
+  // Fixed-step simulation clock: update() always steps at SIM_DT so physics,
+  // damping and timers behave identically at 30/60/144 Hz (no slow-mo under
+  // lag, no speed inflation from min-dt clamps).
+  const SIM_DT = 1 / 30;
+  let timeScaleFactor = 1;
+  let simAcc = 0;
   let growth = 1;
   let regrowT = -1;
   let quality: QualityName = opts.quality;
@@ -322,7 +341,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   let wetness = 0;
   let litterLevel = 0; // composted leaf-litter amount 0..1 (autumn → spring)
   let rainAcc = 0;
-  const rainRng = new Rng(9182);
+  const rainRng = opts.seed !== undefined ? masterRng.fork("rain") : new Rng(9182);
   const foamColor = new THREE.Color();
   const foamBase = new THREE.Color("#ffffff");
   const focusTarget = new THREE.Vector3(0, 1.8, 0);
@@ -528,7 +547,33 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   }
 
   function spawnRipple(x: number, z: number, strength: number, delay = 0) {
-    water.addRipple(x, z, strength, time, delay);
+    simEvents.push({ kind: "ripple", x, z, strength, delay });
+  }
+
+  /** Drain the sim event queue once per step (after all systems have stepped). */
+  function flushEvents() {
+    for (const e of simEvents.drain()) {
+      switch (e.kind) {
+        case "ripple":
+          water.addRipple(e.x, e.z, e.strength, time, e.delay ?? 0);
+          break;
+        case "koiSplash":
+          water.addRipple(e.x, e.z, 0.72, time);
+          break;
+        case "scare":
+          fauna.scareAt(e.x, e.z, e.strength);
+          break;
+        case "attract":
+          fauna.attractAt(e.x, e.z);
+          break;
+        case "pokeBoat":
+          estate.pokeBoat();
+          break;
+        case "greet":
+          worldLife.greetKeeper();
+          break;
+      }
+    }
   }
 
   // A skipped pebble: 4 diminishing bounces stepping outward from the shore.
@@ -548,8 +593,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       spawnRipple(x, z, s * 0.42, t + 0.13);
       dist *= 0.76;
     }
-    fauna.scareAt(sx + dx * 2.0, sz + dz * 2.0, 0.5);
-    fauna.scareAt(x, z, 0.8);
+    simEvents.push({ kind: "scare", x: sx + dx * 2.0, z: sz + dz * 2.0, strength: 0.5 });
+    simEvents.push({ kind: "scare", x, z, strength: 0.8 });
     cbs.onWater?.(0.55, x, z);
   }
 
@@ -579,10 +624,10 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         return;
       }
       if (kind === "boat") {
-        estate.pokeBoat();
+        simEvents.push({ kind: "pokeBoat" });
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
-        fauna.scareAt(estate.boatState.x, estate.boatState.y, 0.9);
+        simEvents.push({ kind: "scare", x: estate.boatState.x, z: estate.boatState.y, strength: 0.9 });
         cbs.onWater?.(0.75, estate.boatState.x, estate.boatState.y);
         return;
       }
@@ -604,7 +649,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         return;
       }
       if (kind === "keeper") {
-        worldLife.greetKeeper();
+        simEvents.push({ kind: "greet" });
         const kp0 = worldLife.getKeeperPos();
         cbs.onHall?.(kp0.x, kp0.y + 1.4, kp0.z, 0.8);
         return;
@@ -660,7 +705,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       const strength = 0.95;
       spawnRipple(hitPoint.x, hitPoint.z, strength);
       spawnRipple(hitPoint.x, hitPoint.z, 0.36, 0.28);
-      fauna.scareAt(hitPoint.x, hitPoint.z, 1);
+      simEvents.push({ kind: "scare", x: hitPoint.x, z: hitPoint.z, strength: 1 });
       cbs.onWater?.(strength, hitPoint.x, hitPoint.z);
       return;
     }
@@ -719,7 +764,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       );
       if (er >= 1.14 && wDist <= 120 && wz >= -5) {
         spawnRipple(wx, wz, strength * 0.6);
-        if (swish > 0.02) fauna.scareAt(wx, wz, swish * 1.2);
+        if (swish > 0.02) simEvents.push({ kind: "scare", x: wx, z: wz, strength: swish * 1.2 });
       }
     }
   }
@@ -887,15 +932,16 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         break;
       case "b":
       case "B": {
-        estate.pokeBoat();
+        simEvents.push({ kind: "pokeBoat" });
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.85);
         spawnRipple(estate.boatState.x, estate.boatState.y, 0.45, 0.28);
+        simEvents.push({ kind: "scare", x: estate.boatState.x, z: estate.boatState.y, strength: 0.9 });
         cbs.onWater?.(0.75, estate.boatState.x, estate.boatState.y);
         break;
       }
       case "e":
       case "E": {
-        worldLife.greetKeeper();
+        simEvents.push({ kind: "greet" });
         const kpE = worldLife.getKeeperPos();
         cbs.onHall?.(kpE.x, kpE.y + 1.4, kpE.z, 0.8);
         break;
@@ -984,6 +1030,127 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     }
   }
 
+  // Shared step context (mutated per tick — zero allocation) + system registry.
+  // Order is the authored pipeline order: hero/vegetation first, then the
+  // estate & world-life, pick proxies, fauna, birds, rain, foreground framing.
+  const ctx: SimCtx = {
+    time: 0,
+    dt: 0,
+    seasonW,
+    winter: 0,
+    wind: 1,
+    rain: 0,
+    snow: 0,
+    mist: 0,
+    gust: 0,
+    lantern: 0,
+    daylight: 1,
+    night: 0,
+    wetness: 0,
+    growth: 1,
+    litter: 0,
+    camera,
+    lanternBoost: { estate: 0, pavilion: 0, bridge: 0 },
+    events: simEvents,
+  };
+  const systems: SimSystem[] = [
+    { id: "pavilion", step: (c) => pavilion.update(c.time, c.lantern, c.wind, c.lanternBoost.pavilion) },
+    { id: "terrain", step: (c) => terrain.update(c.time, c.seasonW, c.winter, c.litter) },
+    { id: "flora", step: (c) => flora.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
+    { id: "blooms", step: (c) => blooms.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
+    { id: "lilies", step: (c) => lilies.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
+    { id: "drift", step: (c) => drift.update({ time: c.time, dt: c.dt, seasonW: c.seasonW, wind: c.wind, gust: c.gust }) },
+    {
+      id: "estate",
+      step: (c) =>
+        estate.update(c.time, c.seasonW, c.lantern, c.wind, c.wetness, c.growth, worldLife.wakeStates[0], c.lanternBoost.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, c.daylight, c.litter),
+    },
+    {
+      id: "worldLife",
+      step: (c) =>
+        worldLife.update(c.time, c.dt, c.seasonW, c.lantern, c.wind, c.rain, c.wetness, c.daylight, c.camera.position, estate.boatState, fauna.koiStates, reducedMotion),
+    },
+    {
+      id: "proxies",
+      step: () => {
+        // Move the dynamic pick proxies with their owners.
+        const kp = worldLife.getKeeperPos();
+        keeperProxy.position.set(kp.x, kp.y + 0.95, kp.z);
+        const bs = estate.boatState;
+        boatProxy.position.set(bs.x, 0.35, bs.y);
+        boatProxy.rotation.y = Math.atan2(bs.z, bs.w);
+        swanProxyA.position.set(worldLife.wakeStates[1].x, 0.55, worldLife.wakeStates[1].y);
+        swanProxyB.position.set(worldLife.wakeStates[2].x, 0.55, worldLife.wakeStates[2].y);
+      },
+    },
+    {
+      id: "fauna",
+      step: (c) =>
+        fauna.update({
+          time: c.time,
+          dt: c.dt,
+          seasonW: c.seasonW,
+          wind: c.wind,
+          rain: c.rain,
+          snow: c.snow,
+          night: c.night,
+          boatPos: worldLife.wakeStates[0],
+        }),
+    },
+    {
+      id: "birds",
+      step: (c) =>
+        birds.update({
+          time: c.time,
+          dt: c.dt,
+          wind: c.wind,
+          rain: c.rain,
+          night: c.night,
+          seasonW: c.seasonW,
+          lightDir: atmo.lightDir,
+          lightColor: atmo.lightColor,
+          lightIntensity: atmo.lightIntensity,
+          skyTop: atmo.skyTop,
+          skyHorizon: atmo.skyHorizon,
+          hemiGround: atmo.hemiGround,
+          fogColor: atmo.fogColor,
+          fogDensity: atmo.fogDensity,
+        }),
+    },
+    {
+      id: "rain",
+      step: (c) => {
+        rain.update({
+          time: c.time,
+          dt: c.dt,
+          rain: c.rain,
+          mist: c.mist,
+          wind: c.wind,
+          daylight: c.daylight,
+          lantern: c.lantern,
+          lightColor: atmo.lightColor,
+          skyHorizon: atmo.skyHorizon,
+          fogColor: atmo.fogColor,
+          camera,
+          focusTarget: camTargetV,
+          eaveCorners: eaveAll,
+        });
+        // Occasional larger gust raindrops add dispersive waves on top of the
+        // dense procedural GPU raindrop ripple matrix inside water.ts.
+        if (c.rain > 0.08) {
+          rainAcc += c.dt * (0.25 + c.rain * 1.2);
+          while (rainAcc > 1) {
+            rainAcc -= 1;
+            const a = rainRng.range(0, TAU);
+            const r = rainRng.range(13.5, 27);
+            spawnRipple(Math.cos(a) * r * 1.2, Math.sin(a) * r * 0.8 + 1.5, rainRng.range(0.14, 0.28));
+          }
+        }
+      },
+    },
+    { id: "foreground", step: (c) => foreground?.update(c.time, pointerNX, pointerNY) },
+  ];
+
   function update(dt: number) {
     time += dt;
 
@@ -1001,7 +1168,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         const hits = raycaster.intersectObjects(pickables, true);
         const blocked = hits.length > 0 && hits[0].distance < pDist;
         if (!blocked && er >= 1.14 && pDist < 160) {
-          fauna.attractAt(hitPoint.x, hitPoint.z);
+          simEvents.push({ kind: "attract", x: hitPoint.x, z: hitPoint.z });
           spawnRipple(hitPoint.x, hitPoint.z, 0.3);
           spawnRipple(hitPoint.x, hitPoint.z, 0.14, 0.3);
           cbs.onWater?.(0.3, hitPoint.x, hitPoint.z);
@@ -1052,13 +1219,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
     updateCamera(dt);
 
-    const lb = worldLife.getLanternBoost();
-    pavilion.update(time, atmo.lantern, atmo.wind, lb.pavilion);
-    terrain.update(time, seasonW, seasonW[3], litterLevel);
-    flora.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
-    blooms.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
-    lilies.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
-    drift.update({ time, dt, seasonW, wind: atmo.wind, gust: weatherCur.gust });
+    // (System steps run via the registry below, after the precip/wetness pre-step.)
 
     const winter = seasonW[3];
     const frozen = smoothstep(0.3, 0.9, winter);
@@ -1107,75 +1268,25 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const effectiveWet = wetness * (1 - frozen);
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
-    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growthEff, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, atmo.daylight, litterLevel);
-    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState, fauna.koiStates, reducedMotion);
-
-    // Move the dynamic pick proxies with their owners.
-    const kp = worldLife.getKeeperPos();
-    keeperProxy.position.set(kp.x, kp.y + 0.95, kp.z);
-    const bs = estate.boatState;
-    boatProxy.position.set(bs.x, 0.35, bs.y);
-    boatProxy.rotation.y = Math.atan2(bs.z, bs.w);
-    swanProxyA.position.set(worldLife.wakeStates[1].x, 0.55, worldLife.wakeStates[1].y);
-    swanProxyB.position.set(worldLife.wakeStates[2].x, 0.55, worldLife.wakeStates[2].y);
-
-    fauna.update({
-      time,
-      dt,
-      seasonW,
-      wind: atmo.wind,
-      rain: rainAmt,
-      snow: snowAmt,
-      night,
-      boatPos: worldLife.wakeStates[0],
-    });
-
-    birds.update({
-      time,
-      dt,
-      wind: atmo.wind,
-      rain: rainAmt,
-      night,
-      seasonW,
-      lightDir: atmo.lightDir,
-      lightColor: atmo.lightColor,
-      lightIntensity: atmo.lightIntensity,
-      skyTop: atmo.skyTop,
-      skyHorizon: atmo.skyHorizon,
-      hemiGround: atmo.hemiGround,
-      fogColor: atmo.fogColor,
-      fogDensity: atmo.fogDensity,
-    });
-
-    rain.update({
-      time,
-      dt,
-      rain: rainAmt,
-      mist: weatherCur.mist,
-      wind: atmo.wind,
-      daylight: atmo.daylight,
-      lantern: atmo.lantern,
-      lightColor: atmo.lightColor,
-      skyHorizon: atmo.skyHorizon,
-      fogColor: atmo.fogColor,
-      camera,
-      focusTarget: camTargetV,
-      eaveCorners: eaveAll,
-    });
-
-    // Occasional larger gust raindrops add dispersive waves on top of the
-    // dense procedural GPU raindrop ripple matrix inside water.ts.
-    if (rainAmt > 0.08) {
-      rainAcc += dt * (0.25 + rainAmt * 1.2);
-      while (rainAcc > 1) {
-        rainAcc -= 1;
-        const a = rainRng.range(0, TAU);
-        const r = rainRng.range(13.5, 27);
-        spawnRipple(Math.cos(a) * r * 1.2, Math.sin(a) * r * 0.8 + 1.5, rainRng.range(0.14, 0.28));
-      }
-    }
-
-    foreground?.update(time, pointerNX, pointerNY);
+    // Fill the shared step context and run the registry in authored order.
+    ctx.time = time;
+    ctx.dt = dt;
+    ctx.winter = winter;
+    ctx.wind = atmo.wind;
+    ctx.rain = rainAmt;
+    ctx.snow = snowAmt;
+    ctx.mist = weatherCur.mist;
+    ctx.gust = weatherCur.gust;
+    ctx.lantern = atmo.lantern;
+    ctx.daylight = atmo.daylight;
+    ctx.night = night;
+    ctx.wetness = effectiveWet;
+    ctx.growth = growthEff;
+    ctx.litter = litterLevel;
+    ctx.lanternBoost = worldLife.getLanternBoost();
+    for (const s of systems) s.step(ctx);
+    // Apply everything systems asked for during this step, deterministically.
+    flushEvents();
   }
 
   function render() {
@@ -1201,13 +1312,21 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     if (disposed) return;
     raf = requestAnimationFrame(frame);
     const now = nowMs / 1000;
-    const dt = clamp(now - lastNow, 0, 0.05);
+    const rawDt = clamp(now - lastNow, 0, 0.25);
     lastNow = now;
-    if (dt <= 0) return;
-    // paused: freeze the scene (time only advances inside update), but always
-    // let the very first frame through so onReady still fires
+    // paused: freeze the scene (sim time only advances inside update), but
+    // always let the very first frame through so onReady still fires
     if (paused && !firstFrame) return;
-    update(dt);
+    // Fixed-step accumulator: step the sim at SIM_DT (× timescale), at most 6
+    // steps per frame; excess backlog is dropped instead of spiralling.
+    simAcc += rawDt * timeScaleFactor;
+    let steps = 0;
+    while (simAcc >= SIM_DT && steps < 6) {
+      update(SIM_DT);
+      simAcc -= SIM_DT;
+      steps++;
+    }
+    if (steps >= 6) simAcc = 0;
     render();
     if (firstFrame) {
       firstFrame = false;
@@ -1262,6 +1381,11 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       paused = p;
       // resync the clock so resuming never jumps the animation timeline
       lastNow = performance.now() / 1000;
+      simAcc = 0;
+    },
+    setTimeScale(s) {
+      timeScaleFactor = clamp(s, 0, 8);
+      simAcc = 0;
     },
     stepFrame() {
       if (!firstFrame) render();
@@ -1274,7 +1398,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       regrow();
     },
     greet() {
-      worldLife.greetKeeper();
+      simEvents.push({ kind: "greet" });
     },
     dispose() {
       disposed = true;

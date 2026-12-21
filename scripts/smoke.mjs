@@ -100,5 +100,40 @@ ok(near(smoothstep(0.75, 0.15, 0.15), 1) && near(smoothstep(0.75, 0.15, 0.75), 0
   ok(elbowBend(U, L, 0.45) < elbowBend(U, L, 0.25), "IK bend decreases toward reach");
 }
 
+/* Golden sequences (pre-refactor values — Rng refactor must stay compatible) */
+{
+  const g1 = mulberry32(1);
+  ok(g1() === 0.6270739405881613 && g1() === 0.002735721180215478 && g1() === 0.5274470399599522, "mulberry32(1) golden sequence");
+  const g42 = mulberry32(42);
+  ok(g42() === 0.6011037519201636, "mulberry32(42) golden first value");
+  const gr = new Rng(9090);
+  ok(gr.next() === 0.8424345797393471, "Rng(9090) matches mulberry32 golden value");
+}
+
+/* Rng state snapshot/restore + fork */
+{
+  const r = new Rng(7);
+  r.next();
+  r.next();
+  const st = r.getState();
+  const a = r.next();
+  r.setState(st);
+  ok(r.next() === a, "Rng setState rewinds the stream exactly");
+
+  const parent = new Rng(99);
+  const f1 = parent.fork("rain");
+  const f2 = new Rng(99).fork("rain");
+  ok(f1.next() === f2.next() && f1.next() === f2.next(), "fork determinism for same parent+name");
+  const f3 = new Rng(99).fork("fauna");
+  const f4 = new Rng(99).fork("rain");
+  ok(f3.next() !== f4.next(), "fork differs by name");
+  // Forking must not advance the parent stream.
+  const p1 = new Rng(5);
+  const first = p1.next();
+  const p2 = new Rng(5);
+  p2.fork("x");
+  ok(p2.next() === first, "fork does not advance parent");
+}
+
 console.log(`\nsmoke: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

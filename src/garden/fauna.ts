@@ -131,10 +131,15 @@ interface Koi {
   fvz: number;
 }
 
-export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z: number) => void }): FaunaApi {
+export function createFauna(opts: {
+  sources: Pad[];
+  onKoiSplash?: (x: number, z: number) => void;
+  /** Runtime RNG seed (engine master-seed fork); default preserves legacy stream. */
+  seed?: number;
+}): FaunaApi {
   const group = new THREE.Group();
   group.name = "fauna";
-  const rng = new Rng(9090);
+  const rng = new Rng(opts.seed ?? 9090);
   const leafSources = opts.sources.filter((p) => p.y > 2.8);
   const emitPads = leafSources.length ? leafSources : opts.sources;
 

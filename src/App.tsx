@@ -310,6 +310,7 @@ export default function App() {
       resetView: () => resetView(),
       regrow: () => handleRef.current?.regrow(),
       greet: () => handleRef.current?.greet?.(),
+      setTimeScale: (s) => handleRef.current?.setTimeScale(s as number),
       capture: () => handleRef.current?.capture(),
     };
     window.__STAGE__ = {

@@ -30,24 +30,47 @@ export function mulberry32(seed: number) {
 }
 
 export class Rng {
-  private f: () => number;
+  private a: number;
   constructor(seed = 1) {
-    this.f = mulberry32(seed);
+    this.a = seed >>> 0;
   }
   next() {
-    return this.f();
+    // Identical math to mulberry32(seed) above (sequence-compatible), but the
+    // state lives on the instance so it can be snapshotted and forked.
+    let a = this.a | 0;
+    a = (a + 0x6d2b79f5) | 0;
+    this.a = a;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  /** Serializable RNG state (snapshot / restore / reseeding). */
+  getState() {
+    return this.a >>> 0;
+  }
+  setState(s: number) {
+    this.a = s >>> 0;
+  }
+  /** Independent child stream derived from this stream's current state + name. */
+  fork(name: string) {
+    let h = (this.a >>> 0) ^ 0x9e3779b9;
+    for (let i = 0; i < name.length; i++) {
+      h = Math.imul(h ^ name.charCodeAt(i), 0x01000193) >>> 0;
+      h ^= h >>> 13;
+    }
+    return new Rng(h);
   }
   range(a: number, b: number) {
-    return a + (b - a) * this.f();
+    return a + (b - a) * this.next();
   }
   int(a: number, b: number) {
     return Math.floor(this.range(a, b + 1));
   }
   pick<T>(arr: T[]): T {
-    return arr[Math.min(arr.length - 1, Math.floor(this.f() * arr.length))];
+    return arr[Math.min(arr.length - 1, Math.floor(this.next() * arr.length))];
   }
   sign() {
-    return this.f() < 0.5 ? -1 : 1;
+    return this.next() < 0.5 ? -1 : 1;
   }
   unit(target = new THREE.Vector3()) {
     const u = this.range(-1, 1);

@@ -1371,7 +1371,10 @@ export function createKeeper(): KeeperApi {
     desiredHeading?: number,
     reversePush = false
   ) {
-    const safeDt = Math.max(0.008, Math.min(0.05, dt));
+    // Engine steps the sim at a fixed 1/30 s; no minimum clamp (previously the
+    // 8 ms floor inflated boat speed ~16 % on 144 Hz displays). Cap only guards
+    // against huge hitches in standalone use.
+    const safeDt = Math.min(dt, 0.05);
     const dx = targetX - boat.x;
     const dz = targetZ - boat.z;
     const dist = Math.hypot(dx, dz);
@@ -2134,7 +2137,7 @@ export function createKeeper(): KeeperApi {
     // Sync sampan transform from REAL physics state (not hardcoded ellipse or lerp!)
     const isAtBoat =
       state === "cast_off" || state === "cruise_route" || state === "boat_drift_fish" || state === "dock_lineup" || state === "dock_glide";
-    const safeDt = Math.max(0.008, dt);
+    const safeDt = Math.max(dt, 1e-4); // division guard only (engine fixed-steps at 1/30)
     const turnRate = clamp(shortestAngleDiff(prevBoatHeading, boat.heading) / safeDt, -1.2, 1.2);
     const pitchAccel = clamp((sampan.rotation.x - prevBoatPitch) / safeDt, -1.0, 1.0);
     prevBoatHeading = boat.heading;
