@@ -71,7 +71,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // inside the compound's plateau (west edge pulled in so real water
   // separates the two islands at the bridge), plus the descending dock path.
   function plateauWeight(lx, lz) {
-    const dz = lz + .3, rz = dz > 0 ? 4.9 : 4.4;
+    const dz = lz + .3;
+    let rz = dz > 0 ? 4.9 : 4.4;
+    if (dz > 0) rz += .75 * (1 - sm01((Math.abs(lx + 1.1) - 2.6) / 1.3)); // expanded front apron
     const ax = Math.abs(lx + .4), hw = lx < -.4 ? 6.8 : 5.2; // west terrace reaches the bridge landing
     return (1 - sm01((ax - hw) / 1.4)) * (1 - sm01((Math.abs(dz) - rz) / 1.4));
   }
@@ -84,6 +86,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     return h;
   }
+  const dockTopY = Math.min(gradedGroundY(-1.1, 6.45) + .39, .36);
 
   // Terrain grid like N1: sandy-to-grey vertex colour by height + noise,
   // quads only where the lakebed is above -.28 so the edge breaks naturally.
@@ -263,7 +266,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
     // same clearances Cm's planting uses (plantRects are defined below)
-    const rockClearRects = [[-4.6, 3.4, -4.05, -1.45], [-4.6, -2.6, -1.95, 2.55], [1.5, 3.4, -1.95, 1.05], [0.3, 3.4, 1.5, 3.65], [-3.1, 2.0, -1.95, 2.7], [0.15, 3.65, 3.4, 4.9]];
+    const rockClearRects = [[-4.6, 3.4, -4.05, -1.45], [-4.6, -2.6, -1.95, 2.55], [1.5, 3.4, -1.95, 1.05], [0.3, 3.4, 1.5, 3.65], [-3.1, 2.0, -1.95, 2.7], [0.15, 3.65, 3.4, 4.9], [-4.15, 1.95, 4.05, 6.15]];
     const inRockRect = (x, z) => rockClearRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
     // pebbles in the shallows band, N1's exact rejection rule (450 -> 700 attempts)
     for (let k = 0; k < 700; k++) {
@@ -368,6 +371,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [0.3, 3.4, 1.5, 3.65],       // pavilion + deck
     [-3.1, 2.0, -1.95, 2.7],     // courtyard + south walk
     [0.15, 3.65, 3.4, 4.9],      // dry stream gravel
+    [-4.15, 1.95, 4.05, 6.15],   // front gate apron
   ];
   const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
@@ -1140,68 +1144,60 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // glowing core finish 0, exactly like the bridge lanterns.
     function toroLantern(x,z,baseY) {
       delay(3);
-      tube([[x,baseY,z],[x,baseY+.13,z]],[.335,.315],stoneC,8);
-      tube([[x,baseY+.13,z],[x,baseY+.24,z]],[.295,.265],stonePale,8);
-      tube([[x,baseY+.24,z],[x,baseY+.30,z],[x,baseY+.38,z]],[.235,.225,.20],stoneC,14);
-      tube([[x,baseY+.38,z],[x,baseY+.82,z]],[.115,.105],stoneC,14);
-      tube([[x,baseY+.56,z],[x,baseY+.62,z]],[.13,.13],brass,14);
-      tube([[x,baseY+.82,z],[x,baseY+.88,z],[x,baseY+.93,z]],[.30,.315,.27],stonePale,16);
-      box(x,baseY+.955,z,.30,.05,.30,dark);
+      tube([[x,baseY,z],[x,baseY+.10,z]],[.27,.255],stoneC,8);
+      tube([[x,baseY+.10,z],[x,baseY+.19,z]],[.24,.215],stonePale,8);
+      tube([[x,baseY+.19,z],[x,baseY+.25,z],[x,baseY+.31,z]],[.185,.178,.16],stoneC,14);
+      tube([[x,baseY+.31,z],[x,baseY+.68,z]],[.095,.088],stoneC,14);
+      tube([[x,baseY+.475,z],[x,baseY+.525,z]],[.108,.108],brass,14);
+      tube([[x,baseY+.68,z],[x,baseY+.72,z],[x,baseY+.76,z]],[.21,.245,.20],stonePale,16);
+      box(x,baseY+.785,z,.24,.045,.24,dark);
       delay(0);
-      box(x,baseY+1.08,z,.20,.24,.20,paperWarm);
+      box(x,baseY+.875,z,.165,.20,.165,paperWarm);
       delay(3);
-      for(const dx of [-.105,.105]) for(const dz of [-.105,.105])
-        box(x+dx,baseY+1.08,z+dz,.04,.27,.04,dark);
-      for(const dz of [-1,1]) for(const ox of [-.055,.055])
-        box(x+ox,baseY+1.08,z+dz*.108,.028,.24,.018,dark);
-      for(const dx of [-1,1]) for(const oz of [-.055,.055])
-        box(x+dx*.108,baseY+1.08,z+oz,.018,.24,.028,dark);
-      box(x,baseY+1.21,z,.32,.045,.32,dark);
-      hipRoof(x,z,.43,.43,baseY+1.24,baseY+1.54,.09,.06,.15,.15,false,slateRoof);
+      for(const dx of [-.088,.088]) for(const dz of [-.088,.088])
+        box(x+dx,baseY+.875,z+dz,.033,.23,.033,dark);
+      for(const dz of [-1,1]) for(const ox of [-.045,.045])
+        box(x+ox,baseY+.875,z+dz*.09,.024,.20,.015,dark);
+      for(const dx of [-1,1]) for(const oz of [-.045,.045])
+        box(x+dx*.09,baseY+.875,z+oz,.015,.20,.024,dark);
+      box(x,baseY+.985,z,.26,.04,.26,dark);
+      hipRoof(x,z,.36,.36,baseY+1.005,baseY+1.255,.075,.05,.125,.125,false,slateRoof);
       delay(4);
-      ball(x,baseY+1.58,z,.05,.06,.05,brass,10);
-      tube([[x,baseY+1.60,z],[x,baseY+1.75,z]],[.035,.004],brass,10);
+      ball(x,baseY+1.30,z,.042,.052,.042,brass,10);
+      tube([[x,baseY+1.32,z],[x,baseY+1.44,z]],[.03,.004],brass,10);
       delay(0);
     }
-    toroLantern(-2.42,-1.28,.83);
-    toroLantern(1.38,-1.28,.83);
-    toroLantern(.82,3.00,1.02);
+    toroLantern(.82,3.00,1.02);    // pavilion deck corners
     toroLantern(2.88,3.00,1.02);
-    toroLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
-    toroLantern(-1.85,.95,.83);
-    toroLantern(.95,-.5,.83);
-    toroLantern(-1.78,4.30,gradedGroundY(-1.78,4.30)-.03);
-    toroLantern(-0.42,6.15,gradedGroundY(-0.42,6.15)-.03);
-    toroLantern(.55,-5.60,gradedGroundY(.55,-5.60));
-    toroLantern(2.25,-5.45,gradedGroundY(2.25,-5.45));
-    toroLantern(.10,-10.62,.302);
+    toroLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
+    toroLantern(.95,5.55,.93);
+    toroLantern(-0.72,6.58,dockTopY-.01); // front dock head
+    toroLantern(.55,-5.60,gradedGroundY(.55,-5.60)); // back dock pier head
+    toroLantern(.10,-10.62,.302);  // back landing corners
     toroLantern(2.30,-10.62,.302);
 
-    // ---- front gate: ryōbu torii with tiled hip roof at the courtyard's
-    // south exit, where the straight path to the front dock begins. The
-    // terrace is widened here to make place for it; everything else stays.
-    function shrineLantern(x,z,baseY) {
-      delay(3);
-      box(x,baseY+.14,z,.58,.28,.58,stoneC);
-      box(x,baseY+.33,z,.48,.10,.48,stonePale);
-      delay(0);
-      box(x,baseY+.62,z,.40,.48,.40,verm);
-      box(x,baseY+.62,z+.21,.26,.30,.03,paperWarm);
-      box(x,baseY+.62,z-.21,.26,.30,.03,paperWarm);
-      box(x+.21,baseY+.62,z,.03,.30,.26,paperWarm);
-      box(x-.21,baseY+.62,z,.03,.30,.26,paperWarm);
-      delay(3);
-      box(x,baseY+.88,z,.54,.07,.54,dark);
-      hipRoof(x,z,.42,.42,baseY+.92,baseY+1.24,.11,.05,.18,.18,false,slateRoof);
-      delay(4);
-      ball(x,baseY+1.28,z,.04,.055,.04,bronzeL,8);
-      tube([[x,baseY+1.30,z],[x,baseY+1.42,z]],[.03,.004],bronzeL,8);
-      delay(0);
-    }
+    // ---- front gate: ryōbu torii with tiled hip roof, standing forward
+    // of the house on its own stone apron at the island's expanded front
+    // edge. A grass strip with a paved crossing separates it from the
+    // house terrace; the south path runs through it to the front dock.
     delay(3);
-    box(-1.1,.75,3.05,5.2,.36,1.9,stoneC);              // widened terrace pad
-    box(-1.1,.84,4.05,5.2,.18,.26,stonePale);           // front step strip
-    const gatePillars = [[-2.4,3.35,.93],[0.2,3.35,.93],[-2.4,2.45,1.0],[0.2,2.45,1.0]];
+    box(-1.1,.75,2.85,5.2,.36,1.5,stoneC);               // house terrace pad (south edge z3.6)
+    box(-1.1,gradedGroundY(-1.1,3.9)+.035,3.9,1.2,.07,.62,stonePale); // paved crossing in the grass gap
+    box(-1.1,.22,5.1,5.8,1.42,1.8,stoneC);               // gate apron: expanded island front
+    for(const jz of [4.65,5.15,5.65]) box(-1.1,.936,jz,5.7,.012,.05,C(0x8f8a7a)); // paving joints
+    rockQn(hb, point(X-4.15,.05,6.05), {x:.55,y:.50,z:.55}, .7, 10527379, .2, 3);
+    rockQn(hb, point(X-4.20,-.05,5.00), {x:.45,y:.40,z:.45}, 2.2, 8947064, .2, 3);
+    rockQn(hb, point(X+1.95,.00,6.05), {x:.50,y:.45,z:.50}, 1.4, 10064258, .2, 3);
+    rockQn(hb, point(X+1.90,.00,5.10), {x:.40,y:.35,z:.40}, 2.9, 12169885, .2, 3);
+    box(-2.92,.945,5.92,2.16,.05,.16,stonePale);         // apron coping, south edge
+    box(0.72,.945,5.92,2.16,.05,.16,stonePale);
+    box(-1.1,.78,3.66,1.5,.15,.12,stonePale);            // step down from the house pad
+    box(-1.1,.78,4.14,1.5,.15,.12,stonePale);            // step up onto the gate apron
+    for(let si=0;si<3;si++) {                            // steps down to the dock abutment
+      const topY = .93 - (.93-dockTopY)*(si+1)/3;
+      box(-1.1,topY-.25,6.06+si*.12,1.3,.5,.13,si%2?stoneC:stonePale);
+    }
+    const gatePillars = [[-2.4,5.55,.93],[0.2,5.55,.93],[-2.4,4.55,.93],[0.2,4.55,.93]];
     for(const [gx,gz,gb] of gatePillars) {
       tube([[gx,gb,gz],[gx,gb+.06,gz],[gx,gb+.12,gz],[gx,gb+.18,gz],[gx,gb+.24,gz]],[.30,.28,.24,.26,.22],stonePale,16);
       tube([[gx,gb+.22,gz],[gx,gb+.30,gz]],[.205,.195],verm,16);
@@ -1213,22 +1209,20 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       tube([[gx,3.76,gz],[gx,3.90,gz]],[.158,.148],dark,18);
     }
     delay(0);
-    box(-1.1,3.98,3.35,3.55,.32,.30,verm);              // shimaki, front + back
-    box(-1.1,3.98,2.45,3.55,.32,.30,verm);
-    for(const gx of [-2.4,0.2]) box(gx,3.98,2.90,.30,.32,1.20,verm);   // side beams
-    box(-1.1,3.42,3.35,3.30,.20,.22,verm);              // upper nuki lintels
-    box(-1.1,3.42,2.45,3.30,.20,.22,verm);
-    box(-1.1,3.08,3.35,3.45,.20,.22,redBr);             // lower nuki lintels
-    box(-1.1,3.08,2.45,3.45,.20,.22,redBr);
-    for(const gx of [-2.4,0.2]) box(gx,3.25,2.90,.22,.20,1.15,verm);   // side nuki
-    box(-1.1,3.66,3.53,.60,.62,.06,dark);               // gaku plaque
-    box(-1.1,3.66,3.575,.48,.50,.02,C(0x2e2a24));
-    ball(-1.1,3.86,3.60,.035,.035,.02,brass,8);
-    ball(-1.1,3.46,3.60,.035,.035,.02,brass,8);
-    hipRoof(-1.1,2.90,2.50,1.22,4.20,4.80,1.45,.20,2.25,.95,false,slateRoof);
-    ridgeOrnaments(-1.1,2.90,4.80,1.45,false);
-    shrineLantern(-3.35,3.75,.93);
-    shrineLantern(1.15,3.75,.93);
+    box(-1.1,3.98,5.55,3.55,.32,.30,verm);              // shimaki, front + back
+    box(-1.1,3.98,4.55,3.55,.32,.30,verm);
+    for(const gx of [-2.4,0.2]) box(gx,3.98,5.05,.30,.32,1.20,verm);   // side beams
+    box(-1.1,3.42,5.55,3.30,.20,.22,verm);              // upper nuki lintels
+    box(-1.1,3.42,4.55,3.30,.20,.22,verm);
+    box(-1.1,3.08,5.55,3.45,.20,.22,redBr);             // lower nuki lintels
+    box(-1.1,3.08,4.55,3.45,.20,.22,redBr);
+    for(const gx of [-2.4,0.2]) box(gx,3.25,5.05,.22,.20,1.15,verm);   // side nuki
+    box(-1.1,3.66,5.73,.60,.62,.06,dark);               // gaku plaque
+    box(-1.1,3.66,5.755,.48,.50,.02,C(0x2e2a24));
+    ball(-1.1,3.86,5.78,.035,.035,.02,brass,8);
+    ball(-1.1,3.46,5.78,.035,.035,.02,brass,8);
+    hipRoof(-1.1,5.05,2.50,1.22,4.20,4.80,1.45,.20,2.25,.95,false,slateRoof);
+    ridgeOrnaments(-1.1,5.05,4.80,1.45,false);
     delay(0);
 
     // ---- courtyard: tsukubai basin, flower vases, corner trees ----
@@ -1487,7 +1481,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   buildHouse();
 
   // stone abutment where the shore path lands on the dock head
-  box(-1.1,gradedGroundY(-1.1,6.45)+.20,6.45,1.35,.38,.85,stone);
+  box(-1.1,dockTopY-.19,6.45,1.35,.38,.85,stone);
   box(-1.1,.205,7.24,1.58,.09,.13,timberDark);
   for(const x of [-1.57,-.63]) box(x,.20,7.02,.10,.14,.55,timberDark);
   // Individually spaced, weathered planks laid on two structural stringers.
@@ -1548,15 +1542,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // boat-yard stores on the west shore: crates and a barrel
   {
-    const gyC = gradedGroundY(-0.30,5.75);
-    box(-0.30,gyC+.21,5.75,.42,.42,.42,timber);
-    box(-0.30,gyC+.12,5.96,.44,.06,.03,timberDark);
-    box(-0.30,gyC+.31,5.96,.44,.06,.03,timberDark);
-    box(-0.28,gyC+.63,5.73,.40,.42,.40,timberLight,.16);
-    const gyB = gradedGroundY(-1.60,5.60);
-    b.tube([V(-1.60,gyB,5.60),V(-1.60,gyB+.28,5.60),V(-1.60,gyB+.55,5.60)],[.15,.185,.15],timber,12);
-    b.tube([V(-1.60,gyB+.13,5.60),V(-1.60,gyB+.19,5.60)],[.19,.19],timberDark,12);
-    b.tube([V(-1.60,gyB+.38,5.60),V(-1.60,gyB+.44,5.60)],[.185,.185],timberDark,12);
+    box(-0.55,1.14,5.85,.42,.42,.42,timber);
+    box(-0.55,1.05,6.06,.44,.06,.03,timberDark);
+    box(-0.55,1.24,6.06,.44,.06,.03,timberDark);
+    box(-0.53,1.56,5.83,.40,.42,.40,timberLight,.16);
+    b.tube([V(-1.85,.93,5.85),V(-1.85,1.21,5.85),V(-1.85,1.48,5.85)],[.15,.185,.15],timber,12);
+    b.tube([V(-1.85,1.06,5.85),V(-1.85,1.12,5.85)],[.19,.19],timberDark,12);
+    b.tube([V(-1.85,1.31,5.85),V(-1.85,1.37,5.85)],[.185,.185],timberDark,12);
   }
   // coiled rope and a bucket on the landing; oars racked on its west edge
   for(const [ccx,ccz] of [[-1.57,9.80]]) {

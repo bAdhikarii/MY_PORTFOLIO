@@ -69,23 +69,36 @@ function createIslandBridge({ Builder, point, color, material, groundHeight }) {
   // cap and jewel -- the same parts as the garden's stone lanterns.
   function streetLantern(x, y, z) {
     b.delay = 3;
-    b.box(pt(x, y + .14, z), .36, .18, .36, stoneGrey);
-    b.tube([pt(x, y + .22, z), pt(x, y + .74, z)], .078, stoneGrey, 8);
-    b.box(pt(x, y + .80, z), .32, .07, .32, stoneGrey);
-    b.box(pt(x, y + .875, z), .27, .04, .27, stoneDark);
+    b.tube([pt(x, y, z), pt(x, y + .10, z)], [.27, .255], stoneGrey, 8);
+    b.tube([pt(x, y + .10, z), pt(x, y + .19, z)], [.24, .215], stoneGrey, 8);
+    b.tube([pt(x, y + .19, z), pt(x, y + .25, z), pt(x, y + .31, z)], [.185, .178, .16], stoneGrey, 14);
+    b.tube([pt(x, y + .31, z), pt(x, y + .68, z)], [.095, .088], stoneGrey, 14);
+    b.tube([pt(x, y + .475, z), pt(x, y + .525, z)], [.108, .108], bronze, 14);
+    b.tube([pt(x, y + .68, z), pt(x, y + .72, z), pt(x, y + .76, z)], [.21, .245, .20], stoneGrey, 16);
+    b.box(pt(x, y + .785, z), .24, .045, .24, stoneDark);
     b.delay = 0;
-    b.box(pt(x, y + 1.00, z), .20, .22, .20, paperGlow);
+    b.box(pt(x, y + .875, z), .165, .20, .165, paperGlow);
     b.delay = 3;
     for (const sx of [-1, 1]) for (const sz of [-1, 1])
-      b.box(pt(x + sx * .105, y + 1.00, z + sz * .105), .04, .25, .04, stoneDark);
-    for (const sz of [-1, 1]) for (const ox of [-.055, .055])
-      b.box(pt(x + ox, y + 1.00, z + sz * .108), .028, .22, .018, stoneDark);
-    for (const sx of [-1, 1]) for (const oz of [-.055, .055])
-      b.box(pt(x + sx * .108, y + 1.00, z + oz), .018, .22, .028, stoneDark);
-    b.box(pt(x, y + 1.13, z), .28, .04, .28, stoneDark);
-    b.box(pt(x, y + 1.21, z), .44, .07, .44, stoneGrey);
-    b.box(pt(x, y + 1.28, z), .30, .06, .30, stoneGrey);
-    b.ball(pt(x, y + 1.37, z), pt(.075, .09, .075), stoneDark, 8, 5);
+      b.box(pt(x + sx * .088, y + .875, z + sz * .088), .033, .23, .033, stoneDark);
+    for (const sz of [-1, 1]) for (const ox of [-.045, .045])
+      b.box(pt(x + ox, y + .875, z + sz * .09), .024, .20, .015, stoneDark);
+    for (const sx of [-1, 1]) for (const oz of [-.045, .045])
+      b.box(pt(x + sx * .09, y + .875, z + oz), .015, .20, .024, stoneDark);
+    b.box(pt(x, y + .985, z), .26, .04, .26, stoneDark);
+    const y0 = y + 1.005, y1 = y + 1.255, e = .36, r = .075, roof = C(0x39434f);
+    const Q = (ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) =>
+      b.face(pt(ax, ay, az), pt(bx, by, bz), pt(cx, cy, cz), pt(dx, dy, dz), roof);
+    Q(x - e, y0, z + e, x + e, y0, z + e, x + r, y1, z + r, x - r, y1, z + r);
+    Q(x + e, y0, z - e, x - e, y0, z - e, x - r, y1, z - r, x + r, y1, z - r);
+    Q(x + e, y0, z + e, x + e, y0, z - e, x + r, y1, z - r, x + r, y1, z + r);
+    Q(x - e, y0, z - e, x - e, y0, z + e, x - r, y1, z + r, x - r, y1, z - r);
+    Q(x - r, y1, z + r, x + r, y1, z + r, x + r, y1, z - r, x - r, y1, z - r);
+    b.tube([pt(x - e, y0 + .012, z + e), pt(x + e, y0 + .012, z + e), pt(x + e, y0 + .012, z - e),
+      pt(x - e, y0 + .012, z - e), pt(x - e, y0 + .012, z + e)], .02, stoneDark, 6);
+    b.delay = 4;
+    b.ball(pt(x, y + 1.30, z), pt(.042, .052, .042), bronze, 10, 6);
+    b.tube([pt(x, y + 1.32, z), pt(x, y + 1.44, z)], [.03, .004], bronze, 10);
     b.delay = 0;
   }
   for (const side of [-1, 1]) {
