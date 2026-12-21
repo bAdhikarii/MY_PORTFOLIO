@@ -5456,6 +5456,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const soffitA=C(0x823c26), soffitB=C(0x48251f), bronze=C(0x706b4f), bronzeL=C(0xb1945b);
     const bamboo=C(0x7a7d4a), water=C(0x39555c), moss=C(0x728365);
     const floorA=C(0x8a6844), floorB=C(0x9a704d);
+    const interiorDark=C(0x211712), tatami=C(0xb3a173);
     const woodRoof={a:C(0x8a6844),b:C(0x9a704d),rib:C(0x6d4c30),mid:C(0xb08a5e)};
     const slateRoof={a:slate,b:slateTile,rib:slateDark,mid:slateMid};
     const delay = d => { hb.delay = d; };
@@ -5531,7 +5532,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const a=k/12*Math.PI*2, ca=Math.cos(a)*r, sa=Math.sin(a)*r;
         pts.push(sideWall ? [cx,cy+sa,cz+ca] : [cx+ca,cy+sa,cz]);
       }
-      tube(pts,.028,dark,8);
+      tube(pts,.04,dark,8);
       if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paper,20);
       else ball(cx,cy,cz,r*.94,r*.94,.018,paper,20);
       if(sideWall) {
@@ -5577,8 +5578,60 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
             for(let k=-1;k<=1;k++) at(along+off+k*pw/3,baseY+1.03,fixed+sgn*.055,.016,.52,.018,dark);
             for(let k=0;k<3;k++) at(along+off,baseY+.84+k*.17,fixed+sgn*.055,pw,.016,.018,dark);
           }
-          ball(along-w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
-          ball(along+w*.05,baseY+.66,fixed+sgn*.075,.032,.032,.02,brass,8);
+          at(along-w/2+.04,doorCY,fixed+sgn*.02,.055,doorH+.02,.09,dark);
+          at(along+w/2-.04,doorCY,fixed+sgn*.02,.055,doorH+.02,.09,dark);
+          at(along,baseY+.18+doorH+.01,fixed,w-.02,.06,.09,dark);
+          at(along,baseY+.145,fixed+sgn*.03,w+.02,.07,.14,stonePale);
+          ball(along-w*.05,baseY+.66,fixed+sgn*.08,.042,.042,.025,brass,10);
+          ball(along+w*.05,baseY+.66,fixed+sgn*.08,.042,.042,.025,brass,10);
+          return;
+        }
+        if(style==='fullShoji' || style==='fullShojiOpen') {
+          const y0=sillY+.02, y1=topY-.07, ym=(y0+y1)/2, fh=y1-y0;
+          const jamb=(a)=>at(a,ym,fixed+sgn*.018,.05,fh,.075,dark);
+          jamb(along-w/2+.035); jamb(along+w/2-.035);
+          at(along,y1+.015,fixed,w-.02,.05,.08,dark);
+          const leaf=(a,lw)=>{
+            at(a,y0+.15,fixed,lw-.05,.30,.055, bayTone++%2?C(0x7c4230):C(0x6e3a2a));
+            const ph=fh-.30;
+            atShoji(a,y0+.30+ph/2,fixed,lw-.06,ph);
+          };
+          if(style==='fullShoji') {
+            leaf(along,w);
+            at(along+w*.30,y0+.48,fixed+sgn*.05,.15,.035,.03,dark);
+          } else {
+            const ow=w*.40, cw=w-ow;
+            leaf(along-w/2+cw/2,cw);
+            const oa=along+w/2-ow/2;
+            at(oa,ym,fixed-sgn*.55,ow-.03,fh,.03,interiorDark);
+            at(oa,baseY+.10,fixed-sgn*.16,ow-.05,.06,.26,tatami);
+            at(along-w/2+cw,ym,fixed+sgn*.03,.045,fh,.07,dark);
+            at(along-w/2+cw-.12,y0+.48,fixed+sgn*.05,.15,.035,.03,dark);
+          }
+          return;
+        }
+        if(style==='koshi') {
+          const y0=boardY-boardH/2, y1=boardY+boardH/2, pTop=panelY+panelH/2;
+          at(along,boardY,fixed-sgn*.02,w-.07,boardH-.03,.035,interiorDark);
+          for(let off=-(w/2-.10); off<=w/2-.09; off+=.085)
+            at(along+off,boardY,fixed+sgn*.042,.024,boardH-.05,.018,dark);
+          at(along,y0+.04,fixed+sgn*.045,w-.06,.055,.025,dark);
+          at(along,boardY,fixed+sgn*.045,w-.06,.04,.025,dark);
+          at(along,y1-.04,fixed+sgn*.045,w-.06,.055,.025,dark);
+          atShoji(along,panelY,fixed,w-.07,panelH-.02);
+          const ym2=(y0+pTop)/2;
+          at(along-w/2+.035,ym2,fixed+sgn*.015,.05,pTop-y0,.07,dark);
+          at(along+w/2-.035,ym2,fixed+sgn*.015,.05,pTop-y0,.07,dark);
+          at(along,y1+.01,fixed+sgn*.02,w-.03,.045,.07,dark);
+          return;
+        }
+        if(style==='shadow') {
+          at(along,boardY,fixed,w-.03,boardH,.07, bayTone++%2?C(0x8a4a30):C(0x7c4230));
+          atShoji(along,panelY,fixed,w-.07,panelH-.02);
+          const sil=C(0x6e4f3a);
+          at(along,panelY-.10,fixed+sgn*.021,.20,.36,.012,sil);
+          at(along,panelY+.17,fixed+sgn*.021,.13,.16,.012,sil);
+          at(along+w*.27,panelY-.14,fixed+sgn*.021,.10,.26,.012,sil);
           return;
         }
         at(along,boardY,fixed,w-.03,boardH,.07, bayTone++%2?C(0x8a4a30):C(0x7c4230));
@@ -5591,7 +5644,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           atShoji(along,panelY+.02,fixed+sgn*.04,(w-.07)*.62,panelH*.66);
         } else if(style==='moon') {
           at(along,panelY,fixed,w-.03,panelH,.06, bayTone%2?plaster:plaster2);
-          const r=Math.max(.15,Math.min(.22,panelH*.24));
+          const r=Math.max(.17,Math.min(.30,panelH*.27));
           if(alongX) roundWindow(along,panelY+.04,fixed+sgn*.045,r,dir);
           else roundWindow(fixed+sgn*.045,panelY+.04,along,r,dir);
         }
@@ -5884,15 +5937,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     delay(0);
 
     // ---- the four ranges ----
-    const northS=['shoji','shoji','plasterShoji','door','door','plasterShoji','shoji','shoji'];
-    const northN=['shoji','plasterShoji','plaster','shoji','moon','plaster','plasterShoji','shoji'];
+    const northS=['fullShoji','fullShoji','plasterShoji','fullShojiOpen','fullShoji','plasterShoji','fullShoji','fullShoji'];
+    const northN=['shoji','plasterShoji','plaster','koshi','moon','plaster','plasterShoji','shoji'];
     buildHall({cx:-0.6,cz:-2.75,hx:3.75,hz:1.05,nX:8,nZ:2,topY:2.30,
       faces:{
         S:i=>northS[i], N:i=>northN[i],
         E:i=>i===0?'moon':'shoji', W:i=>i===0?'shoji':'plaster',
       },
       upper:{inset:.28,baseY:2.645,topY:4.32,faces:{
-        S:()=>'shoji',
+        S:i=> i===5?'shadow':'shoji',
         N:i=> i===4?'moon':(i===1||i===6?'plasterShoji':'plaster'),
         E:i=> i===0?'moon':'plasterShoji', W:i=> i===0?'plasterShoji':'shoji',
       },gablets:[{axis:'x',sign:-1,apexY:5.05},{axis:'x',sign:1,apexY:5.05}]},
@@ -5905,9 +5958,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
     buildHall({cx:-3.6,cz:0.3,hx:.75,hz:2.0,nX:2,nZ:4,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
       faces:{
-        S:()=>'shoji',
-        E:i=> i===2?'door':'shoji',
-        W:i=> i===1?'plasterShoji':'plaster',
+        S:i=> i===0?'fullShojiOpen':'koshi',
+        E:i=> i===2?'fullShoji':'shoji',
+        W:i=> i===1?'plasterShoji':(i===2?'koshi':'plaster'),
       },
       gablets:[{axis:'z',sign:1,apexY:3.36}],
     });
@@ -5920,8 +5973,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
     buildHall({cx:2.45,cz:-0.45,hx:.7,hz:1.25,nX:2,nZ:3,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
       faces:{
-        S:i=> i===1?'moon':'plaster',
-        E:i=> i===2?'shoji':'plaster',
+        S:i=> i===1?'moon':'koshi',
+        E:i=> i===1?'door':(i===2?'koshi':'plaster'),
         W:i=> i===0?'plasterShoji':'shoji',
       },
       gablets:[{axis:'z',sign:1,apexY:3.24}],
@@ -5953,7 +6006,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(2.07,1.20,2.285,.36,.18,.02,redBr);
     shoji(1.05,2.06,2.235,.5,.92,0,1); shoji(2.65,2.06,2.235,.5,.92,0,1);
     roundWindow(1.85,2.24,2.29,.30,0);
-    andon(1.12,2.58,1.07); andon(2.58,2.58,1.07);
+    andon(1.12,2.58,1.07); andon(2.72,2.08,1.07);
     // noren strips across the open front, centre left open
     for(let i=0;i<8;i++) {
       if(i===3||i===4) continue;
@@ -6227,6 +6280,97 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     box(3.55,2.10,.65,.22,.09,2.3,slateDark);
     delay(0);
 
+    // ---- doors, openings and lived-in details (structure unchanged) ----
+    delay(0);
+    // pavilion front door: framed sliding leaf, open side to the lamplit
+    // interior, stone threshold on the deck axis, geta and umbrella stand
+    {
+      const dy0=1.10, dy1=2.36, dym=(dy0+dy1)/2;
+      box(1.905,dym,2.95,.045,dy1-dy0,.09,dark);
+      box(2.445,dym,2.95,.045,dy1-dy0,.09,dark);
+      box(2.175,dy1+.02,2.95,.60,.07,.10,dark);
+      box(2.175,dy0+.01,2.95,.60,.05,.12,dark);
+      box(2.07,dy0+.17,2.95,.30,.34,.045,C(0x7c4230));
+      shoji(2.07,(dy0+.34+dy1)/2,2.975,.28,dy1-dy0-.34,0,1);
+      box(2.22,dym,2.96,.04,dy1-dy0,.07,dark);
+      box(2.15,1.62,3.01,.14,.03,.03,dark);
+      box(2.325,dym,2.62,.20,dy1-dy0,.03,interiorDark);
+      box(2.325,1.095,2.79,.20,.05,.28,tatami);
+      box(2.175,1.045,3.04,.52,.06,.16,stonePale);
+      for(const gx of [2.08,2.25]) {
+        box(gx,1.075,3.30,.075,.035,.20,floorB);
+        box(gx,1.103,3.30,.022,.022,.13,C(0x51617e));
+      }
+      tube([[2.63,1.03,3.03],[2.63,1.38,3.03]],[.065,.07],C(0x6d4c30),10);
+      tube([[2.62,1.34,3.02],[2.57,1.68,3.00],[2.52,1.98,2.98]],[.012,.052,.015],C(0x3f4a63),10);
+      andon(2.28,2.72,1.07);
+    }
+    // lamplit pavilion interior: low tea table, cushions, hanging scroll
+    box(1.32,1.285,2.32,.66,.05,.44,floorB);
+    for(const [lx,lz] of [[1.06,2.16],[1.58,2.16],[1.06,2.48],[1.58,2.48]])
+      box(lx,1.17,lz,.05,.19,.05,dark);
+    ball(1.22,1.355,2.26,.11,.085,.11,slate,10);
+    line(1.30,1.37,2.22,1.40,1.42,2.18,.016,slate,.008);
+    ball(1.18,1.325,2.40,.045,.035,.045,paperWarm,8);
+    ball(1.42,1.325,2.42,.045,.035,.045,paperWarm,8);
+    box(1.50,1.322,2.22,.17,.028,.12,paperWarm,.45);
+    box(1.32,1.10,1.96,.44,.055,.40,C(0x3f4a63));
+    box(1.32,1.10,2.68,.44,.055,.40,C(0x7a3b36));
+    box(.95,1.98,1.795,.34,.98,.018,paperWarm);
+    box(.95,2.48,1.80,.40,.035,.03,dark);
+    box(.95,1.48,1.80,.40,.035,.03,dark);
+    box(.90,2.12,1.812,.025,.30,.006,C(0x39434f));
+    box(.99,2.04,1.812,.02,.22,.006,C(0x39434f));
+    // lamps glowing inside the half-open sliding doors
+    andon(-0.72,-2.02,1.07);
+    andon(-3.55,1.95,1.07);
+    // thresholds and steps at the new doors
+    box(-1.07,.92,-1.38,.70,.07,.24,stonePale);
+    box(-3.975,1.04,2.36,1.20,.06,.12,stonePale);
+    box(-3.975,.86,2.62,1.00,.07,.40,stoneC);
+    box(3.40,.95,-0.45,.18,.08,.52,stonePale);
+    box(3.54,.87,-0.45,.18,.08,.52,stoneC);
+    // geta left on the engawa by the open north door
+    for(const gx of [-1.16,-0.99]) {
+      box(gx,1.09,-1.50,.07,.03,.18,floorB);
+      box(gx,1.115,-1.50,.02,.02,.11,C(0x7a3b36));
+    }
+    // veranda bench with the household cat asleep in the sun
+    box(1.55,1.235,-1.55,.78,.05,.27,floorB);
+    for(const bx of [1.24,1.86]) box(bx,1.15,-1.55,.06,.16,.22,dark);
+    ball(1.50,1.335,-1.55,.34,.13,.25,C(0xb07a45),12);
+    ball(1.66,1.32,-1.47,.14,.115,.13,C(0xb07a45),10);
+    ball(1.62,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
+    ball(1.70,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
+    tube([[1.34,1.29,-1.66],[1.36,1.27,-1.42],[1.52,1.27,-1.40]],[.026,.02,.012],C(0x8a5c34),8);
+    // futon aired over the pavilion deck rail
+    box(1.05,1.765,3.62,.56,.06,.20,C(0xd9d2bd));
+    box(1.05,1.50,3.745,.56,.46,.045,C(0xd9d2bd));
+    box(1.05,1.50,3.495,.56,.46,.045,C(0xcabfa5));
+    box(1.05,1.82,3.62,.56,.05,.15,C(0xcabfa5));
+    box(1.05,1.60,3.77,.56,.07,.014,C(0x51617e));
+    // bamboo blind lowered over the west wing south window
+    box(-3.225,2.02,2.375,.92,.84,.015,C(0xbfa77e));
+    for(let sy=1.66;sy<2.42;sy+=.11) box(-3.225,sy,2.39,.92,.016,.02,C(0x8a7a52));
+    box(-3.225,1.58,2.39,.96,.035,.03,dark);
+    // broom leaning by the west wing south door
+    line(-4.22,1.90,2.34,-4.36,.92,2.56,.015,bamboo);
+    tube([[-4.36,.92,2.56],[-4.40,.82,2.61]],[.022,.05],C(0xbfa77e),8);
+    // moss at the wall bases where terrace meets plaster
+    delay(3);
+    for(const [mx,my,mz] of [[.62,1.03,3.00],[3.05,1.03,3.00],[-4.30,1.03,2.38],[-2.90,1.03,2.38],[3.22,1.03,-1.20],[3.22,1.03,.55],[-2.62,.85,-1.45]])
+      ball(mx,my,mz,.10,.055,.075,C(0x67784f),8);
+    delay(0);
+    // maple leaves drifting down beside the east garden tree
+    hb.kind=5;
+    for(let i=0;i<10;i++) {
+      const px=3.4+rnd(i*5.1+7)*2.0, pz=2.6+rnd(i*7.7+13)*2.0, py=1.4+rnd(i*9.3+3)*2.2;
+      const dx=(rnd(i*4.3+11)-.5)*.19, dz=(rnd(i*6.1+5)-.5)*.19;
+      hb.root=P(X+px,py,pz);
+      hb.leaf(P(X+px,py,pz), P(dx,-.10,dz), P(.03,(rnd(i*2.9+1)-.5)*.02,.03),
+        i%2?C(0xd97b36):C(0xe0a458), i%2?C(0xe0a458):C(0xc65a2e), .02);
+    }
+    hb.kind=0; hb.root=P(0,0,0);
     const houseMesh = hb.mesh(material);
     enlargeIsland(houseMesh.geometry);
     scene.add(houseMesh);
