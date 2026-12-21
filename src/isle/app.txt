@@ -5209,22 +5209,29 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       rockQn(tb, point(X + lx, cy, lz), { x: sx, y: sy, z: sz }, rot, hex, disp, level, flat);
       if (register) rockCentres.push([lx, lz, sx, sz, cy + sy * 1.15]);
     }
-    // hand-placed feature rocks (N1's placed list at house-island sites);
-    // detail 4 like N1's helper default, two backdrop giants detail 5
+    // hand-placed feature rocks clustered the way N1 clusters its placed
+    // list (monument base, west-shore group, path rocks): two detail-5
+    // backdrop giants, the rest .45-.95 like N1's sx distribution, grouped
+    // at the NW shore, the bridge landing and the east/north banks --
+    // none inside the house clearing
     for (const [fx, fz, fsx, fsy, fsz, lvl] of [
-      [-7.9, -3.2, 1.35, 1.05, 1.1, 5], [7.7, 2.6, 1.2, .85, 1.0, 5], [-7.5, 3.9, 1.15, .8, .95, 4], [5.2, -4.0, 1.3, .9, 1.0, 4],
-      [-7.2, .9, 1.0, .85, .9, 4], [8.3, -.6, 1.1, .8, .95, 4], [6.8, -1.5, 1.0, .8, .85, 4], [-5.3, -4.4, 1.15, 1.0, .95, 4],
-      [4.0, -4.3, .95, .8, .8, 4], [-2.6, -4.5, .8, .7, .7, 4], [-5.5, 1.9, .7, .65, .7, 4], [-5.6, .2, .6, .6, .65, 4],
-      [-5.7, 2.9, .65, .6, .7, 4], [3.8, 4.3, .55, .55, .6, 4], [.1, 3.7, .5, .5, .55, 4], [3.6, 3.3, .45, .5, .5, 4],
-      [-3.9, 4.9, .6, .6, .65, 4], [2.9, 5.3, .5, .5, .55, 4],
-    ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .3, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
-    // shoreline ring: N1's size, proportions, seating and rotation rules
+      [-6.9, -3.4, 1.25, .95, 1.1, 5], [-6.2, -2.2, .8, .6, .75, 4], [-7.3, -1.6, .65, .5, .6, 4],
+      [-6.3, 1.9, .9, .65, .8, 4], [-5.7, 2.6, .6, .45, .6, 4], [-6.6, .9, .55, .5, .55, 4],
+      [7.6, 2.8, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
+      [7.9, -1.2, .85, .6, .75, 4], [6.9, -2.6, .6, .45, .6, 4],
+      [4.2, -4.6, .9, .6, .8, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
+      [4.05, 3.3, .55, .4, .5, 4], [-1.6, 6.3, .5, .35, .5, 4],
+    ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
+    // shoreline ring: N1's size, proportions, seating and rotation rules,
+    // dense on the far arc like N1's 67, sparse and small on the south
+    // dock shore where N1 keeps sand, path and pebbles instead
     for (let k = 0; k < 150; k++) {
       const a = prange(0, Math.PI * 2);
+      const south = Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < .55;
       const rr = prange(.88, Math.cos(a) < 0 ? 1.0 : 1.04);
       const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 7.15 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
-      const s = prange(.18, .73);
+      const s = south ? prange(.14, .42) : prange(.18, .73);
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
@@ -5235,7 +5242,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (let k = 0; k < 700; k++) {
       const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
       const h = gradedGroundY(px, pz);
-      if (h < -.18 || (h > .14 && prng() < .76) || inRockRect(px, pz)) continue;
+      if (h < -.18 || h > .30 || (h > .14 && prng() < .76) || inRockRect(px, pz)) continue;
       const s = prange(.05, .26);
       rockAt(px, h, pz, s, s * prange(.35, .82), s * prange(.46, .95), prange(0, 6), pickRockCol(), .24, 1, false);
     }
@@ -5256,14 +5263,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       slabAt(-4.62 + 1.97 * t + .45, 1.3 + 1.34 * t + .4);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-6.3, 1.7, .75], [-5.9, -1.6, .65], [5.9, -3.3, .85], [6.4, 1.1, .7], [-4.9, 4.7, .6], [5.0, 4.9, .7], [2.9, -5.3, .8], [-2.6, -5.5, .7], [7.1, -.6, .65], [-7.1, -2.9, .7], [4.4, 5.6, .6], [-6.8, 4.2, .65]])
+    for (const [mx, mz, ms] of [[-6.3, 1.7, .7], [6.4, 1.1, .65], [5.9, -3.3, .8], [-7.1, -2.9, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
     for (const [mx, mz, ms] of [[-6.4, .9, .32], [-6.1, 1.6, .26], [-5.7, 2.2, .3], [-6.6, -.4, .28], [-5.9, -1.2, .24], [-6.2, 3.1, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .2, mz, ms, ms * prange(.5, .8), ms * prange(.7, 1.1), prange(0, 6.28),
         [9607053, 9803666, 11775910][Math.floor(prng() * 3)], .25, 3, false);
     // pebble clusters (N1's 11 sites x 25, detail 1): size .035+.199*rand^3
-    for (const [cx2, cz2] of [[-5.2, 3.1], [3.4, 3.9], [5.4, -2.2], [-4.7, -3.6], [1.8, 5.5], [-6.2, .4], [4.6, .8], [-3.1, -5.2]])
+    for (const [cx2, cz2] of [[-6.8, -2.5], [-5.4, 1.2], [-6.5, 3.8], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
         if (inRockRect(px, pz)) continue;
@@ -5327,7 +5334,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
   garden.kind = 5;
-  for (let i = 0; i < 30000; i++) {
+  for (let i = 0; i < 52000; i++) {
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
@@ -5346,7 +5353,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // flower clusters: curated along the paths and banks, plus random drifts
   const gc = [16734085, 16751535, 16767592, 16775398, 16775935, 15418755, 16757556, 15392767];
   const flowerCentres = [[-4.9, 1.9], [-4.4, 2.7], [-3.2, 3.1], [-1.8, 3.3], [3.9, 2.9], [4.3, -1.2], [4.0, -3.4], [-5.4, -2.2], [-5.2, 3.2], [2.2, 5.2], [-1.9, 4.9], [5.6, .6], [-6.3, -.6], [1.5, -4.6], [3.9, 4.3], [-5.0, -3.6]];
-  for (let i = 0; i < 40; i++) flowerCentres.push([grange(-8.5, 8.5), grange(-5.2, 5.2)]);
+  for (let i = 0; i < 64; i++) flowerCentres.push([grange(-8.5, 8.5), grange(-5.2, 5.2)]);
   for (const [fx, fz] of flowerCentres) {
     const n = Math.floor(grange(8, 22));
     for (let o = 0; o < n; o++) {
@@ -5372,7 +5379,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
   }
   for (const [fx, fz] of [[-4.75, -1.2], [-4.75, 2.2], [3.6, -2.0], [3.8, 1.35], [-1.3, 5.3], [1.3, 5.4], [-4.95, 2.5], [3.9, 2.6], [-5.9, -3.4]]) fernFan(fx, fz);
-  for (let i = 0; i < 220; i++) fernFan(grange(-9.2, 9.2), grange(-5.9, 5.9));
+  for (let i = 0; i < 380; i++) fernFan(grange(-9.2, 9.2), grange(-5.9, 5.9));
   // lily pads in the shallows, like Cm's o0 fans at the waterline points
   function lilyPad(base, r) {
     garden.root = base; garden.kind = 8;
