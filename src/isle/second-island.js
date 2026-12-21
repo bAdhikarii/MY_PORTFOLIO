@@ -11,7 +11,7 @@
 // delay (stone/column/slate/metal/chime) so the shader shades it like the
 // corresponding monument part.
 function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower }) {
-  const X = 18.2, scale = .82, islandSize = 1.16;
+  const X = 20.8, scale = .82, islandSize = 1.16;
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
   function enlargeIsland(geometry) {
@@ -56,14 +56,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // Natural island height (house-local pre-enlarge coords), shaped like
   // Nn: ellipse shore falloff with noise, bank bumps, capped at 2.29.
   function naturalHeight(lx, lz) {
-    const erx = lx < -.4 ? 7.6 : 9.3;
+    const erx = lx < -.4 ? 8.8 : 9.3;
     let e = Math.sqrt(((lx + .4) / erx) ** 2 + ((lz + .3) / 6.1) ** 2);
     e += .076 * noise2(lx * .85, lz * .85, 4) + .035 * noise2(lx * 2, lz * 2, 0) + .032 * Math.sin(lx * 1.7 + lz * .4);
     e += .48 * gauss(lx + .65, lz - 3.65, 2.03, 1.65) - .18 * gauss(lx - 3.2, lz - 3.3, 1.5, 1.75);
     e += .10 * gauss(lx - 6, lz - 2.3, 1, 1.2);
     let h = -.38 + .85 * smoothDown(1.102, .83, e);
     h += smoothDown(1.1, .74, e) * (.125 * noise2(lx * 1.2, lz * 1.1, 0) + .046 * noise2(lx * 3, lz * 3, 0) + .145 * Math.cos(lx * 1.06 + lz * .6) + .13 * Math.sin(lz * 1.5 - lx * .7));
-    h += .28 * gauss(lx + 5, lz + .9, 1.6, 2.3) + .34 * gauss(lx - 4, lz + .6, 1.55, 1.82);
+    h += .28 * gauss(lx + 6, lz + .9, 1.6, 2.3) + .34 * gauss(lx - 4, lz + .6, 1.55, 1.82);
     h += 1.18 * gauss(lx + .16, lz + 1.34, 2.25, 1.65) + .37 * gauss(lx - .25, lz + 1.22, 1.04, .95);
     return Math.min(h, 2.29);
   }
@@ -72,8 +72,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // separates the two islands at the bridge), plus the descending dock path.
   function plateauWeight(lx, lz) {
     const dz = lz + .3, rz = dz > 0 ? 4.9 : 4.4;
-    const ax = Math.abs(lx + .4);
-    return (1 - sm01((ax - 5.2) / 1.4)) * (1 - sm01((Math.abs(dz) - rz) / 1.4));
+    const ax = Math.abs(lx + .4), hw = lx < -.4 ? 6.8 : 5.2; // west terrace reaches the bridge landing
+    return (1 - sm01((ax - hw) / 1.4)) * (1 - sm01((Math.abs(dz) - rz) / 1.4));
   }
   function gradedGroundY(lx, lz) {
     const und = .06 * noise2(lx * .45 + 9, lz * .45 - 3, 5) * sm01((Math.hypot(lx + .4, lz + .3) - 3) / 3);
@@ -228,8 +228,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // at the NW shore, the bridge landing and the east/north banks --
     // none inside the house clearing
     for (const [fx, fz, fsx, fsy, fsz, lvl] of [
-      [-6.9, -3.4, 1.25, .95, 1.1, 5], [-6.2, -2.2, .8, .6, .75, 4], [-7.3, -1.6, .65, .5, .6, 4],
-      [-6.3, 1.9, .9, .65, .8, 4], [-5.7, 2.6, .6, .45, .6, 4], [-6.6, .9, .55, .5, .55, 4],
+      [-8.1, -3.4, 1.25, .95, 1.1, 5], [-7.4, -2.2, .8, .6, .75, 4], [-8.5, -1.6, .65, .5, .6, 4],
+      [-7.8, 2.5, .9, .65, .8, 4], [-7.3, 3.2, .6, .45, .6, 4], [-7.9, .1, .55, .5, .55, 4],
       [7.9, -2.2, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
       [8.4, -.4, .7, .55, .65, 4], [6.9, -2.6, .6, .45, .6, 4],
       [4.2, -4.6, .9, .6, .8, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
@@ -242,7 +242,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (let k = 0; k < 54; k++) {
       const a = prange(Math.PI, Math.PI * 2); // sin(a) <= 0: far half
       const rr = prange(.88, Math.cos(a) < 0 ? 1.0 : 1.04);
-      const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 7.15 : 9.3) * rr;
+      const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 8.4 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
       const s = prange(.18, .73);
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
@@ -272,18 +272,18 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       slabAt(-.25 + prange(.55, .85), z + prange(-.1, .1));
     }
     for (let t = 0; t <= 1.001; t += .2) {
-      slabAt(-4.62 + 1.97 * t - .5, 1.3 + 1.34 * t - .35);
-      slabAt(-4.62 + 1.97 * t + .45, 1.3 + 1.34 * t + .4);
+      slabAt(-6.55 + 2.1 * t - .5, 1.22 + 1.08 * t - .4);
+      slabAt(-6.55 + 2.1 * t + .45, 1.22 + 1.08 * t + .45);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-6.3, 1.7, .7], [5.9, -3.3, .8], [-7.1, -2.9, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
+    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
-    for (const [mx, mz, ms] of [[-6.4, .9, .32], [-6.1, 1.6, .26], [-5.7, 2.2, .3], [-6.6, -.4, .28], [-5.9, -1.2, .24], [-6.2, 3.1, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
+    for (const [mx, mz, ms] of [[-7.6, .1, .32], [-7.8, 2.2, .26], [-7.3, 3.0, .3], [-7.9, -.9, .28], [-7.6, -1.9, .24], [-7.4, 3.4, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .2, mz, ms, ms * prange(.5, .8), ms * prange(.7, 1.1), prange(0, 6.28),
         [9607053, 9803666, 11775910][Math.floor(prng() * 3)], .25, 3, false);
     // pebble clusters (N1's 11 sites x 25, detail 1): size .035+.199*rand^3
-    for (const [cx2, cz2] of [[-6.8, -2.5], [-5.4, 1.2], [-6.5, 3.8], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
+    for (const [cx2, cz2] of [[-8.0, -2.3], [-7.7, -.3], [-7.6, 3.9], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
         if (inRockRect(px, pz)) continue;
@@ -352,7 +352,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
     if (Math.abs(lx + .25) < .8 && lz > 4.6 && lz < 7.3) continue;   // dock path
-    if (Math.abs(lx + 4.6) < .55 && lz > .7 && lz < 2.9) continue;   // bridge landing path
+    if (lx > -7.0 && lx < -4.4 && Math.abs(lz - (1.3 + (lx + 6.6) * .35)) < .5) continue;   // bridge landing path
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
     const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
@@ -998,7 +998,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC);
     // stepping stones from the bridge landing, through the fence gate and
     // around the west wing's south end, to the south walk steps
-    for(const [sx,sz] of [[-4.62,1.30],[-4.58,1.95],[-4.25,2.45],[-3.45,2.60],[-2.65,2.64]])
+    for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64]])
       box(sx,gradedGroundY(sx,sz)+.04,sz,.42,.06,.30, stoneC);
     // steps down from the south walk to the west shore stones
     box(-2.1,.93,2.68,.7,.07,.22,stoneC);
@@ -1161,12 +1161,12 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     ball(-2.72,1.52,1.15,.145,.018,.145,water,14);
     delay(0);
     // west fence with a gate opening where the island bridge lands
-    for(let z=-1.3;z<=2.35;z+=.9) { if(z>.6&&z<1.8) continue; line(-4.85,.74,z,-4.85,1.62,z,.032,bamboo); }
-    line(-4.85,.74,1.85,-4.85,1.62,1.85,.032,bamboo);
-    for(let z=-1.3;z<2.35;z+=.18) { if(z>.5&&z<1.8) continue; line(-4.85,.78,z,-4.85,1.58,z,.014,bamboo); }
+    for(let z=-1.3;z<=2.35;z+=.9) { if(z>.6&&z<1.8) continue; line(-7.05,.74,z,-7.05,1.62,z,.032,bamboo); }
+    line(-7.05,.74,1.85,-7.05,1.62,1.85,.032,bamboo);
+    for(let z=-1.3;z<2.35;z+=.18) { if(z>.5&&z<1.8) continue; line(-7.05,.78,z,-7.05,1.58,z,.014,bamboo); }
     for(const [z0,z1] of [[-1.35,.5],[1.8,2.4]]) {
-      line(-4.82,1.18,z0,-4.82,1.18,z1,.024,bamboo);
-      line(-4.82,1.52,z0,-4.82,1.52,z1,.024,bamboo);
+      line(-7.02,1.18,z0,-7.02,1.18,z1,.024,bamboo);
+      line(-7.02,1.52,z0,-7.02,1.52,z1,.024,bamboo);
     }
     for(let x=-4.5;x<=3.3;x+=.9) { const gy=gradedGroundY(x,-4.15); line(x,gy-.05,-4.15,x,gy+.85,-4.15,.032,bamboo); }
     line(-4.55,.95,-4.12,3.35,.95,-4.12,.024,bamboo);
