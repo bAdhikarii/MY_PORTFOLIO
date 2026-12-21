@@ -461,6 +461,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const face = (pts,c) => hb.face(...pts.map(p=>V(...p)),c);
     const tube = (pts,r,c,seg=10) => hb.tube(pts.map(p=>V(...p)),r,c,seg);
     const rnd = i => { const v = Math.sin(i*127.1+311.7)*43758.5453; return v-Math.floor(v); };
+    const sc = (c,s) => [c[0]*s,c[1]*s,c[2]*s];
     const verm=C(0xa33b23), beam=C(0x722d1b), dark=C(0x51221b), redBr=C(0x924228);
     const brass=C(0xc38f54), stoneC=C(0xaca999), stonePale=C(0xc9c4b1);
     const plaster=C(0xd8cbb0), plaster2=C(0xcbb894), paper=C(0xe9dcc0), paperWarm=C(0xf2e3ba);
@@ -471,20 +472,20 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const woodRoof={a:C(0x8a6844),b:C(0x9a704d),rib:C(0x6d4c30),mid:C(0xb08a5e)};
     const slateRoof={a:slate,b:slateTile,rib:slateDark,mid:slateMid};
     const delay = d => { hb.delay = d; };
-    let seed = 0, bayTone = 0;
+    let seed = 0, bayTone = 0, shojiTone = 0;
     const colSet = new Set(), bracketSet = new Set();
 
     // ---- columns: stone drum, tapered vermilion shaft, collars ----
     function column(x,z,top,baseY,sd) {
       delay(3);
-      tube([[x,baseY,z],[x,baseY+.09,z],[x,baseY+.16,z],[x,baseY+.24,z],[x,baseY+.30,z]],
-        [.135,.124,.10,.114,.09], stoneC, 14);
+      tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.09,z],[x,baseY+.14,z],[x,baseY+.19,z],[x,baseY+.24,z],[x,baseY+.30,z]],
+        [.138,.128,.111,.119,.103,.115,.09], sc(stoneC,.94+rnd(sd*3.1)*.12), 18);
       delay(1);
-      tube([[x,baseY+.26,z],[x,baseY+.55,z],[x,top-.3,z],[x,top,z]],
-        [.068,.064,.060,.056], C(0xa33b23,.93+rnd(sd)*.12), 14);
-      delay(0);
-      ball(x,baseY+.33,z,.088,.034,.088,dark,12);
-      ball(x,top-.04,z,.082,.03,.082,dark,12);
+      const hs = top-baseY;
+      tube([[x,baseY+.26,z],[x,baseY+hs*.32,z],[x,baseY+hs*.52,z],[x,baseY+hs*.74,z],[x,top-.10,z],[x,top,z]],
+        [.069,.066,.063,.060,.057,.055], sc(C(0xa33b23),.93+rnd(sd)*.14), 18);
+      tube([[x,baseY+.29,z],[x,baseY+.325,z],[x,baseY+.35,z],[x,baseY+.375,z]],[.070,.089,.093,.072],dark,18);
+      tube([[x,top-.115,z],[x,top-.09,z],[x,top-.065,z],[x,top-.035,z]],[.068,.086,.089,.068],dark,18);
     }
     function columnOnce(x,z,top,baseY) {
       const key = x.toFixed(3)+'|'+z.toFixed(3)+'|'+top+'|'+baseY;
@@ -507,6 +508,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         box(x+ox*.10,topY+.38,z,.66,.07,.15,dark);
         box(x,topY+.22,z-.17,.09,.12,.09,dark); box(x,topY+.22,z+.17,.09,.12,.09,dark);
       }
+      box(x,topY+.435,z,.20,.05,.20,dark,Math.PI/4);
     }
     function bracketOnce(x,z,topY,ox,oz) {
       const key = x.toFixed(3)+'|'+z.toFixed(3)+'|'+topY+'|'+ox+'|'+oz;
@@ -518,14 +520,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // ---- shoji panels and round (moon) windows ----
     function shoji(cx,cy,cz,w,h,dir,sgn=1) {
       const alongX = dir===0;
-      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, paper);
+      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paper,.92+rnd(shojiTone++*2.39)*.15));
       for(let k=-4;k<=4;k++) {
-        if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,.016,h,.018,dark);
-        else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,.016,dark);
+        if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,k===0?.026:.021,h,.018,dark);
+        else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,k===0?.026:.021,dark);
       }
-      for(let k=-1;k<=1;k++) {
-        if(alongX) box(cx,cy+k*h/4,cz+sgn*.022,w,.016,.018,dark);
-        else box(cx+sgn*.022,cy+k*h/4,cz,w,.018,.016,dark);
+      for(let k=-2;k<=2;k++) {
+        if(alongX) box(cx,cy+k*h/6,cz+sgn*.022,w,.02,.018,dark);
+        else box(cx+sgn*.022,cy+k*h/6,cz,.018,.02,w,dark);
       }
       if(alongX) {
         box(cx,cy+h/2,cz+sgn*.01,w+.05,.045,.035,dark); box(cx,cy-h/2,cz+sgn*.01,w+.05,.045,.035,dark);
@@ -701,9 +703,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // ---- curved tile hip roof, ridge along X or Z ----
     function hipRoof(cx,cz,hx,hz,eaveY,ridgeY,ridgeHalf,lift,wallHX,wallHZ,alongZ,pal) {
       pal = pal||slateRoof;
-      const rows=9;
-      const colsS=Math.max(6,Math.min(18,Math.round(hx*4.2)));
-      const colsE=Math.max(6,Math.min(18,Math.round(hz*4.2)));
+      const rows=14;
+      const colsS=Math.max(6,Math.min(22,Math.round(hx*5.0)));
+      const colsE=Math.max(6,Math.min(22,Math.round(hz*5.0)));
       function pt(fc,s,t) {
         let ex,ez,rx,rz;
         if(fc==='S') { ex=cx+s*hx; ez=cz+hz; rx=cx+(alongZ?0:s*ridgeHalf); rz=cz+(alongZ?ridgeHalf:0); }
@@ -721,12 +723,20 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           for(let j=0;j<cols;j++) {
             const f0=-1+2*j/cols, f1=-1+2*(j+1)/cols;
             const quad=[pt(fc,f0,t0),pt(fc,f1,t0),pt(fc,f1,t1),pt(fc,f0,t1)];
-            face(flip?[quad[1],quad[0],quad[3],quad[2]]:quad, j%2?pal.b:pal.a);
+            face(flip?[quad[1],quad[0],quad[3],quad[2]]:quad, sc(j%2?pal.b:pal.a,.87+rnd(i*23.7+j*11.3+cx*7.1+cz*13.7)*.26));
           }
         }
         for(let j=0;j<=cols;j++) {
           const f=-1+2*j/cols;
-          tube([0,.25,.5,.75,1].map(t=>{ const q=pt(fc,f,t); return [q[0],q[1]+.012,q[2]]; }),.016,pal.rib,6);
+          tube([0,.25,.5,.75,1].map(t=>{ const q=pt(fc,f,t); return [q[0],q[1]+.012,q[2]]; }),.016,pal.rib,8);
+        }
+        for(let j=0;j<cols;j++) {
+          const f=-1+2*(j+.5)/cols, p=pt(fc,f,0);
+          const capC = sc(pal.rib,.9+rnd(j*3.7+cx*5.3)*.2);
+          if(fc==='S') box(p[0],p[1]+.012,p[2]+.05,.075,.03,.13,capC);
+          else if(fc==='N') box(p[0],p[1]+.012,p[2]-.05,.075,.03,.13,capC);
+          else if(fc==='E') box(p[0]+.05,p[1]+.012,p[2],.13,.03,.075,capC);
+          else box(p[0]-.05,p[1]+.012,p[2],.13,.03,.075,capC);
         }
       }
       const longFaces = alongZ ? ['E','W'] : ['S','N'];
@@ -763,7 +773,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const u0=-ridgeHalf+d, u1=Math.min(u0+.24,ridgeHalf);
         const p0 = alongZ ? [cx,cz+u0] : [cx+u0,cz];
         const p1 = alongZ ? [cx,cz+u1] : [cx+u1,cz];
-        line(p0[0],ridgeY+.045,p0[1],p1[0],ridgeY+.045,p1[1],.082, k%2?pal.a:pal.mid);
+        line(p0[0],ridgeY+.045,p0[1],p1[0],ridgeY+.045,p1[1],.082, sc(k%2?pal.a:pal.mid,.9+rnd(k*7.7)*.18));
       }
       // soffit strips and exposed rafter tails under the eaves
       delay(6);
@@ -804,13 +814,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const ez = alongZ ? cz+sign*ridgeHalf : cz;
         const ox = alongZ ? 0 : sign, oz = alongZ ? sign : 0;
         tube([[ex,ridgeY-.02,ez],[ex+ox*.12,ridgeY+.05,ez+oz*.12],[ex+ox*.18,ridgeY+.14,ez+oz*.18],[ex+ox*.15,ridgeY+.22,ez+oz*.15]],
-          [.08,.06,.042,.016],rc,10);
+          [.08,.06,.042,.016],rc,16);
+        ball(ex+ox*.13,ridgeY+.045,ez+oz*.13,.055,.03,.055,rc,14);
         delay(4);
         ball(ex+ox*.15,ridgeY+.24,ez+oz*.15,.032,.04,.032,bronzeL,10);
         delay(2);
       }
       delay(4);
-      tube([[cx,ridgeY,cz],[cx,ridgeY+.08,cz],[cx,ridgeY+.13,cz],[cx,ridgeY+.19,cz]],[.042,.026,.036,.014],bronzeL,12);
+      tube([[cx,ridgeY,cz],[cx,ridgeY+.08,cz],[cx,ridgeY+.13,cz],[cx,ridgeY+.19,cz]],[.042,.026,.036,.014],bronzeL,16);
       ball(cx,ridgeY+.22,cz,.026,.032,.026,brass,10);
       delay(0);
     }
@@ -819,8 +830,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       hb.root = pin;
       delay(5);
       line(x,pinY,z,x,pinY+.06,z,.008,dark);
-      tube([[x,pinY,z],[x,pinY-.08,z],[x,pinY-.14,z],[x,pinY-.19,z]],[.012,.032,.043,.034],bronze,10);
-      line(x,pinY-.20,z,x,pinY-.32,z,.006,dark);
+      tube([[x,pinY,z],[x,pinY-.05,z],[x,pinY-.09,z],[x,pinY-.13,z],[x,pinY-.165,z],[x,pinY-.19,z],[x,pinY-.205,z]],
+        [.014,.026,.036,.043,.046,.038,.030],bronze,16);
+      tube([[x,pinY-.125,z],[x,pinY-.16,z]],[.047,.0485],bronzeL,16);
+      line(x,pinY-.215,z,x,pinY-.33,z,.006,dark);
       face([[x+.035,pinY-.27,z],[x-.035,pinY-.27,z],[x-.035,pinY-.39,z],[x+.03,pinY-.39,z]],paperWarm);
       hb.root = P(0,0,0);
       delay(0);
@@ -855,6 +868,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for(let x=-4.4;x<3.3;x+=.47) box(x,.83,-1.33,.43,.30,.07, Math.round(x*10)%2?stonePale:stoneC);
     for(let z=-1.2;z<2.2;z+=.47) box(-2.53,.83,z,.07,.30,.43, Math.round(z*10)%2?stonePale:stoneC);
     for(let z=-1.2;z<.75;z+=.47) box(1.48,.83,z,.07,.30,.43, Math.round(z*10)%2?stonePale:stoneC);
+    // stepped plinth band proud of the terrace faces (lathe-profile rings)
+    for(let x=.47;x<3.3;x+=.47) box(x,.81,3.285,.43,.15,.07, sc(Math.round(x*10)%2?stonePale:stoneC,.93+rnd(x*13.1)*.14));
+    for(let x=-2.45;x<.35;x+=.47) box(x,.81,2.635,.43,.15,.07, sc(Math.round(x*10)%2?stoneC:stonePale,.93+rnd(x*17.3)*.14));
+    for(let z=-3.7;z<.9;z+=.47) box(3.385,.81,z,.07,.15,.43, sc(Math.round(z*10)%2?stoneC:stonePale,.93+rnd(z*19.7)*.14));
+    for(let z=1.75;z<3.25;z+=.47) box(3.385,.81,z,.07,.15,.43, sc(Math.round(z*10)%2?stonePale:stoneC,.93+rnd(z*23.3)*.14));
+    for(let x=-4.4;x<3.3;x+=.47) box(x,.81,-1.345,.43,.15,.07, sc(Math.round(x*10)%2?stonePale:stoneC,.93+rnd(x*29.1)*.14));
+    for(let z=-1.2;z<2.2;z+=.47) box(-2.545,.81,z,.07,.15,.43, sc(Math.round(z*10)%2?stonePale:stoneC,.93+rnd(z*31.7)*.14));
+    for(let z=-1.2;z<.75;z+=.47) box(1.465,.81,z,.07,.15,.43, sc(Math.round(z*10)%2?stonePale:stoneC,.93+rnd(z*37.9)*.14));
     delay(0);
     function floorRect(x0,x1,z0,z1,alongZ) {
       if(alongZ) { let i=0; for(let x=x0+.07;x<x1;x+=.145,i++) box(x,1.045,(z0+z1)/2,.132,.055,z1-z0, i%4?floorA:floorB); }
@@ -1066,7 +1087,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     stoneLanternHb(.95,-.5,.83);
     stoneLanternHb(-.55,4.05,gradedGroundY(-.55,4.05));
 
-    // ---- courtyard pine, shrubs, and the two maples ----
+    // ---- courtyard: tsukubai basin, flower vases, corner trees ----
     function pine(x,z,baseY,s,lean) {
       delay(0);
       const bark=C(0x5a4632);
@@ -1084,20 +1105,32 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         ball(px+pw*.30,py-ph*.25,pz-pd*.14,pw*.5,ph*.75,pd*.5,pc,10);
       }
     }
-    pine(-2.15,-1.05,.83,.8,1);
-    pine(1.15,-1.05,.83,.65,-1);
     pine(-5.5,-0.6,gradedGroundY(-5.5,-0.6),1.05,.6);
-    for(const [sx,sz,ss] of [[-2.15,-1.02,.34],[1.15,-1.05,.30],[-2.25,.15,.28],[.35,-1.08,.26],[-2.2,.72,.26]])
-      ball(sx,.92,sz,ss,.26,ss*.8, ss>.3?C(0x5d7d4a):moss,10);
-    for(const [mx,mz] of [[-1.8,-.5],[.6,-.9],[-.4,.55],[1.1,.15],[-2.1,.5]])
-      ball(mx,.84,mz,.34,.05,.26,C(0x6d8a5a),10);
-    // tsukubai water basin by the courtyard pine
+    // tsukubai water basin in the gravel court
     delay(3);
     ball(-1.65,.88,-.55,.30,.16,.30,stoneC,14);
     delay(0);
     ball(-1.65,.945,-.55,.17,.02,.17,water,14);
     line(-1.92,.83,-.72,-1.92,1.22,-.72,.025,bamboo);
     line(-1.92,1.22,-.72,-1.70,.99,-.57,.03,bamboo);
+    // ikebana flower vases (hanaire) as the courtyard's few accents
+    function flowerVase(x,z,baseY,seedOff) {
+      delay(3);
+      tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.13,z],[x,baseY+.23,z],[x,baseY+.32,z],[x,baseY+.39,z],[x,baseY+.45,z]],
+        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 16);
+      delay(0);
+      ball(x,baseY+.435,z,.075,.012,.075,water,12);
+      const blooms=[C(0xe58aa8),C(0xc94f6a),C(0xf1e6d2),C(0xe8a15c),C(0xd96a8a)];
+      const stems=[[0,.95,0],[.16,.78,.06],[-.15,.70,-.04],[.07,.58,-.14],[-.08,.52,.13]];
+      stems.forEach(([dx,hh,dz],i) => {
+        const tx=x+dx*1.6, tz=z+dz*1.6, ty=baseY+.42+hh*.55;
+        line(x,baseY+.40,z,tx,ty,tz,.008,C(0x4a6b3a));
+        ball(tx,ty+.02,tz,.055,.05,.055,blooms[(i+seedOff)%blooms.length],8);
+        ball(tx-dx*.55,ty-.10,tz-dz*.55,.05,.018,.03,C(0x55763f),8);
+      });
+    }
+    flowerVase(-1.30,-0.28,.825,0);
+    flowerVase(-0.35,0.62,.825,2);
     function maple(x,z,baseY,s,seedOff) {
       delay(0);
       const bark=C(0x4c3a2e);
