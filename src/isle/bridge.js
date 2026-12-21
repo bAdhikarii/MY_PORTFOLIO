@@ -3,7 +3,7 @@
 // It lands on the first island's shore path (world y .24) and on the second
 // island's west landing terrace (world y .84), flanked at both ends by
 // traditional stone street lanterns.
-function createIslandBridge({ Builder, point, color, material }) {
+function createIslandBridge({ Builder, point, color, material, groundHeight }) {
   const b = new Builder(), P = point, C = color;
   const red = C(0x8a4935), redLight = C(0xa85e41);
   const dark = C(0x50362d), endGrain = C(0xb57950), bronze = C(0xb99a62);
@@ -121,6 +121,28 @@ function createIslandBridge({ Builder, point, color, material }) {
     b.box(pt(x, height(t) - .10, centerZ), .30, .18, width + .2, C(0x8b9182));
     for (let i = -2; i <= 2; i++)
       b.box(pt(x, height(t) - .005, centerZ + i * .32), .29, .025, .29, C(i % 2 ? 0xa8aa99 : 0x989f8f));
+    b.delay = 0;
+  }
+  // Stepping-stone path across the first island, from the monument
+  // stair foot east to the bridge threshold: flat stone slabs seated on
+  // the island's own ground, in the same style as the second island's
+  // landing path. A chunky step block meets the stair's last tread,
+  // and two deeper steps ease down the shore bank past the abutment
+  // rocks onto the threshold's west end. Nothing existing is altered.
+  if (groundHeight) {
+    const pathStone = C(0xaca999), pathPale = C(0xc9c4b1);
+    const pts = [[2.78, 1.40], [3.30, 1.56], [3.86, 1.48], [4.42, 1.62], [4.92, 1.50], [5.12, 1.50], [5.20, 1.92]];
+    const sizes = [[.52, .30, .40], [.49, .12, .35], [.49, .12, .35], [.49, .12, .35], [.49, .12, .35], [.46, .24, .38], [.34, .27, .30]];
+    const tops = [.66, 0, 0, 0, 0, .56, .44]; // 0 = seated on the island ground
+    b.delay = 3;
+    for (let i = 0; i < pts.length; i++) {
+      const [x, z] = pts[i];
+      const [px, pz] = pts[Math.max(i - 1, 0)], [nx, nz] = pts[Math.min(i + 1, pts.length - 1)];
+      const ang = Math.atan2(-(nz - pz), nx - px);
+      const [w, h, d] = sizes[i];
+      const y = tops[i] ? tops[i] - h / 2 : groundHeight(x, z) + .035;
+      b.box(pt(x, y, z), w, h, d, i % 2 ? pathPale : pathStone, ang);
+    }
     b.delay = 0;
   }
   return b.mesh(material);
