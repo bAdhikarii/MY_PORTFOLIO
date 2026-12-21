@@ -373,7 +373,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [-3.1, 2.0, -1.95, 2.7],     // courtyard + south walk
     [0.15, 3.65, 3.4, 4.9],      // dry stream gravel
     [-4.15, 1.95, 4.05, 6.15],   // front gate apron
-    [5.7, 7.3, 3.05, 4.65],      // sakura garden base
+    [5.45, 7.55, 2.95, 4.85],      // sakura garden base
   ];
   const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
@@ -1370,124 +1370,192 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       delay(0);
     }
     maple(-5.45,3.35,gradedGroundY(-5.45,3.35),0.95,3);
-    maple(7.5,0.7,gradedGroundY(7.5,0.7),0.95,7);
     maple(-5.6,-2.6,gradedGroundY(-5.6,-2.6),0.8,5);
 
-    // Sakura matching the reference tree: gnarled S-trunk leaning east with
-    // root flare, long spreading limbs, dense pink blossom sprays in the
-    // reference pinks, deep-pink flower foci, and vivid pink grass tufts
-    // among the base rocks.
+    // Sakura rebuilt on the first island's Am tree architecture, and scaled
+    // past it so it is the largest tree in the scene: densified Catmull-Rom
+    // trunk/limbs (36/24 rings, rugose bark), spiral root flares plus ground
+    // roots crawling to the base rocks, seven primary limbs leaving the
+    // trunk at different heights, seven secondary limbs, and 29 blossom
+    // clusters. Each cluster is Am's u() recipe: a drooping mid-twig, then
+    // 18-46 individual twigs arcing out to their own tips, each carrying
+    // six 6-leaf sprays only at its far end -- no ellipsoid leaf blob, so
+    // the branch structure stays visible through and under the blossom.
+    // Reference pinks, deep-pink flower foci, vivid pink base tufts.
     function sakura(x, z, baseY, s, seedOff) {
       delay(0);
       hb.kind = 0;
-      const bark = C(0x58402c), darkBark = C(0x42301f), twigBark = sc(bark, 1.4);
+      hb.root = P(0, 0, 0);
+      const bark = C(0x58402c), darkBark = C(0x42301f);
       let li = 0;
       const R = () => rnd((li += 1) * 7.31 + seedOff * 17.7);
-      tube([[x, baseY - .06, z], [x + .1 * s, baseY + .35 * s, z + .02 * s],
-            [x + .13 * s, baseY + .7 * s, z + .04 * s], [x + .05 * s, baseY + 1.05 * s, z + .06 * s],
-            [x + .1 * s, baseY + 1.35 * s, z + .05 * s], [x + .24 * s, baseY + 1.6 * s, z + .03 * s],
-            [x + .33 * s, baseY + 1.82 * s, z]],
-        [.2, .187, .146, .127, .093, .073, .045].map(v => v * s), bark, 10);
-      for (let k = 0; k < 5; k++) {
-        const a = k * 1.256 + seedOff * 1.7, rr = (.22 + R() * .18) * s;
-        tube([[x, baseY + .1 * s, z],
-              [x + Math.cos(a) * rr * .6, baseY + .02 * s, z + Math.sin(a) * rr * .6],
-              [x + Math.cos(a) * rr, baseY - .05 * s, z + Math.sin(a) * rr]],
-          [.075 * s, .05 * s, .02 * s], darkBark, 7);
+      const Pt = (dx, dy, dz) => [x + dx * s, baseY + dy * s, z + dz * s];
+      // Catmull-Rom sampler: wn.tube does not interpolate its points, so
+      // every curve is densified here first (Am's $c.getPoints step).
+      function crP(pts, t) {
+        const n = pts.length - 1, f = Math.max(0, Math.min(t, .999999)) * n;
+        const i = Math.floor(f), u = f - i;
+        const p0 = pts[Math.max(i - 1, 0)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(i + 2, n)];
+        const u2 = u * u, u3 = u2 * u, out = [];
+        for (let k = 0; k < 3; k++)
+          out.push(.5 * ((2 * p1[k]) + (-p0[k] + p2[k]) * u +
+            (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * u2 +
+            (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * u3));
+        return out;
       }
-      const twigs = [];
-      function addTwig(base, cen, spread) {
-        const a = R() * Math.PI * 2, b = (R() - .5) * 1.3, rr = spread * (.6 + R() * .7) * s;
-        const end = [cen[0] + Math.cos(a) * Math.cos(b) * rr,
-                     cen[1] + Math.sin(b) * rr * .6,
-                     cen[2] + Math.sin(a) * Math.cos(b) * rr];
-        const mid = [base[0] + (end[0] - base[0]) * .55 + (R() - .5) * .04 * s,
-                     base[1] + (end[1] - base[1]) * .55 + (.03 + R() * .04) * s,
-                     base[2] + (end[2] - base[2]) * .55 + (R() - .5) * .04 * s];
-        tube([base, mid, end], [.014 * s, .009 * s, .0035 * s], twigBark, 5);
-        let dx = end[0] - mid[0], dy = end[1] - mid[1], dz = end[2] - mid[2];
-        const dl = Math.hypot(dx, dy, dz) || 1;
-        twigs.push({ end, dir: [dx / dl, dy / dl, dz / dl], ti: Math.floor(R() * 4) % 4 });
-      }
-      const trunkTop = [x + .33 * s, baseY + 1.82 * s, z];
-      const limbs = [
-        [[x + .95 * s, baseY + 2.02 * s, z + .12 * s], [x + 1.55 * s, baseY + 2.16 * s, z + .18 * s], 22, .3],
-        [[x + .68 * s, baseY + 2.12 * s, z - .28 * s], [x + 1.08 * s, baseY + 2.4 * s, z - .5 * s], 18, .26],
-        [[x + .52 * s, baseY + 2.06 * s, z + .4 * s], [x + .98 * s, baseY + 2.2 * s, z + .72 * s], 18, .26],
-        [[x - .42 * s, baseY + 1.84 * s, z - .08 * s], [x - .98 * s, baseY + 2.0 * s, z - .18 * s], 18, .26],
-        [[x + .3 * s, baseY + 2.18 * s, z - .05 * s], [x + .36 * s, baseY + 2.62 * s, z - .1 * s], 18, .22],
-      ];
-      for (const [elb, end, cnt, spread] of limbs) {
-        tube([trunkTop, elb, end], [.05 * s, .032 * s, .013 * s], bark, 7);
-        for (let t = 0; t < cnt; t++) {
-          const u = .3 + R() * .7;
-          const base = u < .5
-            ? [trunkTop[0] + (elb[0] - trunkTop[0]) * u * 2,
-               trunkTop[1] + (elb[1] - trunkTop[1]) * u * 2,
-               trunkTop[2] + (elb[2] - trunkTop[2]) * u * 2]
-            : [elb[0] + (end[0] - elb[0]) * (u - .5) * 2,
-               elb[1] + (end[1] - elb[1]) * (u - .5) * 2,
-               elb[2] + (end[2] - elb[2]) * (u - .5) * 2];
-          addTwig(base, end, spread);
+      function curveTube(pts, radii, col, seg, rug, nSeg) {
+        const P2 = [], RR = [];
+        for (let i = 0; i <= nSeg; i++) {
+          const t = i / nSeg;
+          P2.push(crP(pts, t));
+          const f = t * (radii.length - 1), si = Math.min(Math.floor(f), radii.length - 2), su = f - si;
+          RR.push((radii[si] + (radii[si + 1] - radii[si]) * su) * s);
         }
+        hb.tube(P2.map(p => V(p[0], p[1], p[2])), RR, col, seg, rug);
       }
-      hb.kind = 5;
-      hb.root = P(X + x, baseY, z);
+      // Trunk: gnarled S with an east knee low down, swaying back as it
+      // rises (Am's s[] spine), base radius .335 tapering to .048.
+      const trunk = [Pt(0, -.08, 0), Pt(.05, .4, .03), Pt(.18, 1.0, .05), Pt(.15, 1.6, .02),
+                     Pt(-.03, 2.2, -.07), Pt(.09, 2.8, -.17), Pt(-.11, 3.3, -.3), Pt(-.26, 3.75, -.43)];
+      curveTube(trunk, [.335, .315, .265, .21, .165, .125, .09, .048], bark, 18, .13, 36);
+      // Spiral root flares hugging the lower trunk (Am's 9-root loop).
+      const rootCols = [C(0x66492f), C(0x4a3823), C(0x5d4630)];
+      for (let k = 0; k < 9; k++) {
+        const a = k * Math.PI * 2 / 9 + seedOff;
+        const rp = trunk.slice(0, 6).map((p, i) => {
+          const off = .30 * (1 - i * .11) * s, ang = a + i * .4;
+          return [p[0] + Math.cos(ang) * off, p[1], p[2] + Math.sin(ang) * off];
+        });
+        curveTube(rp, [.095, .07, .048, .03, .016, .007], rootCols[k % 3], 7, .2, 26);
+      }
+      // Ground roots crawling out over the soil toward the base rocks.
+      for (const [dx, dz, rl] of [[-.85, -.5, .95], [1.0, -.25, .8], [-.35, .9, .85], [.8, .65, .9], [-1.05, .3, .75]]) {
+        const ex = x + dx * rl * s, ez = z + dz * rl * s;
+        const mx2 = x + dx * rl * .5 * s, mz2 = z + dz * rl * .5 * s;
+        curveTube([[x, baseY + .18 * s, z],
+                   [mx2, gradedGroundY(mx2, mz2) + .06, mz2],
+                   [ex, gradedGroundY(ex, ez) - .03, ez]],
+          [.075, .04, .012], darkBark, 7, .18, 10);
+      }
+      // Primary limbs from five different trunk heights, then secondaries
+      // diverging from the outer half of each primary.
+      const prims = [
+        [Pt(.15, 1.6, .02), Pt(-.7, 2.1, .4), Pt(-2.0, 2.7, .95)],
+        [Pt(-.03, 2.2, -.07), Pt(-.95, 2.8, -.55), Pt(-2.25, 3.4, -1.05)],
+        [Pt(.14, 2.45, .05), Pt(1.2, 2.9, .9), Pt(2.15, 3.2, 1.9)],
+        [Pt(.09, 2.8, -.17), Pt(1.45, 3.25, .08), Pt(2.75, 3.5, .42)],
+        [Pt(-.11, 3.3, -.3), Pt(.02, 3.9, -1.15), Pt(.5, 4.4, -1.95)],
+        [Pt(-.11, 3.3, -.3), Pt(-1.05, 3.8, -.95), Pt(-1.9, 4.3, -1.45)],
+        [Pt(-.26, 3.75, -.43), Pt(-.5, 4.05, -.7), Pt(-.15, 4.5, -.95)],
+      ];
+      const primR = [[.11, .072, .03], [.105, .068, .028], [.10, .064, .026], [.115, .07, .028],
+                     [.09, .055, .022], [.085, .052, .02], [.07, .042, .018]];
+      for (let i = 0; i < prims.length; i++)
+        curveTube(prims[i], primR[i], bark, 12, .09, 24);
+      const secs = [
+        [[-1.35, 2.42, .66], [-1.8, 2.85, 1.05], [-2.35, 3.12, 1.48]],
+        [[-1.6, 3.15, -.8], [-2.05, 3.52, -1.05], [-2.55, 3.8, -1.38]],
+        [[1.65, 3.08, 1.38], [2.08, 3.28, 1.8], [2.32, 3.48, 2.22]],
+        [[2.05, 3.42, .28], [2.5, 3.68, .58], [2.92, 3.88, .88]],
+        [[.28, 4.2, -1.55], [.72, 4.52, -1.88], [1.15, 4.72, -2.2]],
+        [[-1.45, 4.08, -1.25], [-1.85, 4.42, -1.58], [-2.25, 4.66, -1.95]],
+        [[-.35, 4.24, -.8], [-.72, 4.52, -1.12], [-1.02, 4.72, -1.55]],
+      ];
+      for (const sp of secs)
+        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .03, .012], bark, 10, .07, 18);
+      // Blossom palettes: reference pinks with deep-pink foci.
       const tones = [C(0xf9c3d4), C(0xf6a8c1), C(0xfde0e9), C(0xf293b5)];
       const darks = [C(0xef8fb4), C(0xe573a4), C(0xf6b1c9), C(0xec6fa0)];
-      const CC = [x + .35 * s, baseY + 2.28 * s, z + .05 * s];
-      const RR2 = [1.6 * s, .66 * s, 1.0 * s];
-      for (const tw of twigs) {
-        const ang0 = R() * Math.PI * 2;
-        for (let j = 0; j < 8; j++) {
-          const ang = ang0 + j * 2.4;
-          for (let m = 0; m < 6; m++) {
-            let fx = tw.dir[0] * (.7 + R() * .85) + Math.cos(ang) * (.42 + R() * .55) + (R() - .5) * .3;
-            let fy = tw.dir[1] * (.7 + R() * .85) + (-.12 + R() * .7);
-            let fz = tw.dir[2] * (.7 + R() * .85) + Math.sin(ang) * (.42 + R() * .55) + (R() - .5) * .3;
-            const fl = Math.hypot(fx, fy, fz) || 1; fx /= fl; fy /= fl; fz /= fl;
-            const len = (.15 + R() * .08) * s;
-            const along = len * (.06 + R() * .5);
-            let px = tw.end[0] + fx * along, py = tw.end[1] + fy * along, pz = tw.end[2] + fz * along;
-            const ex = (px - CC[0]) / RR2[0], ey = (py - CC[1]) / RR2[1], ez = (pz - CC[2]) / RR2[2];
-            const ed = Math.sqrt(ex * ex + ey * ey + ez * ez);
-            if (ed > 1) { px = CC[0] + (px - CC[0]) / ed; py = CC[1] + (py - CC[1]) / ed; pz = CC[2] + (pz - CC[2]) / ed; }
-            let sx = -fz, sz = fx;
-            const sl = Math.hypot(sx, sz);
-            if (sl < 1e-4) { sx = 1; sz = 0; } else { sx /= sl; sz /= sl; }
-            const hw = len * (.2 + R() * .09);
-            const bright = .95 + R() * .1;
-            hb.leaf(P(X + px, py, pz),
-              P(fx * len, fy * len, fz * len),
-              P(sx * hw, (R() - .5) * .3 * hw, sz * hw),
-              sc(darks[tw.ti], bright), sc(tones[tw.ti], bright), .014 + R() * .018);
+      const deepTones = [C(0xd6336c), C(0xf06ba0), C(0xe7548c), C(0xd6336c)];
+      const pale = C(0xfff1f4);
+      // Am's u(): drooping mid-branch, then arcing twigs to individual
+      // tips, six golden-angle leaf sprays at each twig's far end.
+      function cluster(base, tip, spread, droop, depth, cnt, M, toneIdx) {
+        const a0 = R() * Math.PI * 2;
+        const cen = [base[0] + (tip[0] - base[0]) * .55 + Math.cos(a0) * .16 * s,
+                     base[1] + (tip[1] - base[1]) * .55 - droop * .46 * s,
+                     base[2] + (tip[2] - base[2]) * .55 + Math.sin(a0) * .16 * s];
+        curveTube([base, cen, tip], [spread * .065, .03, .011], bark, 6, .06, 8);
+        const tone = tones[toneIdx % 4], dark = darks[toneIdx % 4];
+        for (let tc = 0; tc < cnt; tc++) {
+          const L = R() * Math.PI * 2, S = Math.sqrt(R());
+          const ox = Math.cos(L) * spread * s * S, oz = Math.sin(L) * depth * s * S;
+          const oy = ((R() * 1.82 - .74) - S * .43) * droop * s + ox * .13;
+          const I = [tip[0] + ox, tip[1] + oy, tip[2] + oz];
+          const mid = [cen[0] + (I[0] - cen[0]) * .53 - Math.cos(L) * droop * .23 * s,
+                       cen[1] + (I[1] - cen[1]) * .53 + .04 * s,
+                       cen[2] + (I[2] - cen[2]) * .53 - Math.sin(L) * droop * .23 * s];
+          hb.kind = 0;
+          curveTube([cen, mid, I], [M * .105, M * .08, M * .02], sc(bark, 1.12), 4, .03, 6);
+          const deep = R() < .16;
+          let bright = deep ? sc(deepTones[toneIdx % 4], .95 + R() * .2) : sc(tone, .92 + R() * .3);
+          if (oy > 0) bright = mixCol(bright, pale, Math.min(.3, oy * 1.4));
+          const baseCol = sc(deep ? deepTones[toneIdx % 4] : dark, .9 + R() * .2);
+          hb.kind = 5;
+          let U = R() * Math.PI * 2;
+          for (let j = 0; j < 6; j++) {
+            U += 2.4;
+            const fh = M * s * (.64 + R() * 1.3), fy = M * s * (R() * 2.04 - .46);
+            const F = [Math.cos(U) * fh, fy, Math.sin(U) * fh];
+            for (let m = 0; m < 6; m++) {
+              const along = .05 + R() * .95;
+              const px = I[0] + F[0] * along, py = I[1] + F[1] * along, pz = I[2] + F[2] * along;
+              const len = M * s * (.57 + R() * .67);
+              const xa = R() * Math.PI * 2, hr = (R() * 1.13 - .36) * len;
+              const dir = [Math.cos(xa) * hr + F[0] * .12, len + F[1] * .12, Math.sin(xa) * hr + F[2] * .12];
+              const hw2 = (R() * .42 - .21) * len;
+              const wid = [Math.cos(xa + 1.57) * hw2, len * (.17 + R() * .15), Math.sin(xa + 1.57) * hw2];
+              hb.leaf(P(X + px, py, pz), P(dir[0], dir[1], dir[2]), P(wid[0], wid[1], wid[2]),
+                baseCol, bright, len * (.07 + R() * .16));
+            }
+          }
+          if (R() < .1) {
+            hb.kind = 0;
+            const r = M * s * (.2 + R() * .12);
+            ball(I[0], I[1] + .015 * s, I[2], r, r * .7, r, deepTones[toneIdx % 3], 7);
           }
         }
+        hb.kind = 0;
       }
-      for (const tw of twigs) {
-        if (R() < .45) continue;
-        const r = (.035 + R() * .03) * s;
-        ball(tw.end[0], tw.end[1] + .02 * s, tw.end[2], r, r * .72, r, C(R() < .25 ? 0xd6336c : 0xf06ba0), 7);
+      function extTip(pts, amt) {
+        const a = crP(pts, .82), b = pts[pts.length - 1];
+        return [b[0] + (b[0] - a[0]) * amt, b[1] + (b[1] - a[1]) * amt + .06 * s, b[2] + (b[2] - a[2]) * amt];
       }
+      for (let i = 0; i < prims.length; i++) {
+        const p = prims[i];
+        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 46, .15, i);
+        const mt = crP(p, .66);
+        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 24, .12, i + 2);
+        const mt2 = crP(p, .8);
+        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 18, .11, i + 1);
+      }
+      for (let i = 0; i < secs.length; i++) {
+        const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
+        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 32, .13, i + 1);
+      }
+      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 36, .135, 1);
+      // Vivid pink grass tufts among the base rocks, as in the reference.
       hb.kind = 0;
-      hb.root = P(0, 0, 0);
       const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
-      for (let k = 0; k < 13; k++) {
-        const a = R() * Math.PI * 2, rr = (.35 + R() * .55) * s;
+      for (let k = 0; k < 16; k++) {
+        const a = R() * Math.PI * 2, rr = (.45 + R() * .75) * s;
         const bx = x + Math.cos(a) * rr, bz = z + Math.sin(a) * rr * .8 + .18 * s;
         const by = gradedGroundY(bx, bz);
+        if (by < .1) continue;
         const col = tuftCols[Math.floor(R() * 3) % 3];
         for (let q = 0; q < 7; q++) {
           const aa = q * .9 + R() * .5, lean = (.1 + R() * .16) * s, hh = (.2 + R() * .16) * s;
-          tube([[bx, by - .02, bz],
-                [bx + Math.cos(aa) * lean * .5, by + hh * .6, bz + Math.sin(aa) * lean * .5],
-                [bx + Math.cos(aa) * lean, by + hh, bz + Math.sin(aa) * lean]],
-            [.011 * s, .007 * s, .0015 * s], col, 4);
+          curveTube([[bx, by - .02, bz],
+                     [bx + Math.cos(aa) * lean * .5, by + hh * .6, bz + Math.sin(aa) * lean * .5],
+                     [bx + Math.cos(aa) * lean, by + hh, bz + Math.sin(aa) * lean]],
+            [.012, .008, .0015], col, 4, .02, 4);
         }
       }
+      hb.kind = 0;
+      hb.root = P(0, 0, 0);
       delay(0);
     }
-    sakura(6.5, 3.85, gradedGroundY(6.5, 3.85), 1.15, 5);
+    sakura(6.35, 3.8, gradedGroundY(6.35, 3.8), 1, 5);
 
     // ---- lived-in details: veranda pots, firewood, bamboo blinds ----
     delay(0);
@@ -1620,16 +1688,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for(const [mx,my,mz] of [[.62,1.03,3.00],[3.05,1.03,3.00],[-4.30,1.03,2.38],[-2.90,1.03,2.38],[3.22,1.03,-1.20],[3.22,1.03,.55],[-2.62,.85,-1.45]])
       ball(mx,my,mz,.10,.055,.075,C(0x67784f),8);
     delay(0);
-    // maple leaves drifting down beside the east garden tree
-    hb.kind=5;
-    for(let i=0;i<10;i++) {
-      const px=3.4+rnd(i*5.1+7)*2.0, pz=2.6+rnd(i*7.7+13)*2.0, py=1.4+rnd(i*9.3+3)*2.2;
-      const dx=(rnd(i*4.3+11)-.5)*.19, dz=(rnd(i*6.1+5)-.5)*.19;
-      hb.root=P(X+px,py,pz);
-      hb.leaf(P(X+px,py,pz), P(dx,-.10,dz), P(.03,(rnd(i*2.9+1)-.5)*.02,.03),
-        i%2?C(0xd97b36):C(0xe0a458), i%2?C(0xe0a458):C(0xc65a2e), .02);
-    }
-    hb.kind=0; hb.root=P(0,0,0);
     const houseMesh = hb.mesh(material);
     enlargeIsland(houseMesh.geometry);
     scene.add(houseMesh);
@@ -1724,7 +1782,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // ---- east garden path to the back fishing yard ----
   // route: dry garden east edge -> east side, clear of the plaster wall,
-  // the east door steps and both maples -> west along the front of the
+  // the east door steps and the east maple site -> west along the front of the
   // feature rock at (4.2,-4.6) -> through the north fence gate -> to the
   // fishing dock head in the clear gap of the back shore. The west and
   // north-west approaches are blocked by placed rocks and the terrace
