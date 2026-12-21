@@ -4267,16 +4267,61 @@ void main(){
   vec3 nocturne=color*vec3(.281,.419,.559)+vec3(.023,.035,.072);
   nocturne+=vec3(.079,.127,.158)*max(0.,ndl)*sunlit;
   color=mix(color,nocturne,night);
-  // The spill from the open pavilion follows its beams, the stone plinth
-  // and surrounding leaves. It is also drawn in the reflected camera pass.
+  // Lamp spill: warm light pools around every lit lantern — the island-1
+  // pavilion, the bridge street lanterns and island 2's house, path and
+  // dock lanterns. Centres are world lamp positions minus pavilionCenter.
   float lamp=smoothstep(.035,.94,night+.45*dusk+.12*cloud);
-  vec3 local=hall-vec3(0.,.71,0.);
-  float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)
-           *(1.-smoothstep(.61,.92,local.y));
-  float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
   vec3 amber=vec3(1.,.493,.149);
-  color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
-  color+=amber*lamp*exp(-.34*dot(local,local))*.115;
+  { vec3 local=hall-vec3(0.00,0.71,0.00);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(19.94,-0.22,-0.26);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(22.68,0.05,5.26);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(19.82,-0.04,-1.33);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(18.46,-0.18,6.21);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(20.03,-0.63,8.35);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(22.14,-0.94,-5.18);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(21.91,-0.74,-11.10);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(5.67,-0.79,2.57);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(12.57,-0.49,2.57);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
   vec3 hot=max(vec3(0.),color-.74);
   color=min(color,vec3(.74))+hot/(1.+2.4*hot);
   // Use spare alpha in the resolved main view for leaf sample coverage.
@@ -5908,6 +5953,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       delay(0);
       box(x,baseY+.025,z,.20,.03,.20,dark);
       box(x,baseY+.195,z,.16,.26,.16,paperWarm);
+      box(x,baseY+.195,z,.175,.018,.175,dark);
       for(const dx of [-.085,.085]) for(const dz of [-.085,.085])
         box(x+dx,baseY+.195,z+dz,.025,.30,.025,dark);
       box(x,baseY+.365,z,.23,.035,.23,dark);
@@ -6099,9 +6145,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     rockQn(hb, point(X+.82,.80,4.38), {x:.42,y:.30,z:.38}, .7, 10527379, .2, 3);
     rockQn(hb, point(X+1.24,.80,4.55), {x:.26,y:.20,z:.26}, 2.4, 8947064, .2, 3);
     rockQn(hb, point(X+1.22,.80,3.90), {x:.24,y:.18,z:.24}, 1.8, 10064258, .2, 3);
-    // dry stream channel of darker gravel, rain basin out to the shore
-    for(const [gx,gz,gw,gd] of [[3.35,3.85,.55,.34],[2.90,4.00,.62,.36],[2.50,4.25,.58,.34],[2.15,4.55,.52,.32],[1.85,4.85,.48,.30],[1.55,5.10,.44,.28]])
-      ball(gx,.82,gz,gw+.07,.07,gd+.04,C(0x84755c),10);
     // raked furrows across the gravel
     for(let fz=3.78;fz<4.55;fz+=.155) box(1.9,.832,fz,2.86,.02,.055,C(0x9c8f74));
     // moss tucked at the rock bases
@@ -6123,38 +6166,39 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     delay(0);
     ball(3.45,basinY+.155,3.8,.18,.02,.18,water,14);
 
-    // ---- lanterns: red pole lanterns (photo) and stone lanterns ----
-    function redLantern(x,z,baseY) {
-      delay(0);
-      box(x,baseY+.50,z,.07,1.0,.07,dark);
-      box(x,baseY+.15,z,.20,.05,.20,dark);
-      box(x,baseY+.78,z,.30,.05,.30,dark);
-      box(x,baseY+.90,z,.24,.20,.24,C(0xb23a26));
-      box(x,baseY+1.02,z,.30,.05,.30,dark);
-      ball(x,baseY+1.09,z,.035,.035,.035,brass,8);
-    }
-    redLantern(-2.42,-1.28,.83);
-    redLantern(1.38,-1.28,.83);
-    redLantern(.60,3.48,1.06);
-    redLantern(3.12,3.48,1.06);
-    redLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
-    redLantern(-.55,4.62,gradedGroundY(-.55,4.62));
-    function stoneLanternHb(x,z,baseY) {
+    // ---- lanterns: traditional stone tōrō (kasuga-gata) after the bridge
+    // street lanterns: base, shaft, platform, lattice firebox with a warm
+    // paper core, tiered cap and jewel. Stone parts take finish 3 and the
+    // glowing core finish 0, exactly like the bridge lanterns.
+    function toroLantern(x,z,baseY) {
       delay(3);
-      box(x,baseY+.04,z,.34,.08,.34,stoneC);
-      box(x,baseY+.13,z,.26,.07,.26,stonePale);
+      box(x,baseY+.09,z,.36,.18,.36,stoneC);
+      box(x,baseY+.20,z,.27,.05,.27,stonePale);
+      line(x,baseY+.22,z,x,baseY+.72,z,.075,stoneC);
+      box(x,baseY+.76,z,.32,.07,.32,stoneC);
+      box(x,baseY+.83,z,.27,.04,.27,dark);
       delay(0);
-      line(x,baseY+.16,z,x,baseY+.48,z,.07,stoneC);
-      box(x,baseY+.52,z,.36,.06,.36,stoneC);
-      box(x,baseY+.67,z,.22,.22,.22,paperWarm);
-      for(const dx of [-.115,.115]) for(const dz of [-.115,.115])
-        box(x+dx,baseY+.67,z+dz,.025,.26,.025,dark);
-      box(x,baseY+.81,z,.38,.06,.38,stoneC);
-      ball(x,baseY+.89,z,.07,.06,.07,stonePale,10);
+      box(x,baseY+.97,z,.20,.22,.20,paperWarm);
+      delay(3);
+      for(const dx of [-.105,.105]) for(const dz of [-.105,.105])
+        box(x+dx,baseY+.97,z+dz,.04,.25,.04,dark);
+      for(const dz of [-1,1]) for(const ox of [-.055,.055])
+        box(x+ox,baseY+.97,z+dz*.108,.028,.22,.018,dark);
+      for(const dx of [-1,1]) for(const oz of [-.055,.055])
+        box(x+dx*.108,baseY+.97,z+oz,.018,.22,.028,dark);
+      box(x,baseY+1.10,z,.28,.04,.28,dark);
+      box(x,baseY+1.18,z,.44,.07,.44,stoneC);
+      box(x,baseY+1.25,z,.30,.06,.30,stonePale);
+      ball(x,baseY+1.34,z,.075,.09,.075,stoneC,8);
+      delay(0);
     }
-    stoneLanternHb(-1.85,.95,.83);
-    stoneLanternHb(.95,-.5,.83);
-    stoneLanternHb(-.55,4.05,gradedGroundY(-.55,4.05));
+    toroLantern(-2.42,-1.28,.83);
+    toroLantern(1.38,-1.28,.83);
+    toroLantern(.60,3.48,1.06);
+    toroLantern(3.12,3.48,1.06);
+    toroLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
+    toroLantern(-1.85,.95,.83);
+    toroLantern(.95,-.5,.83);
 
     // ---- courtyard: tsukubai basin, flower vases, corner trees ----
     // tsukubai water basin in the gravel court
@@ -6499,15 +6543,22 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
   // lattice, wide cap and jewel. Their warm pigment follows the garden light.
   function stoneLantern(x,z,y) {
-    box(x,y+.05,z,.44,.10,.44,darkStone);
-    box(x,y+.13,z,.34,.07,.34,stone);
-    line(x,y+.16,z,x,y+.59,z,.095,stone);
-    box(x,y+.61,z,.38,.08,.38,darkStone);
-    box(x,y+.79,z,.28,.29,.28,lantern);
-    for(const dx of [-.145,.145]) for(const dz of [-.145,.145]) line(x+dx,y+.64,z+dz,x+dx,y+.94,z+dz,.018,darkStone);
-    for(const dz of [-.15,.15]) box(x,y+.78,z+dz,.3,.025,.025,darkStone);
-    box(x,y+.98,z,.47,.075,.47,darkStone);
-    ball(x,y+1.055,z,.09,.085,.09,stone);
+    box(x,y+.09,z,.36,.18,.36,stone);
+    box(x,y+.20,z,.27,.05,.27,stone);
+    line(x,y+.22,z,x,y+.72,z,.075,stone);
+    box(x,y+.76,z,.32,.07,.32,stone);
+    box(x,y+.83,z,.27,.04,.27,darkStone);
+    box(x,y+.97,z,.20,.22,.20,lantern);
+    for(const dx of [-.105,.105]) for(const dz of [-.105,.105])
+      box(x+dx,y+.97,z+dz,.04,.25,.04,darkStone);
+    for(const dz of [-1,1]) for(const ox of [-.055,.055])
+      box(x+ox,y+.97,z+dz*.108,.028,.22,.018,darkStone);
+    for(const dx of [-1,1]) for(const oz of [-.055,.055])
+      box(x+dx*.108,y+.97,z+oz,.018,.22,.028,darkStone);
+    box(x,y+1.10,z,.28,.04,.28,darkStone);
+    box(x,y+1.18,z,.44,.07,.44,stone);
+    box(x,y+1.25,z,.30,.06,.30,darkStone);
+    ball(x,y+1.34,z,.075,.09,.075,stone,8);
   }
   for(const [lx,lz] of [[-1.78,4.30],[-0.42,6.15]])
     stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
@@ -6549,13 +6600,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     line(x,-.35,z,x,.52,z,.075,timberDark);
     ball(x,.53,z,.105,.045,.105,timberLight);
   }
-  // post lanterns at the dock head and the landing corners
-  for(const [x,z,by] of [[.55,-5.60,gradedGroundY(.55,-5.60)],[2.25,-5.45,gradedGroundY(2.25,-5.45)],[.10,-10.62,.302],[2.30,-10.62,.302]]) {
-    box(x,by+.50,z,.07,1.0,.07,timberDark);
-    box(x,by+.90,z,.24,.20,.24,C(0xb23a26));
-    box(x,by+1.02,z,.30,.05,.30,timberDark);
-    ball(x,by+1.09,z,.035,.035,.035,C(0xc38f54),8);
-  }
+  // stone tōrō at the dock head and the landing corners
+  for(const [x,z,by] of [[.55,-5.60,gradedGroundY(.55,-5.60)],[2.25,-5.45,gradedGroundY(2.25,-5.45)],[.10,-10.62,.302],[2.30,-10.62,.302]])
+    stoneLantern(x,z,by);
   // benches: two on the landing facing the water, one in the yard
   for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.30,-4.60,gradedGroundY(1.30,-4.60)]]) {
     box(bx2,by+.30,bz2,1.15,.06,.34,timberLight);
