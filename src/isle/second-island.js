@@ -1088,24 +1088,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     stoneLanternHb(-.55,4.05,gradedGroundY(-.55,4.05));
 
     // ---- courtyard: tsukubai basin, flower vases, corner trees ----
-    function pine(x,z,baseY,s,lean) {
-      delay(0);
-      const bark=C(0x5a4632);
-      tube([[x,baseY,z],[x+.06*lean*s,baseY+.65*s,z+.03*s],[x+.16*lean*s,baseY+1.15*s,z-.02*s],[x+.22*lean*s,baseY+1.5*s,z+.04*s]],
-        [.07*s,.055*s,.04*s,.025*s],bark,8);
-      line(x+.14*s,baseY+1.05*s,z, x-.28*s,baseY+1.28*s,z+.18*s,.022*s,bark);
-      line(x+.18*s,baseY+1.25*s,z, x+.38*lean*s,baseY+1.44*s,z-.14*s,.02*s,bark);
-      const pads=[[x-.28*s,baseY+1.32*s,z+.18*s,.40,.13,.33,C(0x3f5c36)],
-                  [x+.38*lean*s,baseY+1.47*s,z-.14*s,.36,.12,.30,C(0x4a663f)],
-                  [x+.18*lean*s,baseY+1.58*s,z+.05*s,.42,.13,.35,C(0x3f5c36)],
-                  [x-.08*s,baseY+1.45*s,z-.26*s,.32,.11,.27,C(0x556f45)]];
-      for(const [px,py,pz,pw,ph,pd,pc] of pads) {
-        ball(px,py,pz,pw,ph,pd,pc,10);
-        ball(px-pw*.32,py+ph*.35,pz+pd*.18,pw*.55,ph*.8,pd*.55,pc,10);
-        ball(px+pw*.30,py-ph*.25,pz-pd*.14,pw*.5,ph*.75,pd*.5,pc,10);
-      }
-    }
-    pine(-5.5,-0.6,gradedGroundY(-5.5,-0.6),1.05,.6);
     // tsukubai water basin in the gravel court
     delay(3);
     ball(-1.65,.88,-.55,.30,.16,.30,stoneC,14);
