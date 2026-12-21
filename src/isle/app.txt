@@ -4322,6 +4322,26 @@ void main(){
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(19.24,-0.02,5.05);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(16.63,-0.10,5.57);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(21.85,-0.10,5.57);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(15.65,-0.10,4.41);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
   vec3 hot=max(vec3(0.),color-.74);
   color=min(color,vec3(.74))+hot/(1.+2.4*hot);
   // Use spare alpha in the resolved main view for leaf sample coverage.
@@ -6172,33 +6192,96 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // glowing core finish 0, exactly like the bridge lanterns.
     function toroLantern(x,z,baseY) {
       delay(3);
-      box(x,baseY+.09,z,.36,.18,.36,stoneC);
-      box(x,baseY+.20,z,.27,.05,.27,stonePale);
-      line(x,baseY+.22,z,x,baseY+.72,z,.075,stoneC);
-      box(x,baseY+.76,z,.32,.07,.32,stoneC);
-      box(x,baseY+.83,z,.27,.04,.27,dark);
+      tube([[x,baseY,z],[x,baseY+.13,z]],[.335,.315],stoneC,8);
+      tube([[x,baseY+.13,z],[x,baseY+.24,z]],[.295,.265],stonePale,8);
+      tube([[x,baseY+.24,z],[x,baseY+.30,z],[x,baseY+.38,z]],[.235,.225,.20],stoneC,14);
+      tube([[x,baseY+.38,z],[x,baseY+.82,z]],[.115,.105],stoneC,14);
+      tube([[x,baseY+.56,z],[x,baseY+.62,z]],[.13,.13],brass,14);
+      tube([[x,baseY+.82,z],[x,baseY+.88,z],[x,baseY+.93,z]],[.30,.315,.27],stonePale,16);
+      box(x,baseY+.955,z,.30,.05,.30,dark);
       delay(0);
-      box(x,baseY+.97,z,.20,.22,.20,paperWarm);
+      box(x,baseY+1.08,z,.20,.24,.20,paperWarm);
       delay(3);
       for(const dx of [-.105,.105]) for(const dz of [-.105,.105])
-        box(x+dx,baseY+.97,z+dz,.04,.25,.04,dark);
+        box(x+dx,baseY+1.08,z+dz,.04,.27,.04,dark);
       for(const dz of [-1,1]) for(const ox of [-.055,.055])
-        box(x+ox,baseY+.97,z+dz*.108,.028,.22,.018,dark);
+        box(x+ox,baseY+1.08,z+dz*.108,.028,.24,.018,dark);
       for(const dx of [-1,1]) for(const oz of [-.055,.055])
-        box(x+dx*.108,baseY+.97,z+oz,.018,.22,.028,dark);
-      box(x,baseY+1.10,z,.28,.04,.28,dark);
-      box(x,baseY+1.18,z,.44,.07,.44,stoneC);
-      box(x,baseY+1.25,z,.30,.06,.30,stonePale);
-      ball(x,baseY+1.34,z,.075,.09,.075,stoneC,8);
+        box(x+dx*.108,baseY+1.08,z+oz,.018,.24,.028,dark);
+      box(x,baseY+1.21,z,.32,.045,.32,dark);
+      hipRoof(x,z,.43,.43,baseY+1.24,baseY+1.54,.09,.06,.15,.15,false,slateRoof);
+      delay(4);
+      ball(x,baseY+1.58,z,.05,.06,.05,brass,10);
+      tube([[x,baseY+1.60,z],[x,baseY+1.75,z]],[.035,.004],brass,10);
       delay(0);
     }
     toroLantern(-2.42,-1.28,.83);
     toroLantern(1.38,-1.28,.83);
-    toroLantern(.60,3.48,1.06);
-    toroLantern(3.12,3.48,1.06);
+    toroLantern(.82,3.00,1.02);
+    toroLantern(2.88,3.00,1.02);
     toroLantern(-4.20,2.75,gradedGroundY(-4.2,2.75));
     toroLantern(-1.85,.95,.83);
     toroLantern(.95,-.5,.83);
+    toroLantern(-1.78,4.30,gradedGroundY(-1.78,4.30)-.03);
+    toroLantern(-0.42,6.15,gradedGroundY(-0.42,6.15)-.03);
+    toroLantern(.55,-5.60,gradedGroundY(.55,-5.60));
+    toroLantern(2.25,-5.45,gradedGroundY(2.25,-5.45));
+    toroLantern(.10,-10.62,.302);
+    toroLantern(2.30,-10.62,.302);
+
+    // ---- front gate: ryōbu torii with tiled hip roof at the courtyard's
+    // south exit, where the straight path to the front dock begins. The
+    // terrace is widened here to make place for it; everything else stays.
+    function shrineLantern(x,z,baseY) {
+      delay(3);
+      box(x,baseY+.14,z,.58,.28,.58,stoneC);
+      box(x,baseY+.33,z,.48,.10,.48,stonePale);
+      delay(0);
+      box(x,baseY+.62,z,.40,.48,.40,verm);
+      box(x,baseY+.62,z+.21,.26,.30,.03,paperWarm);
+      box(x,baseY+.62,z-.21,.26,.30,.03,paperWarm);
+      box(x+.21,baseY+.62,z,.03,.30,.26,paperWarm);
+      box(x-.21,baseY+.62,z,.03,.30,.26,paperWarm);
+      delay(3);
+      box(x,baseY+.88,z,.54,.07,.54,dark);
+      hipRoof(x,z,.42,.42,baseY+.92,baseY+1.24,.11,.05,.18,.18,false,slateRoof);
+      delay(4);
+      ball(x,baseY+1.28,z,.04,.055,.04,bronzeL,8);
+      tube([[x,baseY+1.30,z],[x,baseY+1.42,z]],[.03,.004],bronzeL,8);
+      delay(0);
+    }
+    delay(3);
+    box(-1.1,.75,3.05,5.2,.36,1.9,stoneC);              // widened terrace pad
+    box(-1.1,.84,4.05,5.2,.18,.26,stonePale);           // front step strip
+    const gatePillars = [[-2.4,3.35,.93],[0.2,3.35,.93],[-2.4,2.45,1.0],[0.2,2.45,1.0]];
+    for(const [gx,gz,gb] of gatePillars) {
+      tube([[gx,gb,gz],[gx,gb+.06,gz],[gx,gb+.12,gz],[gx,gb+.18,gz],[gx,gb+.24,gz]],[.30,.28,.24,.26,.22],stonePale,16);
+      tube([[gx,gb+.22,gz],[gx,gb+.30,gz]],[.205,.195],verm,16);
+    }
+    delay(1);
+    for(const [gx,gz,gb] of gatePillars) {
+      tube([[gx,gb+.26,gz],[gx,2.3,gz],[gx,3.1,gz],[gx,3.86,gz]],[.165,.158,.152,.145],verm,18);
+      tube([[gx,gb+.30,gz],[gx,gb+.40,gz]],[.17,.158],dark,18);
+      tube([[gx,3.76,gz],[gx,3.90,gz]],[.158,.148],dark,18);
+    }
+    delay(0);
+    box(-1.1,3.98,3.35,3.55,.32,.30,verm);              // shimaki, front + back
+    box(-1.1,3.98,2.45,3.55,.32,.30,verm);
+    for(const gx of [-2.4,0.2]) box(gx,3.98,2.90,.30,.32,1.20,verm);   // side beams
+    box(-1.1,3.42,3.35,3.30,.20,.22,verm);              // upper nuki lintels
+    box(-1.1,3.42,2.45,3.30,.20,.22,verm);
+    box(-1.1,3.08,3.35,3.45,.20,.22,redBr);             // lower nuki lintels
+    box(-1.1,3.08,2.45,3.45,.20,.22,redBr);
+    for(const gx of [-2.4,0.2]) box(gx,3.25,2.90,.22,.20,1.15,verm);   // side nuki
+    box(-1.1,3.66,3.53,.60,.62,.06,dark);               // gaku plaque
+    box(-1.1,3.66,3.575,.48,.50,.02,C(0x2e2a24));
+    ball(-1.1,3.86,3.60,.035,.035,.02,brass,8);
+    ball(-1.1,3.46,3.60,.035,.035,.02,brass,8);
+    hipRoof(-1.1,2.90,2.50,1.22,4.20,4.80,1.45,.20,2.25,.95,false,slateRoof);
+    ridgeOrnaments(-1.1,2.90,4.80,1.45,false);
+    shrineLantern(-3.35,3.75,.93);
+    shrineLantern(1.15,3.75,.93);
+    delay(0);
 
     // ---- courtyard: tsukubai basin, flower vases, corner trees ----
     // tsukubai water basin in the gravel court
@@ -6540,28 +6623,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   line(-1.85,1.28,9.80,-1.85,1.28,9.10,.03,timberDark);
   for(const oz of [-.12,.12])
     b.tube([V(-1.75,.34,9.45+oz),V(-1.89,.82,9.42+oz),V(-1.95,1.30,9.40+oz)],[.018,.015,.045],timberLight,8);
-  // Stone lanterns, assembled from base, stem, illuminated-looking chamber,
-  // lattice, wide cap and jewel. Their warm pigment follows the garden light.
-  function stoneLantern(x,z,y) {
-    box(x,y+.09,z,.36,.18,.36,stone);
-    box(x,y+.20,z,.27,.05,.27,stone);
-    line(x,y+.22,z,x,y+.72,z,.075,stone);
-    box(x,y+.76,z,.32,.07,.32,stone);
-    box(x,y+.83,z,.27,.04,.27,darkStone);
-    box(x,y+.97,z,.20,.22,.20,lantern);
-    for(const dx of [-.105,.105]) for(const dz of [-.105,.105])
-      box(x+dx,y+.97,z+dz,.04,.25,.04,darkStone);
-    for(const dz of [-1,1]) for(const ox of [-.055,.055])
-      box(x+ox,y+.97,z+dz*.108,.028,.22,.018,darkStone);
-    for(const dx of [-1,1]) for(const oz of [-.055,.055])
-      box(x+dx*.108,y+.97,z+oz,.018,.22,.028,darkStone);
-    box(x,y+1.10,z,.28,.04,.28,darkStone);
-    box(x,y+1.18,z,.44,.07,.44,stone);
-    box(x,y+1.25,z,.30,.06,.30,darkStone);
-    ball(x,y+1.34,z,.075,.09,.075,stone,8);
-  }
-  for(const [lx,lz] of [[-1.78,4.30],[-0.42,6.15]])
-    stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
 
 
   // ---- east garden path to the back fishing yard ----
@@ -6600,9 +6661,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     line(x,-.35,z,x,.52,z,.075,timberDark);
     ball(x,.53,z,.105,.045,.105,timberLight);
   }
-  // stone tōrō at the dock head and the landing corners
-  for(const [x,z,by] of [[.55,-5.60,gradedGroundY(.55,-5.60)],[2.25,-5.45,gradedGroundY(2.25,-5.45)],[.10,-10.62,.302],[2.30,-10.62,.302]])
-    stoneLantern(x,z,by);
   // benches: two on the landing facing the water, one in the yard
   for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.30,-4.60,gradedGroundY(1.30,-4.60)]]) {
     box(bx2,by+.30,bz2,1.15,.06,.34,timberLight);
