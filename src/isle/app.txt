@@ -6120,33 +6120,74 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     flowerVase(-0.35,0.62,.825,2);
     function maple(x,z,baseY,s,seedOff) {
       delay(0);
+      hb.kind=0;
       const bark=C(0x4c3a2e);
       tube([[x,baseY,z],[x+.08*s,baseY+.8*s,z],[x-.05*s,baseY+1.5*s,z+.05*s],[x+.08*s,baseY+1.95*s,z]],
         [.09*s,.07*s,.05*s,.03*s],bark,8);
-      const centres=[[x+.08*s,baseY+2.35*s,z]];
-      for(let k=0;k<5;k++) {
-        const a=k*1.256+seedOff;
-        const ex=x+Math.cos(a)*.62*s, ey=baseY+(2.15+(k%3)*.22)*s, ez=z+Math.sin(a)*.55*s;
-        centres.push([ex,ey,ez]);
-        line(x,baseY+1.5*s,z, ex,ey,ez,.022*s,bark);
-      }
+      let li=0;
+      const R=()=>rnd((li+=1)*7.31+seedOff*17.7);
       const tones=[C(0xc65a2e),C(0xd97b36),C(0xb23a26),C(0xe0a458)];
       const darks=[C(0xa34a28),C(0xbc622c),C(0x8e2f20),C(0xc98a44)];
+      const twigBark=sc(bark,1.15);
+      const twigs=[];
+      function addTwig(base,cen) {
+        const a=R()*Math.PI*2, b=(R()-.5)*1.5, rr=(.13+R()*.27)*s;
+        const end=[cen[0]+Math.cos(a)*Math.cos(b)*rr,
+                   cen[1]+Math.sin(b)*rr*.72,
+                   cen[2]+Math.sin(a)*Math.cos(b)*rr];
+        const mid=[base[0]+(end[0]-base[0])*.55+(R()-.5)*.05*s,
+                   base[1]+(end[1]-base[1])*.55+(.02+R()*.05)*s,
+                   base[2]+(end[2]-base[2])*.55+(R()-.5)*.05*s];
+        tube([base,mid,end],[.013*s,.0085*s,.0032*s],twigBark,5);
+        let dx=end[0]-mid[0], dy=end[1]-mid[1], dz=end[2]-mid[2];
+        const dl=Math.hypot(dx,dy,dz)||1;
+        twigs.push({end,dir:[dx/dl,dy/dl,dz/dl],ti:Math.floor(R()*4)%4});
+      }
+      const branchTop=[x,baseY+1.5*s,z];
+      const trunkTop=[x+.08*s,baseY+1.95*s,z];
+      const topCen=[x+.08*s,baseY+2.35*s,z];
+      for(let t=0;t<15;t++) addTwig(trunkTop,topCen);
+      for(let k=0;k<5;k++) {
+        const a=k*1.256+seedOff;
+        const cen=[x+Math.cos(a)*.62*s, baseY+(2.15+(k%3)*.22)*s, z+Math.sin(a)*.55*s];
+        const midB=[branchTop[0]+(cen[0]-branchTop[0])*.5,
+                    branchTop[1]+(cen[1]-branchTop[1])*.5+(.03+R()*.04)*s,
+                    branchTop[2]+(cen[2]-branchTop[2])*.5];
+        tube([branchTop,midB,cen],[.022*s,.016*s,.0095*s],bark,6);
+        for(let t=0;t<13;t++) {
+          const u=.30+R()*.5;
+          const base = u<.5
+            ? [branchTop[0]+(midB[0]-branchTop[0])*u*2, branchTop[1]+(midB[1]-branchTop[1])*u*2, branchTop[2]+(midB[2]-branchTop[2])*u*2]
+            : [midB[0]+(cen[0]-midB[0])*(u-.5)*2, midB[1]+(cen[1]-midB[1])*(u-.5)*2, midB[2]+(cen[2]-midB[2])*(u-.5)*2];
+          addTwig(base,cen);
+        }
+      }
+      // leaves clustered at twig ends in spiralled sprays (Am's c() recipe),
+      // same orange/yellow palette, finer and far denser than before
       hb.kind=5;
       hb.root=P(X+x,baseY,z);
-      let li=0;
-      for(const [ccx,ccy,ccz] of centres) {
-        for(let i=0;i<22;i++,li++) {
-          const a=rnd(li*7+seedOff*13)*Math.PI*2, b=(rnd(li*11+seedOff*7)-.5)*1.6;
-          const rr=(.10+rnd(li*13+seedOff*3)*.30)*s;
-          const px=ccx+Math.cos(a)*Math.cos(b)*rr;
-          const py=ccy+Math.sin(b)*rr*.7;
-          const pz=ccz+Math.sin(a)*Math.cos(b)*rr;
-          const ti=Math.floor(rnd(li*5+seedOff)*4)%4;
-          hb.leaf(P(X+px,py,pz),
-            P(Math.cos(a)*.24*s+(rnd(li*17+seedOff)-.5)*.14, .20*s+(rnd(li*19+seedOff)-.5)*.12, Math.sin(a)*.24*s+(rnd(li*23+seedOff)-.5)*.14),
-            P(-Math.sin(a)*.075*s,.03,Math.cos(a)*.075*s),
-            darks[ti],tones[ti],.03);
+      for(const tw of twigs) {
+        const ang0=R()*Math.PI*2;
+        for(let j=0;j<6;j++) {
+          const ang=ang0+j*2.4;
+          for(let m=0;m<5;m++) {
+            let fx=tw.dir[0]*(.75+R()*.8)+Math.cos(ang)*(.4+R()*.55)+(R()-.5)*.3;
+            let fy=tw.dir[1]*(.75+R()*.8)+(-.18+R()*.75);
+            let fz=tw.dir[2]*(.75+R()*.8)+Math.sin(ang)*(.4+R()*.55)+(R()-.5)*.3;
+            const fl=Math.hypot(fx,fy,fz)||1; fx/=fl; fy/=fl; fz/=fl;
+            const len=(.16+R()*.09)*s;
+            const along=len*(.06+R()*.5);
+            const px=tw.end[0]+fx*along, py=tw.end[1]+fy*along, pz=tw.end[2]+fz*along;
+            let sx=-fz, sz=fx;
+            const sl=Math.hypot(sx,sz);
+            if(sl<1e-4) { sx=1; sz=0; } else { sx/=sl; sz/=sl; }
+            const hw=len*(.20+R()*.09);
+            const bright=.95+R()*.10;
+            hb.leaf(P(X+px,py,pz),
+              P(fx*len,fy*len,fz*len),
+              P(sx*hw,(R()-.5)*.3*hw,sz*hw),
+              sc(darks[tw.ti],bright), sc(tones[tw.ti],bright), .016+R()*.02);
+          }
         }
       }
       hb.kind=0;
