@@ -309,6 +309,7 @@ export default function App() {
       setHudVisible: (v) => setHudVisible(v as boolean),
       resetView: () => resetView(),
       regrow: () => handleRef.current?.regrow(),
+      greet: () => handleRef.current?.greet?.(),
       capture: () => handleRef.current?.capture(),
     };
     window.__STAGE__ = {

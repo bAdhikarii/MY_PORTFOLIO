@@ -45,6 +45,8 @@ export interface KeeperEnv {
   koiStates?: THREE.Vector4[];
   /** Drop bait at a water point: nearby koi converge (fauna.attractAt). */
   attractFish?: (x: number, z: number) => void;
+  /** prefers-reduced-motion: calm the keeper (no breath bob, soft wave, seated chores). */
+  reducedMotion?: boolean;
   onWaterRipple?: (x: number, z: number, strength: number) => void;
 }
 
@@ -1120,6 +1122,7 @@ export function createKeeper(): KeeperApi {
   // Live koi from this frame's env (set in update): prey-aware fishing.
   let envKoiStates: THREE.Vector4[] | undefined;
   let envAttractFish: ((x: number, z: number) => void) | undefined;
+  let envReduced = false;
   let nextBaitT = 0;
   /**
    * Scales a timetable bite by how close the nearest real koi actually is to
@@ -1894,6 +1897,8 @@ export function createKeeper(): KeeperApi {
     // even if it is raining.
     if (daylight < 0.2) return "enter_house";
     if (rain > 0.45) return "shelter_rain";
+    // Reduced motion: stay seated on the veranda rather than patrolling.
+    if (envReduced) return "tea_break";
     if (lantern > 0.35) return choreIdx++ % 2 === 0 ? "light_lanterns" : "tea_break";
     const list = winter > 0.45 ? winterChores : dayChores;
     const c = list[choreIdx % list.length];
@@ -2048,9 +2053,11 @@ export function createKeeper(): KeeperApi {
     envSwans = env.swanStates;
     envKoiStates = env.koiStates;
     envAttractFish = env.attractFish;
+    envReduced = !!env.reducedMotion;
     syncRigMetrics();
     stateT += dt;
-    const breath = Math.sin(time * 1.45);
+    const breath = Math.sin(time * 1.45) * (envReduced ? 0 : 1);
+    const waveAmp = envReduced ? 0.07 : 0.22;
     const rainHuddle = clamp((rain - 0.1) * 1.2 + Math.max(0, wind - 1.1) * 0.4, 0, 1);
 
     // Gentle breeze on habitat props (fishing net & drying towels!)
@@ -2236,7 +2243,7 @@ export function createKeeper(): KeeperApi {
         tHeadY = clamp(lookYaw, -1.1, 1.1);
         tHeadX = -0.05 - skyUp;
         tArmRShX = -2.18;
-        tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.22;
+        tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * waveAmp;
         tArmRElX = -0.32;
       }
 
@@ -2254,7 +2261,7 @@ export function createKeeper(): KeeperApi {
       tHeadX = bow * 0.18 - skyUp;
       tHatX = bow * 0.08;
       tArmRShX = -2.28;
-      tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.22;
+      tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * waveAmp;
       tArmRElX = -0.32;
       applyDampedPose(dt, 10.5);
       keeperGroup.position.copy(kPos);
@@ -2330,7 +2337,7 @@ export function createKeeper(): KeeperApi {
       const rodFlex = tug < -0.1 ? -0.15 : 0;
       tTorsoX = 0.08 + rodFlex * 0.6;
       tArmRShX = greeting ? -2.18 : -0.82 + rodFlex;
-      tArmRShZ = greeting ? 0.34 + Math.sin(greetTimer * 7.2) * 0.22 : 0.14;
+      tArmRShZ = greeting ? 0.34 + Math.sin(greetTimer * 7.2) * waveAmp : 0.14;
       tArmRElX = greeting ? -0.32 : -0.45;
       tArmLShX = -0.7;
       tArmLShY = 0.25;
@@ -2877,7 +2884,7 @@ export function createKeeper(): KeeperApi {
           tHeadY = clamp(shortestAngleDiff(kYaw, Math.atan2(cameraPos.x - kPos.x, cameraPos.z - kPos.z)), -1.1, 1.1);
           tHeadX = -skyUp;
           tArmRShX = -2.05;
-          tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * 0.2;
+          tArmRShZ = 0.34 + Math.sin(greetTimer * 7.2) * waveAmp;
           tArmRElX = -0.35;
         } else {
           const sip = Math.max(0, Math.sin(time * 0.55));

@@ -57,7 +57,8 @@ export interface WorldLifeApi {
     daylight: number,
     cameraPos: THREE.Vector3,
     skiffState?: THREE.Vector4,
-    koiStates?: THREE.Vector4[]
+    koiStates?: THREE.Vector4[],
+    reducedMotion?: boolean
   ) => void;
 }
 
@@ -1165,7 +1166,8 @@ export function createWorldLife(
     daylight: number,
     cameraPos: THREE.Vector3,
     skiffState?: THREE.Vector4,
-    koiStates?: THREE.Vector4[]
+    koiStates?: THREE.Vector4[],
+    reducedMotion?: boolean
   ) {
     reedTime.value = time;
     reedWind.value = wind;
@@ -1214,6 +1216,7 @@ export function createWorldLife(
       swanStates: wakeStates,
       koiStates,
       attractFish: opts?.attractFish,
+      reducedMotion,
       onWaterRipple: opts?.onWaterRipple,
     });
     wakeStates[0].copy(keeper.sampanWakeState);

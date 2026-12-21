@@ -77,6 +77,8 @@ export interface GardenHandle {
   capture: () => string;
   resetView: () => void;
   regrow: () => void;
+  /** Trigger the keeper's greeting (same as clicking him or pressing E). */
+  greet: () => void;
   setPaused: (paused: boolean) => void;
   stepFrame: () => void;
   getRenderer: () => THREE.WebGLRenderer;
@@ -1106,7 +1108,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
     estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growthEff, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, atmo.daylight, litterLevel);
-    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState, fauna.koiStates);
+    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState, fauna.koiStates, reducedMotion);
 
     // Move the dynamic pick proxies with their owners.
     const kp = worldLife.getKeeperPos();
@@ -1270,6 +1272,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     },
     regrow() {
       regrow();
+    },
+    greet() {
+      worldLife.greetKeeper();
     },
     dispose() {
       disposed = true;
