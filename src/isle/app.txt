@@ -4287,52 +4287,47 @@ void main(){
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(21.97,-0.52,4.13);
+  { vec3 local=hall-vec3(22.18,-0.23,3.99);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(23.66,-0.31,4.38);
+  { vec3 local=hall-vec3(24.00,-0.09,4.28);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(16.37,0.01,3.74);
+  { vec3 local=hall-vec3(16.87,0.07,7.66);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(19.26,-0.09,-0.82);
+  { vec3 local=hall-vec3(21.62,0.07,7.66);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(21.19,-0.87,-0.49);
+  { vec3 local=hall-vec3(18.06,-0.97,12.65);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(16.87,-0.25,7.66);
+  { vec3 local=hall-vec3(20.38,-0.97,12.65);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(21.62,-0.25,7.66);
+  { vec3 local=hall-vec3(25.88,-0.40,5.80);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(19.68,-0.94,8.85);
+  { vec3 local=hall-vec3(24.36,-0.34,0.01);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
   { vec3 local=hall-vec3(21.16,-0.80,-5.28);
-    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
-    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
-    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
-    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
-  { vec3 local=hall-vec3(24.21,-0.37,0.47);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
@@ -4343,6 +4338,56 @@ void main(){
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
     color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
   { vec3 local=hall-vec3(23.19,-0.97,-11.10);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(18.96,1.95,-1.95);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(20.69,1.95,-1.95);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(16.99,1.95,-1.95);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(22.78,1.95,-1.95);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(18.46,-0.33,-0.47);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(21.19,-0.33,-0.47);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(19.69,-0.33,-1.10);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(16.41,-0.33,3.49);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(21.82,-0.73,4.22);
+    float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
+    float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
+    color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
+    color+=amber*lamp*exp(-.34*dot(local,local))*.115; }
+  { vec3 local=hall-vec3(23.67,-0.73,3.64);
     float glow=lamp*exp(-dot(local,local)*.56)*smoothstep(-1.42,-.51,local.y)*(1.-smoothstep(.61,.92,local.y));
     float inner=max(0.,dot(N,normalize(-local+vec3(.01))));
     color+=amber*glow*(.22+.44*inner+.61*c.r)*(1.-occlusion*.72);
@@ -5319,6 +5364,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 8.4 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
       const s = prange(.18, .73);
+      if (distPath(px, pz) < .65) continue;
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
@@ -5350,7 +5396,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       slabAt(-6.55 + 2.1 * t + .45, 1.22 + 1.08 * t + .45);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
+    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [3.9, -5.15, .7], [-2.6, -5.5, .65], [7.1, -.6, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
     for (const [mx, mz, ms] of [[-7.6, .1, .32], [-7.8, 2.2, .26], [-7.3, 3.0, .3], [-7.9, -.9, .28], [-7.6, -1.9, .24], [-7.4, 3.4, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
@@ -5360,7 +5406,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [cx2, cz2] of [[-8.0, -2.3], [-7.7, -.3], [-7.6, 3.9], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
-        if (inRockRect(px, pz) || distPath(px, pz) < .28) continue;
+        if (inRockRect(px, pz) || distPath(px, pz) < .45) continue;
         const s = .035 + .199 * Math.pow(prng(), 3);
         rockAt(px, Math.max(gradedGroundY(px, pz), -s * .48), pz, s, s * prange(.42, .92), s * .73, prange(0, 6), pickRockCol(), .16, 1, false);
       }
@@ -5608,7 +5654,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // ---- shoji panels and round (moon) windows ----
     function shoji(cx,cy,cz,w,h,dir,sgn=1) {
       const alongX = dir===0;
-      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paper,.92+rnd(shojiTone++*2.39)*.15));
+      const pd = hb.delay;
+      delay(0);
+      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paperWarm,.92+rnd(shojiTone++*2.39)*.15));
+      hb.delay = pd;
       for(let k=-4;k<=4;k++) {
         if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,k===0?.026:.021,h,.018,dark);
         else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,k===0?.026:.021,dark);
@@ -5633,8 +5682,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         pts.push(sideWall ? [cx,cy+sa,cz+ca] : [cx+ca,cy+sa,cz]);
       }
       tube(pts,.04,dark,8);
-      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paper,20);
-      else ball(cx,cy,cz,r*.94,r*.94,.018,paper,20);
+      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paperWarm,20);
+      else ball(cx,cy,cz,r*.94,r*.94,.018,paperWarm,20);
       if(sideWall) {
         const o = dir===1?.032:-.032;
         line(cx+o,cy-r,cz,cx+o,cy+r,cz,.014,dark);
@@ -6054,7 +6103,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     hipRoof(-0.6,-2.75,4.15,1.50,5.02,5.85,2.45,.24,3.47,.77,false,slateRoof);
     ridgeOrnaments(-0.6,-2.75,5.85,2.45,false);
     for(const x of [-3.2,-0.6,2.0]) chime(x,4.90,-1.50);
-    andon(-1.35,-1.78,2.65); andon(0.15,-1.78,2.65);
+    andon(-1.35,-2.75,2.65); andon(0.15,-2.75,2.65);
+    andon(-3.05,-2.75,2.65); andon(1.95,-2.75,2.65);
     andon(-1.78,-1.47,1.07); andon(0.58,-1.47,1.07);
 
     buildHall({cx:-3.6,cz:0.3,hx:.75,hz:2.0,nX:2,nZ:4,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
@@ -6219,16 +6269,52 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         box(x+dx*.09,baseY+.875,z+oz,.015,.20,.024,dark);
       box(x,baseY+.985,z,.26,.04,.26,dark);
       hipRoof(x,z,.36,.36,baseY+1.005,baseY+1.255,.075,.05,.125,.125,false,slateRoof);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.325,baseY+1.045,z+dz*.325,.024,.03,.024,brass,8);
       delay(4);
       ball(x,baseY+1.30,z,.042,.052,.042,brass,10);
       tube([[x,baseY+1.32,z],[x,baseY+1.44,z]],[.03,.004],brass,10);
       delay(0);
     }
+    // gate flanking lanterns: deluxe toro on a square pedestal, twin brass
+    // shaft bands, double-lattice firebox, corner-jewelled tile roof.
+    function gateLantern(x,z,baseY) {
+      delay(3);
+      box(x,baseY+.07,z,.62,.14,.62,stoneC);
+      box(x,baseY+.17,z,.52,.06,.52,stonePale);
+      tube([[x,baseY+.20,z],[x,baseY+.34,z]],[.24,.225],stoneC,8);
+      tube([[x,baseY+.34,z],[x,baseY+.40,z]],[.205,.19],stonePale,8);
+      tube([[x,baseY+.40,z],[x,baseY+.88,z]],[.105,.098],stoneC,14);
+      tube([[x,baseY+.58,z],[x,baseY+.615,z]],[.12,.12],brass,14);
+      tube([[x,baseY+.74,z],[x,baseY+.775,z]],[.117,.117],brass,14);
+      tube([[x,baseY+.88,z],[x,baseY+.93,z],[x,baseY+.99,z]],[.26,.275,.235],stonePale,16);
+      box(x,baseY+1.015,z,.27,.045,.27,dark);
+      delay(0);
+      box(x,baseY+1.145,z,.19,.24,.19,paperWarm);
+      delay(3);
+      for(const dx of [-.10,.10]) for(const dz of [-.10,.10])
+        box(x+dx,baseY+1.145,z+dz,.04,.27,.04,dark);
+      for(const dz of [-1,1]) for(const ox of [-.052,.052])
+        box(x+ox,baseY+1.145,z+dz*.103,.028,.24,.018,dark);
+      for(const dx of [-1,1]) for(const oz of [-.052,.052])
+        box(x+dx*.103,baseY+1.145,z+oz,.018,.24,.028,dark);
+      box(x,baseY+1.28,z,.30,.045,.30,dark);
+      hipRoof(x,z,.44,.44,baseY+1.305,baseY+1.575,.09,.06,.16,.16,false,slateRoof);
+      delay(4);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.40,baseY+1.35,z+dz*.40,.028,.034,.028,brass,8);
+      ball(x,baseY+1.615,z,.045,.055,.045,brass,10);
+      tube([[x,baseY+1.64,z],[x,baseY+1.78,z]],[.032,.004],brass,10);
+      delay(0);
+    }
     toroLantern(.82,3.00,1.02);    // pavilion deck corners
     toroLantern(2.88,3.00,1.02);
-    toroLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
-    toroLantern(.95,5.55,.93);
-    toroLantern(-0.72,6.58,dockTopY-.01); // front dock head
+    gateLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
+    gateLantern(.95,5.55,.93);
+    toroLantern(-2.12,9.85,.302);  // front boat-yard landing corners
+    toroLantern(-0.12,9.85,.302);
+    toroLantern(4.62,3.95,gradedGroundY(4.62,3.95)); // back fishing-dock path, garden end
+    toroLantern(3.45,-0.80,gradedGroundY(3.45,-0.80)); // back path, east side mid-way
     toroLantern(.55,-5.60,gradedGroundY(.55,-5.60)); // back dock pier head
     toroLantern(.10,-10.62,.302);  // back landing corners
     toroLantern(2.30,-10.62,.302);
@@ -6556,7 +6642,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
   }
   // A wider landing and a pair of short mooring bollards.
-  for(let i=0;i<9;i++) box(-1.1,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
+  for(let i=0;i<11;i++) box(-1.1,.265,8.9+i*.145,2.5,.08,.133,i%3?timber:timberLight);
   for(const x of [-1.81,-.39]) {
     line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
     ball(x,.49,9.43,.105,.045,.105,timberLight);
@@ -6594,8 +6680,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   b.tube([V(-.39,.48,9.43),V(0.20,.42,9.80),V(bx+.22,.27,bz+1.10)],[.016,.014,.016],rope,6);
   b.tube([V(-.63,.40,8.70),V(0.15,.30,7.95),V(bx+.02,.20,bz-1.16)],[.015,.013,.015],rope,6);
   // rope fenders hanging on the landing east edge
-  for(const fz of [9.05,9.65])
-    b.tube([V(-.17,.34,fz),V(-.15,.04,fz)],[.05,.055],rope,8);
+  for(const fz of [8.98,9.35])
+    b.tube([V(.08,.34,fz),V(.10,.04,fz)],[.05,.055],rope,8);
 
   // boat-yard stores on the west shore: crates and a barrel
   {
@@ -6724,6 +6810,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   scene.add(extra);
   return extra;
 }
+
+
 
 
 function createIslandBridge({ Builder, point, color, material, groundHeight }) {
@@ -6883,6 +6971,8 @@ function createIslandBridge({ Builder, point, color, material, groundHeight }) {
   }
   return b.mesh(material);
 }
+
+
 
 
 const ii=hm($e,{quality:Wi?"high":fn?"standard":ni.quality,pixelLimit:Wi?1e7:Ne?.preview?52e4:void 0}),{scene:j2,cam:Vr,material:$2,u:hn}=ii;function Sa(n,t,...e){return U1(t),n(...e).mesh($2)}const P0=Sa(N1,3574871723),D0=Sa(wm,3190526952),L0=!fn||Wi,U0=Sa(Am,3308471456,L0),I0=Sa(Cm,2213129001,L0);j2.add(P0,D0,U0,I0);createSecondIsland({scene:j2,terrain:P0,tree:U0,planting:I0,Builder:wn,DetailedBuilder:el,point:O,color:Et,material:$2,groundHeight:Nn,grassBlade:Rm,flower:oa});j2.add(createIslandBridge({Builder:wn,point:O,color:Et,material:$2,groundHeight:Nn}));const Je=new zm(ni),is=matchMedia("(prefers-reduced-motion: reduce)").matches,{touch:K2,interaction:na,ripple:Z2,clear:J2}=fn?{}:Nm(ii,P0,U0,Je,D0,I0),Hr=O(0,2.12,0),F0={yaw:0,tilt:.304,zoom:2.35,focus:0},Go={yaw:.132,tilt:.205,zoom:.423,focus:1},N0=!fn&&ya.get("view")==="pavilion"?Go:F0,vn={...N0},re={...N0},xn=new Map;let $n=null,Dc=0,Lc=1,ol=!1,Ea=!1,ze=Ne?.start||0,Sr=0,ds=0,rs=null,Uc=2,z0=0,Vo=!1;const ll=new te(1,0,0,0),O0=ll.clone();let ha=-10,gi;function pi(n){const t=(n+4)%4;t!==ds&&(ds=t,ll.copy(hn.season.value),ha=ze,O0.set(0,0,0,0).setComponent(t,1),hn.windTime.value=ze,Je.season=t,Je.pluck(t+1,.051),gi?.sync())}function Jr(){ol=!1,Ea=!1}function Ho(){Jr(),Ea=!0,Object.assign(re,F0),re.yaw=Math.round(vn.yaw/ae)*ae}function Q2(){if(re.focus>0){Ho();return}Ea=ol=!0,re.tilt=Go.tilt,re.focus=1,re.zoom=Go.zoom,hn.windTime.value=ze,Je.pluck(0,.065),Je.pluck(5,.026,1.2)}function Ic(){rs===null&&(rs=ze,hn.windTime.value=ze,Je.pluck(0,.056))}function tg(){if(rs===null)return;const n=ze-rs,t=2.15,e=is?3:10.5;n<t?hn.growth.value=1-ie(0,t,n):(co||(J2(),co=!0),hn.growth.value=Math.min(1,(n-t)/e),hn.growth.value===1&&(rs=null,co=!1,ii.refresh()))}let co=!1;function Wr(n){re.zoom=Math.max(re.focus>0?.286:.38,Math.min(3,n)),re.focus>0&&(re.focus=1-ie(.52,.92,re.zoom))}function Xr(n,t){re.yaw-=n*4.85/Math.max(520,innerWidth),re.tilt=Math.max(Re(.226,.18,re.focus),Math.min(1.25,re.tilt+t*1.62/innerHeight))}function Fc(){const[n,t]=xn.values();return Math.hypot(n.x-t.x,n.y-t.y)}function Ks(){z0=ze,$e.classList.remove("rest"),document.body.classList.remove("rest")}function uo(n){Vo=!n,Je.enabled!==n&&window.AudioContext&&Je.toggle(),gi?.sync()}async function Nc(){document.fullscreenElement?await document.exitFullscreen():document.fullscreenEnabled&&await document.documentElement.requestFullscreen().catch(()=>{})}window.addEventListener("resize",ii.resize);function B0(){matchMedia("(resolution: "+devicePixelRatio+"dppx)").addEventListener("change",()=>{ii.resize(),B0()},{once:!0})}B0();if(fn){let n=!0;window.isleConfigure=t=>{Object.assign(ni,w0({...ni,...t})),Number.isFinite(t.fps)&&(Zr=t.fps,ea=0),typeof t.drift=="boolean"&&(Ne.drift=t.drift),Number.isInteger(t.season)&&t.season>=0&&t.season<4&&(pi(t.season),n&&(ha=-10,hn.windTime.value=-30)),Pc&&typeof t.audio=="boolean"&&uo(t.audio),Pc&&Je.mix(),t.paused!==void 0&&t.paused!==ki&&(ki=t.paused,Sr=0,Je.sync(ki),ki||da()),n&&ki&&Je.sync(!0),n=!1},window.isleConfigure(Ne)}else{let t=function(e,i,r){!Vo&&!Je.enabled&&uo(!0);const s=K2(e,i,r);s==="hall"&&Q2(),s==="tree"&&(r>1.4?Ic():pi(ds+1))};var ng=t;const n=["spring","summer","autumn","winter"].indexOf(ya.get("season"));n>0&&(pi(n),ha=-10,hn.windTime.value=-30),gi=G2({prefs:ni,audio:Je,sound:uo,awake:Ks,fullscreen:Nc,resetView:Ho,getSeason:()=>ds,setSeason:pi,setQuality:ii.setQuality}),Vo=gi.muted,$e.addEventListener("pointerleave",na.leave),$e.addEventListener("pointerdown",e=>{if(na.leave(),e.button!==0)return;Ks(),$e.setPointerCapture(e.pointerId);const i={x:e.clientX,y:e.clientY,time:ze};xn.set(e.pointerId,i),$n=xn.size===1?i:null,xn.size===2&&(Jr(),Dc=Math.max(1,Fc()),Lc=re.zoom)}),$e.addEventListener("pointermove",e=>{Ks();const i=xn.get(e.pointerId),r=e.clientX,s=e.clientY;if(!i){e.pointerType==="mouse"&&!is&&na.brush(r,s);return}if(xn.set(e.pointerId,{x:r,y:s}),xn.size===2){Wr(Lc*Dc/Math.max(1,Fc()));return}$n&&Math.hypot(r-$n.x,s-$n.y)<6||($n=null,Jr(),$e.classList.add("dragging"),Xr(r-i.x,s-i.y))}),$e.addEventListener("pointerup",e=>{$n&&xn.has(e.pointerId)&&t(e.clientX,e.clientY,ze-$n.time),xn.delete(e.pointerId),$n=null}),$e.addEventListener("lostpointercapture",e=>{xn.delete(e.pointerId),$n=null,xn.size||$e.classList.remove("dragging")}),$e.addEventListener("contextmenu",e=>e.preventDefault()),$e.addEventListener("wheel",e=>{e.preventDefault(),Ks(),Jr();const i=(e.deltaMode===1?18:1)*(e.ctrlKey?.006:.001);Wr(re.zoom*Math.exp(e.deltaY*i))},{passive:!1}),window.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target?.matches?.("input,select"))return;const i={ArrowLeft:()=>Xr(-54,0),ArrowRight:()=>Xr(54,0),ArrowUp:()=>Xr(0,34),ArrowDown:()=>Xr(0,-34),"=":()=>Wr(re.zoom*.88),"+":()=>Wr(re.zoom*.88),"-":()=>Wr(re.zoom*1.14),1:()=>pi(0),2:()=>pi(1),3:()=>pi(2),4:()=>pi(3),r:Ho,g:Ic,m:()=>gi.mute(),w:()=>gi.next("weather"),t:()=>gi.next("clock"),f:Nc};Object.hasOwn(i,e.key)&&(e.preventDefault(),(e.key.startsWith("Arrow")||["=","+","-"].includes(e.key))&&Jr(),(!e.repeat||e.key.startsWith("Arrow"))&&i[e.key]())})}document.addEventListener("visibilitychange",()=>{Sr=0,Je.sync()});function da(){ko||ki||(ko=!0,requestAnimationFrame(eg))}function eg(n){if(ko=!1,ki)return;if(Zr&&Sr&&n+.6<ea){da();return}Zr&&(ea=Math.max(ea,n-1e3/Zr*.85)+1e3/Zr);const t=Sr?Math.min(.11,(n-Sr)*.001):.016;Sr=n,ze+=t,hn.time.value=ze,hn.season.value.lerpVectors(ll,O0,ie(0,6.7,ze-ha));const e=Wi?new Date(Ne.date??"2026-03-04T12:00:00"):new Date;Wi&&Number.isFinite(Ne.hour)&&e.setHours(0,0,Math.round(Ne.hour*3600),0);const i=Y2(ze,e,hn.season.value.w);if(ii.illuminate(i),Je.weather(i),gi?.update(i.hour),!fn&&ze-z0>3.4&&!xn.size&&!$e.classList.contains("rest")&&($e.classList.add("rest"),document.body.classList.add("rest")),ol&&!is&&(re.yaw+=t*.035*vn.focus),fn){const h=ni.clock==="local"?-.052:0;re.yaw=Ne.yaw??h+(is||!Ne.drift?0:.051*ct(ze*.012)),re.tilt=Ne.tilt??.309,re.zoom=Ne.zoom??1,(Wi||!document.body.dataset.ready)&&Object.assign(vn,re)}const r=Math.abs(vn.yaw-re.yaw)+Math.abs(vn.tilt-re.tilt)+Math.abs(vn.zoom-re.zoom)+Math.abs(vn.focus-re.focus);if(r<1e-4)Object.assign(vn,re);else for(const h in vn){const m=Ea?is?5:1.12:h==="focus"?2.8:11.2;vn[h]=Re(vn[h],re[h],1-Math.exp(-t*m))}const{yaw:s,tilt:a,zoom:o,focus:l}=vn,c=Math.max(1,Math.min(4.4,Re(1.85,1.5,ie(.5,1.3,Vr.aspect))/Vr.aspect)),u=Math.max(1,.92/Vr.aspect),f=39*Re(c,u,l)*o;if(Hr.set(11.4*(1-l)+ge.x*l,Re(2.12+(1-o)*.56,ge.y+1.43,l),ge.z*l),Wi&&Ne.closeUp==="koi"&&Hr.copy(ii.fish.scene.children[1].position),Vr.position.set(f*ct(s)*Zt(a),f*ct(a),f*Zt(s)*Zt(a)).add(Hr),Vr.lookAt(Hr),hn.bank.value=ie(.55,1,o),tg(),na?.update(t),!fn&&ze>Uc&&i.snow<.001){Uc=ze+W(3.1,7.29)*(ds===1?.5:1);const h=W(0,ae);Z2(8.6*ct(h),5.14*Zt(h),.29)}ii.draw(Hr,r>5e-5),document.body.dataset.ready||(document.body.dataset.ready="yes",fn&&window.webkit?.messageHandlers?.isleReady?.postMessage("rendered")),da()}da();

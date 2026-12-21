@@ -262,6 +262,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const px = -.4 + Math.cos(a) * (Math.cos(a) < 0 ? 8.4 : 9.3) * rr;
       const pz = -.3 + Math.sin(a) * 6.1 * rr;
       const s = prange(.18, .73);
+      if (distPath(px, pz) < .65) continue;
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
     // keep loose pebbles out of the house footprint/courtyard gravel, the
@@ -293,7 +294,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       slabAt(-6.55 + 2.1 * t + .45, 1.22 + 1.08 * t + .45);
     }
     // flattened bank boulders (N1's moss list): sy .21-.36 of sx, detail 3
-    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [2.9, -5.3, .75], [-2.6, -5.5, .65], [7.1, -.6, .6]])
+    for (const [mx, mz, ms] of [[-7.7, 2.9, .7], [5.9, -3.3, .8], [-8.3, -2.7, .65], [3.9, -5.15, .7], [-2.6, -5.5, .65], [7.1, -.6, .6]])
       rockAt(mx, gradedGroundY(mx, mz) + ms * .1, mz, ms, ms * prange(.21, .36), ms * .56, prange(0, 6.28), pickRockCol(), .191, 3, false, true);
     // grey-green shore slabs (N1's west-shore list palette), detail 3
     for (const [mx, mz, ms] of [[-7.6, .1, .32], [-7.8, 2.2, .26], [-7.3, 3.0, .3], [-7.9, -.9, .28], [-7.6, -1.9, .24], [-7.4, 3.4, .27], [5.8, 3.4, .3], [6.3, -2.2, .26]])
@@ -303,7 +304,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [cx2, cz2] of [[-8.0, -2.3], [-7.7, -.3], [-7.6, 3.9], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
-        if (inRockRect(px, pz) || distPath(px, pz) < .28) continue;
+        if (inRockRect(px, pz) || distPath(px, pz) < .45) continue;
         const s = .035 + .199 * Math.pow(prng(), 3);
         rockAt(px, Math.max(gradedGroundY(px, pz), -s * .48), pz, s, s * prange(.42, .92), s * .73, prange(0, 6), pickRockCol(), .16, 1, false);
       }
@@ -551,7 +552,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // ---- shoji panels and round (moon) windows ----
     function shoji(cx,cy,cz,w,h,dir,sgn=1) {
       const alongX = dir===0;
-      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paper,.92+rnd(shojiTone++*2.39)*.15));
+      const pd = hb.delay;
+      delay(0);
+      box(cx,cy,cz, alongX?w:.03, h, alongX?.03:w, sc(paperWarm,.92+rnd(shojiTone++*2.39)*.15));
+      hb.delay = pd;
       for(let k=-4;k<=4;k++) {
         if(alongX) box(cx+k*w/8,cy,cz+sgn*.022,k===0?.026:.021,h,.018,dark);
         else box(cx+sgn*.022,cy,cz+k*w/8,.018,h,k===0?.026:.021,dark);
@@ -576,8 +580,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         pts.push(sideWall ? [cx,cy+sa,cz+ca] : [cx+ca,cy+sa,cz]);
       }
       tube(pts,.04,dark,8);
-      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paper,20);
-      else ball(cx,cy,cz,r*.94,r*.94,.018,paper,20);
+      if(sideWall) ball(cx,cy,cz,.018,r*.94,r*.94,paperWarm,20);
+      else ball(cx,cy,cz,r*.94,r*.94,.018,paperWarm,20);
       if(sideWall) {
         const o = dir===1?.032:-.032;
         line(cx+o,cy-r,cz,cx+o,cy+r,cz,.014,dark);
@@ -997,7 +1001,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     hipRoof(-0.6,-2.75,4.15,1.50,5.02,5.85,2.45,.24,3.47,.77,false,slateRoof);
     ridgeOrnaments(-0.6,-2.75,5.85,2.45,false);
     for(const x of [-3.2,-0.6,2.0]) chime(x,4.90,-1.50);
-    andon(-1.35,-1.78,2.65); andon(0.15,-1.78,2.65);
+    andon(-1.35,-2.75,2.65); andon(0.15,-2.75,2.65);
+    andon(-3.05,-2.75,2.65); andon(1.95,-2.75,2.65);
     andon(-1.78,-1.47,1.07); andon(0.58,-1.47,1.07);
 
     buildHall({cx:-3.6,cz:0.3,hx:.75,hz:2.0,nX:2,nZ:4,topY:2.62,panelOff:1.08,panelH:1.04,skip:{N:true},
@@ -1162,16 +1167,52 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         box(x+dx*.09,baseY+.875,z+oz,.015,.20,.024,dark);
       box(x,baseY+.985,z,.26,.04,.26,dark);
       hipRoof(x,z,.36,.36,baseY+1.005,baseY+1.255,.075,.05,.125,.125,false,slateRoof);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.325,baseY+1.045,z+dz*.325,.024,.03,.024,brass,8);
       delay(4);
       ball(x,baseY+1.30,z,.042,.052,.042,brass,10);
       tube([[x,baseY+1.32,z],[x,baseY+1.44,z]],[.03,.004],brass,10);
       delay(0);
     }
+    // gate flanking lanterns: deluxe toro on a square pedestal, twin brass
+    // shaft bands, double-lattice firebox, corner-jewelled tile roof.
+    function gateLantern(x,z,baseY) {
+      delay(3);
+      box(x,baseY+.07,z,.62,.14,.62,stoneC);
+      box(x,baseY+.17,z,.52,.06,.52,stonePale);
+      tube([[x,baseY+.20,z],[x,baseY+.34,z]],[.24,.225],stoneC,8);
+      tube([[x,baseY+.34,z],[x,baseY+.40,z]],[.205,.19],stonePale,8);
+      tube([[x,baseY+.40,z],[x,baseY+.88,z]],[.105,.098],stoneC,14);
+      tube([[x,baseY+.58,z],[x,baseY+.615,z]],[.12,.12],brass,14);
+      tube([[x,baseY+.74,z],[x,baseY+.775,z]],[.117,.117],brass,14);
+      tube([[x,baseY+.88,z],[x,baseY+.93,z],[x,baseY+.99,z]],[.26,.275,.235],stonePale,16);
+      box(x,baseY+1.015,z,.27,.045,.27,dark);
+      delay(0);
+      box(x,baseY+1.145,z,.19,.24,.19,paperWarm);
+      delay(3);
+      for(const dx of [-.10,.10]) for(const dz of [-.10,.10])
+        box(x+dx,baseY+1.145,z+dz,.04,.27,.04,dark);
+      for(const dz of [-1,1]) for(const ox of [-.052,.052])
+        box(x+ox,baseY+1.145,z+dz*.103,.028,.24,.018,dark);
+      for(const dx of [-1,1]) for(const oz of [-.052,.052])
+        box(x+dx*.103,baseY+1.145,z+oz,.018,.24,.028,dark);
+      box(x,baseY+1.28,z,.30,.045,.30,dark);
+      hipRoof(x,z,.44,.44,baseY+1.305,baseY+1.575,.09,.06,.16,.16,false,slateRoof);
+      delay(4);
+      for(const dx of [-1,1]) for(const dz of [-1,1])
+        ball(x+dx*.40,baseY+1.35,z+dz*.40,.028,.034,.028,brass,8);
+      ball(x,baseY+1.615,z,.045,.055,.045,brass,10);
+      tube([[x,baseY+1.64,z],[x,baseY+1.78,z]],[.032,.004],brass,10);
+      delay(0);
+    }
     toroLantern(.82,3.00,1.02);    // pavilion deck corners
     toroLantern(2.88,3.00,1.02);
-    toroLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
-    toroLantern(.95,5.55,.93);
-    toroLantern(-0.72,6.58,dockTopY-.01); // front dock head
+    gateLantern(-3.15,5.55,.93);   // gate flanks, on the front apron
+    gateLantern(.95,5.55,.93);
+    toroLantern(-2.12,9.85,.302);  // front boat-yard landing corners
+    toroLantern(-0.12,9.85,.302);
+    toroLantern(4.62,3.95,gradedGroundY(4.62,3.95)); // back fishing-dock path, garden end
+    toroLantern(3.45,-0.80,gradedGroundY(3.45,-0.80)); // back path, east side mid-way
     toroLantern(.55,-5.60,gradedGroundY(.55,-5.60)); // back dock pier head
     toroLantern(.10,-10.62,.302);  // back landing corners
     toroLantern(2.30,-10.62,.302);
@@ -1499,7 +1540,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
   }
   // A wider landing and a pair of short mooring bollards.
-  for(let i=0;i<9;i++) box(-1.1,.265,8.9+i*.145,1.75,.08,.133,i%3?timber:timberLight);
+  for(let i=0;i<11;i++) box(-1.1,.265,8.9+i*.145,2.5,.08,.133,i%3?timber:timberLight);
   for(const x of [-1.81,-.39]) {
     line(x,-.3,9.43,x,.48,9.43,.075,timberDark);
     ball(x,.49,9.43,.105,.045,.105,timberLight);
@@ -1537,8 +1578,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   b.tube([V(-.39,.48,9.43),V(0.20,.42,9.80),V(bx+.22,.27,bz+1.10)],[.016,.014,.016],rope,6);
   b.tube([V(-.63,.40,8.70),V(0.15,.30,7.95),V(bx+.02,.20,bz-1.16)],[.015,.013,.015],rope,6);
   // rope fenders hanging on the landing east edge
-  for(const fz of [9.05,9.65])
-    b.tube([V(-.17,.34,fz),V(-.15,.04,fz)],[.05,.055],rope,8);
+  for(const fz of [8.98,9.35])
+    b.tube([V(.08,.34,fz),V(.10,.04,fz)],[.05,.055],rope,8);
 
   // boat-yard stores on the west shore: crates and a barrel
   {
