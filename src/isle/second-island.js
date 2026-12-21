@@ -528,36 +528,22 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       flower(garden, point(X + px, .02, pz), grange(.04, .147), grange(.073, .133),
         [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
   }
-  // Curated lotus in the front shallows (sparse, like the first island):
-  // pads reused from lilyPad, two open flowers and two buds on stems.
-  {
-    const petalA = color(0xf6b8c6), petalB = color(0xef8fb4), petalC = color(0xfde3ea);
-    function lotusFlower(lx, lz, open) {
-      const base = point(X + lx, .02, lz);
-      garden.root = base; garden.kind = 5;
-      garden.tube([point(X + lx, -.3, lz), base], [.022, .028], color(0x5d7d4a), 5);
-      const nP = open ? 7 : 5;
-      for (let k = 0; k < nP; k++) {
-        const a = k * Math.PI * 2 / nP + grange(-.2, .2);
-        const tilt = open ? grange(.42, .62) : grange(.1, .22);
-        const plen = open ? grange(.2, .27) : grange(.16, .21);
-        garden.leaf(point(base.x, base.y + .1, base.z),
-          point(Math.cos(a) * plen * Math.sin(tilt), plen * Math.cos(tilt), Math.sin(a) * plen * Math.sin(tilt)),
-          point(-Math.sin(a) * plen * .34, plen * .16, Math.cos(a) * plen * .34),
-          scaleCol(petalB, .9), k % 2 ? petalA : petalC, plen * .3);
-      }
-      if (open) garden.ball(point(base.x, base.y + .16, base.z), point(.075, .06, .075), color(0xd9c24a), 8, 5);
+  // Curated lotus clusters in the front shallows, placed exactly as
+  // Cm places island 1's: at waterline points, 17 pad attempts each
+  // (o0 pads of radius .042-.178 at y .012-.031, skipped where the
+  // ground is above water), with oa's 21-petal lotus bud at the same
+  // 10.5% rate, the same stem/head ranges and the same palette.
+  // Clusters sit in open water clear of the boat yard's sightlines.
+  for (const [cx3, cz3] of [[7.4, 8.9], [8.2, 9.7], [6.9, 9.9], [8.8, 8.6], [-5.6, 8.8], [-6.2, 9.5]])
+    for (let a3 = 0; a3 < 17; a3++) {
+      const lx = cx3 + grange(-.93, .93), lz = cz3 + grange(-.53, .53);
+      if (gradedGroundY(lx, lz) > .008) continue;
+      const base = point(X + lx, grange(.012, .031), lz);
+      lilyPad(base, grange(.042, .178));
+      if (gardenRandom() < .105)
+        flower(garden, base, grange(.04, .147), grange(.073, .133),
+          [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
     }
-    // east cluster kept well clear of the boat yard's sightlines and
-    // piles, out in the open shallows south-east of the finger pier
-    for (const [lx, lz, r] of [[7.4, 8.6, .3], [8.2, 9.3, .26], [6.9, 9.5, .22], [8.8, 8.3, .24]])
-      lilyPad(point(X + lx, .025, lz), r);
-    for (const [lx, lz, r] of [[-5.6, 8.8, .28], [-6.2, 9.5, .22]])
-      lilyPad(point(X + lx, .025, lz), r);
-    lotusFlower(7.4, 8.6, true);
-    lotusFlower(8.2, 9.3, false);
-    lotusFlower(-5.6, 8.8, false);
-  }
   const gardenMesh = garden.mesh(material);
   enlargeIsland(gardenMesh.geometry);
   scene.add(gardenMesh);
@@ -2099,43 +2085,53 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     tube([V(HX, .62, HZ - 3.45), V(HX, .95, HZ - 2.7)], [.03, .024], timberDark, 6);
     // cabin: corner posts, glowing paper walls with lattice, open front
     const CZ0 = HZ - 1.95, CZ1 = HZ + 1.15, CM = (CZ0 + CZ1) / 2;
-    box(HX, .58, CM, 1.5, .07, 3.0, C(0x3d2c1e)); // cabin floor, visible through the front opening
+    box(HX, .58, CM, 1.2, .07, 3.0, C(0x3d2c1e)); // cabin floor, visible through the front opening
     for (const sx of [-1, 1]) for (const sz of [CZ0, CZ1]) {
-      tube([[HX + sx * .78, .85, sz], [HX + sx * .78, 2.18, sz]], [.055, .05], wdark, 8);
-      box(HX + sx * .78, .88, sz, .17, .09, .17, timberDark);   // post foot block
-      box(HX + sx * .78, 2.2, sz, .15, .08, .15, timberDark);   // post cap block
+      tube([[HX + sx * .56, .85, sz], [HX + sx * .56, 1.95, sz]], [.055, .05], wdark, 8);
+      box(HX + sx * .56, .88, sz, .17, .09, .17, timberDark);   // post foot block
+      box(HX + sx * .56, 1.97, sz, .15, .08, .15, timberDark);   // post cap block
     }
     const paperH = C(0xf2e3ba);
     for (const sx of [-1, 1]) {
-      box(HX + sx * .78, 1.52, CM, .035, 1.28, 2.95, paperH);
-      for (let i = 0; i < 9; i++) box(HX + sx * .805, 1.52, CZ0 + .18 + i * .335, .03, 1.28, .04, wdark);
-      for (const ly of [1.02, 1.52, 2.02]) box(HX + sx * .805, ly, CM, .03, .055, 2.95, wdark);
-      box(HX + sx * .8, 2.14, CM, .05, .09, 3.05, timberDark);   // heavy top/bottom frame rails
-      box(HX + sx * .8, .92, CM, .05, .09, 3.05, timberDark);
+      box(HX + sx * .56, 1.40, CM, .035, 1.04, 2.95, paperH);
+      for (let i = 0; i < 9; i++) box(HX + sx * .585, 1.40, CZ0 + .18 + i * .335, .03, 1.04, .04, wdark);
+      for (const ly of [1.02, 1.40, 1.78]) box(HX + sx * .585, ly, CM, .03, .055, 2.95, wdark);
+      box(HX + sx * .58, 1.90, CM, .05, .09, 3.05, timberDark);   // heavy top/bottom frame rails
+      box(HX + sx * .58, .90, CM, .05, .09, 3.05, timberDark);
     }
-    box(HX, 1.52, CZ0, 1.52, 1.28, .035, paperH); // back wall
-    for (let i = 0; i < 4; i++) box(HX - .58 + i * .39, 1.52, CZ0 - .025, .055, 1.28, .03, wdark);
-    for (const ly of [1.02, 1.52, 2.02]) box(HX, ly, CZ0 - .025, 1.52, .055, .03, wdark);
-    box(HX, 1.52, CZ0 - .045, .62, 1.24, .03, C(0x6b4a33));      // cabin door on the back wall
-    box(HX, 1.52, CZ0 - .065, .5, 1.12, .015, C(0x7d5f3f));
-    ball(HX + .2, 1.52, CZ0 - .09, .03, .03, .03, C(0xd8b36a), 7); // brass door knob
-    box(HX, 2.2, CZ0 - .04, .7, .14, .03, wdark);                // gilt name board over the door
-    for (let i = 0; i < 3; i++) ball(HX - .18 + i * .18, 2.2, CZ0 - .06, .028, .028, .012, C(0xd8b36a), 7);
-    box(HX, 1.55, CZ0 + .18, 1.44, 1.3, .03, paperH); // interior glow panel seen through curtains
+    box(HX, 1.40, CZ0, 1.12, 1.04, .035, paperH); // back wall
+    for (let i = 0; i < 4; i++) box(HX - .42 + i * .28, 1.40, CZ0 - .025, .05, 1.04, .03, wdark);
+    for (const ly of [1.02, 1.40, 1.78]) box(HX, ly, CZ0 - .025, 1.12, .055, .03, wdark);
+    box(HX, 1.40, CZ0 - .045, .5, 1.0, .03, C(0x6b4a33));      // cabin door on the back wall
+    box(HX, 1.40, CZ0 - .065, .4, .9, .015, C(0x7d5f3f));
+    ball(HX + .17, 1.40, CZ0 - .09, .03, .03, .03, C(0xd8b36a), 7); // brass door knob
+    box(HX, 1.98, CZ0 - .04, .56, .12, .03, wdark);                // gilt name board over the door
+    for (let i = 0; i < 3; i++) ball(HX - .14 + i * .14, 1.98, CZ0 - .06, .026, .026, .012, C(0xd8b36a), 7);
+    box(HX, 1.42, CZ0 + .18, 1.04, 1.02, .03, paperH); // interior glow panel seen through curtains
     // lived-in interior glimpsed through the curtain gap: a low table
     // with iron teapot, zabuton cushions either side
-    box(HX, 1.12, CM + .3, .9, .07, .6, timberDark);
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(HX + sx * .34, .94, CM + .3 + sz * .22, .08, .18, .08, timberDark);
-    box(HX - .45, .93, CM + .3, .34, .06, .3, C(0x7a4a3a));
-    box(HX + .45, .93, CM + .3, .34, .06, .3, C(0x51617e));
+    box(HX, 1.12, CM + .3, .7, .07, .6, timberDark);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(HX + sx * .26, .94, CM + .3 + sz * .22, .08, .18, .08, timberDark);
+    box(HX - .36, .93, CM + .3, .3, .06, .3, C(0x7a4a3a));
+    box(HX + .36, .93, CM + .3, .3, .06, .3, C(0x51617e));
     ball(HX, 1.2, CM + .3, .07, .055, .07, C(0x3a3f42), 8);
     tube([V(HX, 1.24, CM + .3), V(HX + .02, 1.3, CM + .26)], [.014, .008], C(0x3a3f42), 5);
-    box(HX, 2.14, CZ1, 1.62, .09, .07, wdark);     // front top rail the curtains hang from
-    box(HX, .9, CZ1, 1.62, .1, .07, wdark);        // front sill
+    // andon lamp standing on the cabin floor, lighting the home room
+    box(HX - .38, .70, CM - .7, .15, .16, .15, paperH);
+    box(HX - .38, .80, CM - .7, .19, .03, .19, timberDark);
+    box(HX - .38, .845, CM - .7, .06, .03, .06, timberDark);
+    box(HX, 1.90, CZ1, 1.18, .09, .07, wdark);     // front top rail the curtains hang from
+    box(HX, .9, CZ1, 1.18, .1, .07, wdark);        // front sill
+    // front-left shoji sliding door, closed: paper panel, lattice and
+    // a wooden pull, so the cabin reads as an enclosed home room
+    box(HX - .29, 1.40, CZ1 + .01, .54, 1.04, .03, paperH);
+    for (let i = 0; i < 3; i++) box(HX - .5 + i * .21, 1.40, CZ1 + .035, .045, 1.04, .025, wdark);
+    for (const ly of [1.02, 1.40, 1.78]) box(HX - .29, ly, CZ1 + .035, .54, .05, .025, wdark);
+    box(HX - .07, 1.40, CZ1 + .06, .05, .16, .03, timberDark);
     // swan-neck brackets from the front corner posts down to the gunwale
     for (const sx of [-1, 1]) {
-      tube([V(HX + sx * .78, 2.02, CZ1 + .02), V(HX + sx * .97, 1.52, CZ1 + .55), V(HX + sx * .9, 1.02, CZ1 + .95)], [.05, .045, .035], wdark, 7);
-      tube([V(HX + sx * .78, 1.7, CZ1 + .02), V(HX + sx * .88, 1.32, CZ1 + .4), V(HX + sx * .84, 1.05, CZ1 + .62)], [.032, .028, .02], wdark, 6);
+      tube([V(HX + sx * .56, 1.84, CZ1 + .02), V(HX + sx * .97, 1.52, CZ1 + .55), V(HX + sx * .9, 1.02, CZ1 + .95)], [.05, .045, .035], wdark, 7);
+      tube([V(HX + sx * .56, 1.58, CZ1 + .02), V(HX + sx * .88, 1.32, CZ1 + .4), V(HX + sx * .84, 1.05, CZ1 + .62)], [.032, .028, .02], wdark, 6);
     }
     // cloth curtains: pleated panels on a rod under the front rail,
     // tagged as cloth (finish 6) with their origin at the rail, so the
@@ -2143,18 +2139,18 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // the hem, gentle rather than wild. The baked billow is kept small
     // now that the shader does the moving.
     const clothA = C(0xdde3d6), clothB = C(0xcdd5c6);
-    tube([V(HX - .82, 2.16, CZ1 + .1), V(HX, 2.18, CZ1 + .12), V(HX + .82, 2.16, CZ1 + .1)], [.016, .016, .016], wdark, 6); // curtain rod
-    for (const sx of [-1, 1]) ball(HX + sx * .84, 2.16, CZ1 + .1, .035, .035, .035, C(0xd8b36a), 7); // rod finials
+    tube([V(HX - .60, 1.94, CZ1 + .1), V(HX, 1.96, CZ1 + .12), V(HX + .60, 1.94, CZ1 + .1)], [.016, .016, .016], wdark, 6); // curtain rod
+    for (const sx of [-1, 1]) ball(HX + sx * .62, 1.94, CZ1 + .1, .035, .035, .035, C(0xd8b36a), 7); // rod finials
     const prevRoot = b.root;
-    for (const side of [-1, 1]) {
-      const x0c = HX + (side < 0 ? -.78 : .02), nu = 10, nv = 7, ph = side * 1.7;
+    for (const side of [1]) {
+      const x0c = HX + .02, nu = 10, nv = 7, ph = side * 1.7;
       const cPt = (u, v) => {
         const hemWave = .02 * Math.sin(u * 7 + ph) * Math.pow(v, 3);
-        return [x0c + u * .76,
-                2.1 - v * .96 + hemWave,
+        return [x0c + u * .54,
+                1.92 - v * .78 + hemWave,
                 CZ1 + .07 + v * (.07 * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * .9 + .08)) + .028 * Math.sin(u * 18 + ph) * v + .04 * v * v * v * Math.sin(u * Math.PI))];
       };
-      b.delay = 6; b.root = V(x0c + .38, 2.12, CZ1 + .07);
+      b.delay = 6; b.root = V(x0c + .27, 1.94, CZ1 + .07);
       for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
         const shade = .97 + .05 * (0.5 + 0.5 * Math.sin(iu / nu * Math.PI * 6 + ph));
         face([cPt(iu / nu, iv / nv), cPt((iu + 1) / nu, iv / nv), cPt((iu + 1) / nu, (iv + 1) / nv), cPt(iu / nu, (iv + 1) / nv)],
@@ -2170,14 +2166,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       for (let iu = 0; iu <= nu; iu++) hem.push(V(...cPt(iu / nu, 1)));
       tube(hem, hem.map(() => .012), clothB, 5);
       b.delay = 0;
-      const tc = cPt(side < 0 ? 0 : 1, .82); // tie-back cord to the corner post
-      tube([V(...tc), V(HX + side * .8, 1.32, CZ1 + .04)], [.011, .011], rope, 5);
+      const tc = cPt(1, .82); // tie-back cord to the corner post
+      tube([V(...tc), V(HX + .58, 1.30, CZ1 + .04)], [.011, .011], rope, 5);
     }
     b.root = prevRoot;
     // thatched hip roof: straw strips over a flare, rolled eave edge,
     // upturned corners, ridge finials at both ends
     {
-      const eY = 2.32, rY = 2.94, eX = 1.04, eZ0 = CZ0 - .3, eZ1 = CZ1 + .3, rX = .34, rZ0 = CZ0 + .4, rZ1 = CZ1 - .4;
+      const eY = 2.02, rY = 2.46, eX = .74, eZ0 = CZ0 - .15, eZ1 = CZ1 + .3, rX = .24, rZ0 = CZ0 + .45, rZ1 = CZ1 - .45;
       const straw = [C(0xa8925f), C(0x97855a), C(0xb09a68)];
       function roofStrip(pa, pb, pc, pd, tone) { // quad corners a-b (top), d-c (bottom)
         for (let i = 0; i < 3; i++) {
@@ -2196,8 +2192,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       tube(eave, eave.map(() => .045), C(0x77683f), 7);
       for (const sx of [-1, 1]) for (const ez2 of [eZ0, eZ1])
         tube([V(HX + sx * eX, eY, ez2), V(HX + sx * (eX + .1), eY + .09, ez2 + (ez2 > CM ? .1 : -.1))], [.042, .02], C(0x77683f), 6);
-      box(HX, rY + .02, (rZ0 + rZ1) / 2, .78, .1, rZ1 - rZ0 + .3, C(0x8a7648)); // ridge cap roll
-      box(HX, rY + .09, (rZ0 + rZ1) / 2, .5, .07, rZ1 - rZ0 + .16, C(0x77683f));
+      box(HX, rY + .02, (rZ0 + rZ1) / 2, .56, .1, rZ1 - rZ0 + .3, C(0x8a7648)); // ridge cap roll
+      box(HX, rY + .09, (rZ0 + rZ1) / 2, .36, .07, rZ1 - rZ0 + .16, C(0x77683f));
       for (const rz3 of [rZ1, rZ0]) {
         ball(HX, rY + .1, rz3, .09, .1, .09, wdark, 8);
         tube([V(HX, rY + .14, rz3), V(HX, rY + .3, rz3 + (rz3 > CM ? .05 : -.05))], [.035, .008], wdark, 6);
@@ -2233,10 +2229,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       tube([[x, y - .16, z], [x, y - .3, z]], [.014, .006], C(0xa33b23), 5);
     }
-    hangLantern(HX - 1.0, 2.02, CZ1 + .3, 2.34);
-    hangLantern(HX + 1.0, 2.02, CZ1 + .3, 2.34);
-    hangLantern(HX - 1.0, 2.02, CZ0 - .3, 2.34);
-    hangLantern(HX + 1.0, 2.02, CZ0 - .3, 2.34);
+    hangLantern(HX - .74, 1.84, CZ1 + .22, 2.10);
+    hangLantern(HX + .74, 1.84, CZ1 + .22, 2.10);
+    hangLantern(HX - .74, 1.84, CZ0 - .22, 2.10);
+    hangLantern(HX + .74, 1.84, CZ0 - .22, 2.10);
     // carved dragon prow (south bow) with its own hanging lantern arm:
     // upswept stem neck, defined head and snout, swept-back horns, small
     // crest spikes down the neck, whisker curls at the jaw
