@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { growthCurve, flowerAmount } from "./growth";
 import { ISLAND, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU } from "./utils";
 import { islandHeight } from "./terrain";
@@ -235,17 +236,14 @@ export function createLilies(detail = 1): LiliesApi {
   const _bc = new THREE.Color();
   const SNOW = new THREE.Color("#dfe8ee");
   const SNOW_FLOWER = new THREE.Color("#e8edf2");
-  const growthCurve = (g: number, order: number) =>
-    smoothstep(0, 1, clamp((g * 1.7 - order) / 0.55, 0, 1));
+  // growthCurve: shared from ./growth
 
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastDaylight = 1;
 
   function paint(seasonW: number[], growth: number, winter: number, daylight = 1) {
-    const flowerAmt =
-      (seasonW[0] * 1.0 + seasonW[1] * 0.95 + seasonW[2] * 0.45) *
-      smoothstep(0.2, 0.85, growth);
+    const flowerAmt = flowerAmount(seasonW, growth, { summer: 0.95, autumn: 0.45 }, 0.2, 0.85);
 
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];

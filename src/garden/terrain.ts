@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { scatterRingPads } from "./aquatics";
 import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
 import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
@@ -556,17 +557,18 @@ export function createTerrain(): TerrainApi {
   pads.frustumCulled = false;
   pads.receiveShadow = true;
   group.add(pads);
-  const padData: { x: number; z: number; s: number; ph: number; rot: number }[] = [];
-  for (let i = 0; i < padCount; i++) {
-    const th = rng.range(0, TAU);
-    const er = rng.range(1.075, 1.22);
-    const e = edgeAt(th);
-    const x = Math.cos(th) * RX * e * er;
-    const z = Math.sin(th) * RZ * e * er;
+  const padData = scatterRingPads(rng, {
+    rx: RX,
+    rz: RZ,
+    edge: edgeAt,
+    count: padCount,
+    erMin: 1.075,
+    erMax: 1.22,
+    sMin: 0.2,
+    sMax: 0.48,
     // keep the pads off the stair landing
-    const nearStair = Math.hypot(x - STAIR.bx, z - STAIR.bz) < 2.0;
-    padData.push({ x, z: nearStair ? z - 1.4 : z, s: rng.range(0.2, 0.48), ph: rng.range(0, TAU), rot: rng.range(0, TAU) });
-  }
+    avoid: { x: STAIR.bx, z: STAIR.bz, r: 2.0, dz: -1.4 },
+  });
   // detailed star lotus blossoms on the outer pad ring (shared builder)
   const lotusInsts: LotusInst[] = [];
   for (let i = 0; i < 12; i++) {

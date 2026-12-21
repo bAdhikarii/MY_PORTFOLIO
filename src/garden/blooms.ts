@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { growthCurve, flowerAmount } from "./growth";
 import { ESTATE, ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU, fbm2, petalTexture, makeTexture } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
@@ -572,7 +573,7 @@ export function createBlooms(detail = 1): BloomsApi {
   /*  Seasonal painting                                                  */
   /* ------------------------------------------------------------------ */
 
-  const growthCurve = (g: number, order: number) => smoothstep(0, 1, clamp((g * 1.7 - order) / 0.55, 0, 1));
+  // growthCurve: shared from ./growth
   const blendGrass = [
     new THREE.Color(),
     new THREE.Color(),
@@ -605,8 +606,7 @@ export function createBlooms(detail = 1): BloomsApi {
     }
     // Night closing (nyctinasty): blooms fold to buds as daylight fades.
     const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
-    const flowerAmt =
-      (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth) * nightOpen;
+    const flowerAmt = flowerAmount(seasonW, growth, undefined, undefined, undefined, nightOpen);
 
     /* tulips */
     for (let i = 0; i < tulips.length; i++) {

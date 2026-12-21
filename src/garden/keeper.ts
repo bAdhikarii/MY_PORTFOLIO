@@ -1,11 +1,23 @@
 import * as THREE from "three";
-import { ESTATE, PAVILION, STAIR, VILLAGE_ROADS, stairLocal, windDirection } from "./config";
+import { ESTATE, PAVILION, VILLAGE_ROADS, windDirection } from "./config";
 import { TAU, clamp, lerp, makeTexture, smoothstep, softCircleTexture } from "./utils";
-import { islandHeight } from "./terrain";
-import { estateHeight, estateWalkHeight } from "./estate";
+import { estateHeight } from "./estate";
 import { getTexturePack } from "./textures";
 import { createAvatarRig } from "./avatarRig";
 import { createSampan } from "./sampan";
+import {
+  BRIDGE_A,
+  BRIDGE_B,
+  DOCK_ROT,
+  DOCK2_LEN,
+  DOCK2_ROT,
+  I1_DOCK_ROT,
+  STRUCTURES,
+  dock2ToWorld,
+  dockToWorld,
+  i1DockToWorld,
+  walkHeightAt,
+} from "./terrainField";
 import { sampleBuoyancy, waveHeightAt, type BuoySample } from "./water";
 
 /**
@@ -115,14 +127,7 @@ interface Waypoint {
   pauseKind?: "lantern" | "tsukubai" | "door";
 }
 
-// World-space geometry anchors synced directly to estate.ts & worldLife.ts
-const DOCK_POS = { x: ESTATE.x - 6.3, y: 0.34, z: ESTATE.z + 8.3 };
-const DOCK_ROT = Math.atan2(-2.2, 3.6);
-const dockToWorld = (lx: number, ly: number, lz: number) => ({
-  x: DOCK_POS.x + lx * Math.cos(DOCK_ROT) + lz * Math.sin(DOCK_ROT),
-  y: DOCK_POS.y + ly,
-  z: DOCK_POS.z - lx * Math.sin(DOCK_ROT) + lz * Math.cos(DOCK_ROT),
-});
+// World-space geometry anchors (dock/bridge transforms) live in terrainField.ts.
 
 const HOUSE_YAW = -0.1;
 const houseToWorld = (lx: number, ly: number, lz: number) => ({
@@ -131,12 +136,7 @@ const houseToWorld = (lx: number, ly: number, lz: number) => ({
   z: ESTATE.z + ESTATE.houseZ - lx * Math.sin(HOUSE_YAW) + lz * Math.cos(HOUSE_YAW),
 });
 
-const BRIDGE_A = new THREE.Vector2(10.55, -2.35);
-const BRIDGE_B = new THREE.Vector2(17.45, -5.85);
-const BRIDGE_END_Y = 0.62;
-const BRIDGE_PEAK_Y = 2.45;
-const BRIDGE_HALF_W = 0.88;
-const bridgeArchY = (t: number) => BRIDGE_END_Y + (BRIDGE_PEAK_Y - BRIDGE_END_Y) * Math.sin(t * Math.PI) + 0.0425;
+// Bridge span constants live in terrainField.ts (STRUCTURES.bridge).
 
 const EST_STAIR_TOP = { x: ESTATE.x - 0.6, z: ESTATE.z + 1.45 };
 const EST_STAIR_BOT = { x: ESTATE.x - 6.15, z: ESTATE.z + 8.15 };
@@ -153,14 +153,6 @@ const DOCK_APPROACH_WORLD = dockToWorld(-1.72, 0, 10.2);
 const DOCK_APPROACH_PT = { x: DOCK_APPROACH_WORLD.x, z: DOCK_APPROACH_WORLD.z };
 
 // Island 1 Boat Dock connecting directly to the bottom of Island 1's 9-step stone stair (6.3, 4.9)!
-const I1_DOCK_BASE = { x: 6.3, z: 4.9 };
-const I1_DOCK_ROT = Math.atan2(6.3 - 2.1, 4.9 - 0.82);
-const I1_DOCK_LEN = 4.2;
-const i1DockToWorld = (lx: number, ly: number, lz: number) => ({
-  x: I1_DOCK_BASE.x + lx * Math.cos(I1_DOCK_ROT) + lz * Math.sin(I1_DOCK_ROT),
-  y: 0.34 + ly,
-  z: I1_DOCK_BASE.z - lx * Math.sin(I1_DOCK_ROT) + lz * Math.cos(I1_DOCK_ROT),
-});
 const I1_PIER_END = i1DockToWorld(0, 0.055, 3.6);
 const I1_PIER_BASE = i1DockToWorld(0, 0.055, 0.15);
 const I1_BOAT_BERTH = i1DockToWorld(-1.72, 0, 3.3);
@@ -168,14 +160,6 @@ const I1_BOAT_HEAD = I1_DOCK_ROT + Math.PI;
 const I1_BOAT_APPROACH = i1DockToWorld(-1.72, 0, 9.2);
 
 // Island 2 2nd Fishing & Activity Dock — BACK (north shore) exact shoreline world (31.7, -16.7)!
-const DOCK2_BASE = { x: 31.7, z: -16.7 };
-const DOCK2_ROT = Math.PI;
-const DOCK2_LEN = 4.2;
-const dock2ToWorld = (lx: number, ly: number, lz: number) => ({
-  x: DOCK2_BASE.x + lx * Math.cos(DOCK2_ROT) + lz * Math.sin(DOCK2_ROT),
-  y: 0.34 + ly,
-  z: DOCK2_BASE.z - lx * Math.sin(DOCK2_ROT) + lz * Math.cos(DOCK2_ROT),
-});
 const DOCK2_STOOL_POS = dock2ToWorld(0.32, 0.055, DOCK2_LEN - 0.85);
 const DOCK2_END = dock2ToWorld(0, 0.055, DOCK2_LEN - 0.55);
 
@@ -186,11 +170,7 @@ const DOCK2_END = dock2ToWorld(0, 0.055, DOCK2_LEN - 0.55);
 const BOAT_RADIUS = 0.82;
 const SKIFF_RADIUS = 1.35;
 const SWAN_RADIUS = 0.85;
-const PIER_RECTS: readonly [number, number, number, number, number][] = [
-  [DOCK_POS.x, DOCK_POS.z, DOCK_ROT, 0.82, 5.25],
-  [I1_DOCK_BASE.x, I1_DOCK_BASE.z, I1_DOCK_ROT, 0.82, 4.2],
-  [DOCK2_BASE.x, DOCK2_BASE.z, DOCK2_ROT, 0.82, DOCK2_LEN],
-];
+const PIER_RECTS = STRUCTURES.piers;
 const PIER_Z_MIN = -0.2;
 
 const HERB_PATCH_LOCAL = { x: -5.6, z: 2.75 };
@@ -271,52 +251,9 @@ function dampAngle(curr: number, target: number, rate: number, dt: number) {
   return curr + shortestAngleDiff(curr, target) * (1 - Math.exp(-rate * dt));
 }
 
-/** Single source of truth for exact grounded height across pier, 12 stone steps, veranda, bridge, islands & pavilion. */
-function surfaceHeightAt(x: number, z: number): number {
-  // 1. Check Moon Bridge arch plank deck
-  const abx = BRIDGE_B.x - BRIDGE_A.x;
-  const abz = BRIDGE_B.y - BRIDGE_A.y;
-  const abLen2 = abx * abx + abz * abz;
-  const bt = ((x - BRIDGE_A.x) * abx + (z - BRIDGE_A.y) * abz) / abLen2;
-  if (bt >= -0.02 && bt <= 1.02) {
-    const px = BRIDGE_A.x + abx * clamp(bt, 0, 1);
-    const pz = BRIDGE_A.y + abz * clamp(bt, 0, 1);
-    if (Math.hypot(x - px, z - pz) <= BRIDGE_HALF_W + 0.12) {
-      return bridgeArchY(clamp(bt, 0, 1));
-    }
-  }
-  // 2. Check Island 1 Boat Dock & Island 2 2nd Fishing Dock flat wooden planks!
-  {
-    const dx1 = x - I1_DOCK_BASE.x;
-    const dz1 = z - I1_DOCK_BASE.z;
-    const lx1 = dx1 * Math.cos(I1_DOCK_ROT) - dz1 * Math.sin(I1_DOCK_ROT);
-    const lz1 = dx1 * Math.sin(I1_DOCK_ROT) + dz1 * Math.cos(I1_DOCK_ROT);
-    if (Math.abs(lx1) <= 0.85 && lz1 >= -0.25 && lz1 <= I1_DOCK_LEN + 0.1) return 0.395;
-
-    const dx2 = x - DOCK2_BASE.x;
-    const dz2 = z - DOCK2_BASE.z;
-    const lx2 = dx2 * Math.cos(DOCK2_ROT) - dz2 * Math.sin(DOCK2_ROT);
-    const lz2 = dx2 * Math.sin(DOCK2_ROT) + dz2 * Math.cos(DOCK2_ROT);
-    if (Math.abs(lx2) <= 0.85 && lz2 >= -0.25 && lz2 <= DOCK2_LEN + 0.1) return 0.395;
-  }
-  // 3. Check Pavilion octagonal floor
-  if (Math.hypot(x - PAVILION.x, z - PAVILION.z) < 1.85) {
-    return PAVILION.y + 0.035;
-  }
-  // 3. Check Island 2 exact walk height (discrete 12 stone steps, pier planks, veranda & terrain!)
-  const dEst = Math.hypot((x - ESTATE.x) / ESTATE.rx, (z - ESTATE.z) / ESTATE.rz);
-  if (dEst < 1.48) {
-    return estateWalkHeight(x - ESTATE.x, z - ESTATE.z);
-  }
-  // 4. Island 1 discrete 9-step stone stair treads (no sinking!) + sculpted terrain
-  const stI1 = stairLocal(x, z);
-  if (stI1.t >= -0.02 && stI1.t <= 1.02 && stI1.d <= STAIR.width * 0.5 + 0.14) {
-    const idx = Math.min(STAIR.steps - 1, Math.max(0, Math.floor(clamp(stI1.t, 0, 0.9999) * STAIR.steps)));
-    const stepH = (STAIR.top - STAIR.bottom) / STAIR.steps;
-    return STAIR.top - (idx + 1) * stepH + 0.04;
-  }
-  return Math.max(0.05, islandHeight(x, z));
-}
+/** Grounded walk height across bridge, piers, pavilion, veranda & both islands.
+ *  Implementation lives in terrainField.walkHeightAt (single source of truth). */
+const surfaceHeightAt = walkHeightAt;
 
 /** Smooth LatheGeometry limb/torso profile builder (eliminates raw cylinder seams). */
 function latheProfile(radii: [number, number][], segs = 12): THREE.LatheGeometry {

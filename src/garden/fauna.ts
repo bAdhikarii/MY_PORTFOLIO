@@ -1,7 +1,6 @@
 import * as THREE from "three";
-import { ESTATE, ISLAND, windDirection } from "./config";
-import { islandHeight } from "./terrain";
-import { estateHeight } from "./estate";
+import { ESTATE, windDirection } from "./config";
+import { heightAt } from "./terrainField";
 import { Rng, clamp, lerp, smoothstep, TAU, fbm3 } from "./utils";
 import { petalTexture, leafFallTexture, snowTexture, softCircleTexture } from "./utils";
 import type { Pad } from "./flora";
@@ -497,14 +496,12 @@ export function createFauna(opts: {
     scares.length = 0; // food overrides recent startles at the same spot
   }
 
-  // Floor height for falling litter: island terrain / estate terrain, or the
-  // water surface (0.015) when the particle drifts out over the lake.
+  // Floor height for falling litter: unified terrain field (world coords),
+  // floored at the water surface (0.015) when drifting out over the lake.
+  // (Previously this passed WORLD coords into estateHeight, which expects
+  // estate-local — litter on Island 2 silently sank to water level.)
   function groundFloorY(x: number, z: number): number {
-    if (Math.hypot(x / ISLAND.rx, z / ISLAND.rz) < 1.3) return Math.max(islandHeight(x, z), 0.015);
-    if (Math.hypot((x - ESTATE.x) / ESTATE.rx, (z - ESTATE.z) / ESTATE.rz) < 1.3) {
-      return Math.max(estateHeight(x, z), 0.015);
-    }
-    return 0.015;
+    return Math.max(heightAt(x, z), 0.015);
   }
   let litterFrac = 0;
 

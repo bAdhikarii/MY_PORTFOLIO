@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { growthCurve, flowerAmount } from "./growth";
+import { installGrassSway } from "./sway";
 import { ISLAND, LEAF_PALETTES, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, TAU, leafTexture, bladeTexture, bladeGeometry } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
@@ -540,44 +542,11 @@ export function createFlora(detail = 1): FloraApi {
 
   const bladeGeo = bladeGeometry(0.13, 0.62, 3);
   const grassMat = new THREE.MeshLambertMaterial({ map: bladeTexture(), alphaTest: 0.22, side: THREE.DoubleSide });
-  grassMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = uTime;
-    shader.uniforms.uWind = uWind;
-    shader.uniforms.uWindX = uWindX;
-    shader.uniforms.uWindZ = uWindZ;
-    shader.uniforms.uBrushPos = uBrushPos;
-    shader.uniforms.uBrushStr = uBrushStr;
-    shader.uniforms.uDaylight = uDaylight;
-    shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\nuniform vec3 uBrushPos;\nuniform float uBrushStr;\nuniform float uDaylight;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        /* glsl */ `
-        #include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 gOrigin = instanceMatrix[3].xyz;
-          float gph = dot(gOrigin.xz, vec2(0.29, 0.17)) - dot(gOrigin.xz, vec2(uWindX, uWindZ)) * 0.16;
-          float gw = sin(uTime * 1.7 + gph) * 0.6 + sin(uTime * 2.9 + gph * 1.83 + position.y * 2.6) * 0.32;
-          float gw2 = sin(uTime * 1.35 + gph * 0.7) * 0.5 + sin(uTime * 2.4 + gph * 2.1) * 0.2;
-          float wgt = position.y * position.y;
-          transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.2 * wgt;
-          transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.2 * wgt;
-          // Pointer brush: blades near the cursor fold away from it.
-          vec3 bOrigin = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          vec2 bDir = bOrigin.xz - uBrushPos.xz;
-          float bDist = length(bDir);
-          float bFall = exp(-bDist * bDist * 1.4) * uBrushStr;
-          vec2 bMove = (bDist > 0.001 ? bDir / bDist : vec2(1.0, 0.0)) * bFall * 0.35 * wgt;
-          transformed.x += bMove.x;
-          transformed.z += bMove.y;
-          // Night droop: blades slump slightly as light fades.
-          float nightOpenG = smoothstep(0.02, 0.4, uDaylight);
-          transformed.y *= mix(0.8, 1.0, nightOpenG);
-        #endif
-        `
-      );
-  };
-  grassMat.customProgramCacheKey = () => "isle-grass-v3";
+  installGrassSway(
+    grassMat,
+    { uTime, uWind, uWindX, uWindZ, uBrushPos, uBrushStr, uDaylight },
+    { freq2: 2.9, phaseMul: 1.83, posYFreq: 2.6, gw2Second: true, coeff: 0.2, cacheKey: "isle-grass-v4" }
+  );
   const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, Math.max(1, blades.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -649,7 +618,6 @@ export function createFlora(detail = 1): FloraApi {
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastFrost = -1;
-  const growthCurve = (g: number, order: number) => smoothstep(0, 1, clamp((g * 1.7 - order) / 0.55, 0, 1));
   const _qTmp = new THREE.Quaternion();
 
   function paint(seasonW: number[], growth: number, winter: number) {
@@ -684,7 +652,7 @@ export function createFlora(detail = 1): FloraApi {
         blendPine[k].b += PINE_PALETTES[s][k].b * w;
       }
     }
-    flowerAmt = (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth);
+    flowerAmt = flowerAmount(seasonW, growth);
 
     /* leaves */
     for (let i = 0; i < leaves.length; i++) {

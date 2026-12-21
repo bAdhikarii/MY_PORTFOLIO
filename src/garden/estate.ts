@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { growthCurve, flowerAmount } from "./growth";
+import { installGrassSway } from "./sway";
+import { scatterRingPads } from "./aquatics";
 import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR, isOnIsland2Road, windDirection } from "./config";
 import {
   Rng,
@@ -1058,19 +1061,22 @@ export function createEstate(
   pads.frustumCulled = false;
   pads.receiveShadow = true;
   root.add(pads);
-  const padData: { x: number; z: number; s: number; ph: number; rot: number; tint: THREE.Color }[] = [];
   const padTints = ["#4b7336", "#5a823f", "#3e622d", "#668d4a", "#4f6f3b"].map((h) => new THREE.Color(h));
-  for (let i = 0; i < padCount; i++) {
-    const th = rng.range(0, TAU);
-    const er = rng.range(1.07, 1.24);
-    const e = estateEdge(th);
-    let x = Math.cos(th) * RX * e * er;
-    let z = Math.sin(th) * RZ * e * er;
-    if (Math.hypot(x - EST_STAIR.bx, z - EST_STAIR.bz) < 2.5) z += 2.3;
+  const padData = scatterRingPads(rng, {
+    rx: RX,
+    rz: RZ,
+    edge: estateEdge,
+    count: padCount,
+    erMin: 1.07,
+    erMax: 1.24,
+    sMin: 0.24,
+    sMax: 0.52,
+    avoid: { x: EST_STAIR.bx, z: EST_STAIR.bz, r: 2.5, dz: 2.3 },
+  }).map((a, i) => {
     const tint = padTints[i % padTints.length];
-    padData.push({ x, z, s: rng.range(0.24, 0.52), ph: rng.range(0, TAU), rot: rng.range(0, TAU), tint });
     pads.setColorAt(i, tint);
-  }
+    return { ...a, tint };
+  });
   if (pads.instanceColor) pads.instanceColor.needsUpdate = true;
 
   const lotusInsts: LotusInst[] = [];
@@ -1995,6 +2001,7 @@ export function createEstate(
   const estateWindZ = { value: 0 };
   const estateBrushPos = { value: new THREE.Vector3(0, 0, 0) };
   const estateBrushStr = { value: 0 };
+  const estateDaylight = { value: 1 };
   const willowMat = new THREE.MeshLambertMaterial({ color: "#80a858", side: THREE.DoubleSide });
   willowMat.onBeforeCompile = (shader: any) => {
     shader.uniforms.uTime = estateTime;
@@ -2173,37 +2180,19 @@ export function createEstate(
     });
   }
   const grassMat = new THREE.MeshLambertMaterial({ map: bladeTexture(), alphaTest: 0.22, side: THREE.DoubleSide });
-    grassMat.onBeforeCompile = (shader: any) => {
-    shader.uniforms.uTime = estateTime;
-    shader.uniforms.uWind = estateWind;
-    shader.uniforms.uWindX = estateWindX;
-    shader.uniforms.uWindZ = estateWindZ;
-    shader.uniforms.uBrushPos = estateBrushPos;
-    shader.uniforms.uBrushStr = estateBrushStr;
-    shader.vertexShader =
-      "uniform float uTime; uniform float uWind; uniform float uWindX; uniform float uWindZ; uniform vec3 uBrushPos; uniform float uBrushStr;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
-        #ifdef USE_INSTANCING
-          vec3 estateGrassOrigin = instanceMatrix[3].xyz;
-          float estateGrassPhase = dot(estateGrassOrigin.xz, vec2(0.29, 0.17)) - dot(estateGrassOrigin.xz, vec2(uWindX, uWindZ)) * 0.16;
-          float gw = sin(uTime * 1.7 + estateGrassPhase) * 0.6 + sin(uTime * 2.85 + estateGrassPhase * 1.8 + position.y * 2.5) * 0.32;
-          float gw2 = sin(uTime * 1.35 + estateGrassPhase * 0.7) * 0.5;
-          float wgt = position.y * position.y;
-          transformed.x += (gw * uWindX + gw2 * uWindZ * 0.7) * uWind * 0.19 * wgt;
-          transformed.z += (gw * uWindZ - gw2 * uWindX * 0.7) * uWind * 0.19 * wgt;
-          vec3 bOriginE = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-          vec2 bDirE = bOriginE.xz - uBrushPos.xz;
-          float bDistE = length(bDirE);
-          float bFallE = exp(-bDistE * bDistE * 1.4) * uBrushStr;
-          vec2 bMoveE = (bDistE > 0.001 ? bDirE / bDistE : vec2(1.0, 0.0)) * bFallE * 0.35 * wgt;
-          transformed.x += bMoveE.x;
-          transformed.z += bMoveE.y;
-        #endif`
-      );
-  };
-  grassMat.customProgramCacheKey = () => "estate-grass-v4";
+  installGrassSway(
+    grassMat,
+    {
+      uTime: estateTime,
+      uWind: estateWind,
+      uWindX: estateWindX,
+      uWindZ: estateWindZ,
+      uBrushPos: estateBrushPos,
+      uBrushStr: estateBrushStr,
+      uDaylight: estateDaylight,
+    },
+    { freq2: 2.85, phaseMul: 1.8, posYFreq: 2.5, gw2Second: false, coeff: 0.19, cacheKey: "estate-grass-v5" }
+  );
   const grassMesh = new THREE.InstancedMesh(bladeGeometry(0.125, 0.6, 3), grassMat, Math.max(1, grass.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -2253,7 +2242,7 @@ export function createEstate(
   let lastSeason = [-1, -1, -1, -1];
   let lastWinter = -1;
   let lastGrowth = -1;
-  const growthCurve = (g: number, order: number) => smoothstep(0, 1, clamp((g * 1.7 - order) / 0.55, 0, 1));
+  // growthCurve: shared from ./growth
 
   const willowSpring = new THREE.Color("#92ba56");
   const willowSummer = new THREE.Color("#6e9c46");
@@ -2376,7 +2365,7 @@ export function createEstate(
     grassMesh.instanceMatrix.needsUpdate = true;
     if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
 
-    const flowerAmt = (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth);
+    const flowerAmt = flowerAmount(seasonW, growth);
     for (let i = 0; i < flowers.length; i++) {
       const f = flowers[i];
       const fade = smoothstep(f.retain - 0.08, f.retain + 0.004, flowerAmt);
@@ -2434,6 +2423,7 @@ export function createEstate(
     estateWindX.value = wdX;
     estateWindZ.value = wdZ;
     estateBrushStr.value *= Math.exp(-dt * 3);
+    estateDaylight.value = dayF;
     wfTime.value = time;
     // Waterfall flow follows wetness/season; deep winter freezes it to ice.
     {
