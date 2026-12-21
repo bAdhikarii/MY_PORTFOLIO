@@ -5074,6 +5074,20 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // Terrain grid like N1: sandy-to-grey vertex colour by height + noise,
   // quads only where the lakebed is above -.28 so the edge breaks naturally.
+  // Path corridors (local coords), the island-2 counterpart of N1's `go`
+  // point list: every stepping-stone route is registered here so the
+  // grass/flower/fern scatter rejects seeds on the path (N1's io() rule),
+  // and gravel grit is scattered along the beds. eastBackPts is the single
+  // source for both the exclusion corridor and the stone boxes below.
+  const eastBackPts = [[2.30,4.90],[2.65,4.88],[3.30,4.75],[3.90,4.70],[4.50,4.45],[5.05,4.05],[5.15,3.60],[5.05,3.10],[4.75,2.75],[4.15,2.50],[4.10,1.90],[4.15,1.30],[4.20,0.70],[4.20,0.10],[4.15,-0.50],[4.10,-1.10],[4.05,-1.65],[3.92,-2.15],[3.95,-2.70],[4.05,-3.20],[3.55,-3.50],[3.05,-3.70],[2.72,-3.92],[2.50,-4.18],[2.32,-4.52],[2.08,-4.92],[1.82,-5.32],[1.58,-5.66],[1.40,-5.90]];
+  const pathLines = [
+    [[2.45,1.28],[2.25,2.4],[2.05,3.3],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.92,5.13],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-.18,7.45]], // east door -> garden -> front dock
+    [[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75],[-2.12,3.28]], // west shore branch
+    [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64],[-2.1,2.9],[-2.12,3.28]], // bridge landing -> house
+    eastBackPts, // garden east edge -> east side -> gate -> back fishing dock
+  ];
+  const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
+  const distPath = (x, z) => { let m = 1e9; for (const line of pathLines) for (let i = 0; i < line.length-1; i++) { const d = segDist2(x, z, line[i][0], line[i][1], line[i+1][0], line[i+1][1]); if (d < m) m = d; } return Math.sqrt(m); };
   const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
   {
     const tb = new Builder();
@@ -5242,7 +5256,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (let k = 0; k < 700; k++) {
       const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
       const h = gradedGroundY(px, pz);
-      if (h < -.18 || h > .30 || (h > .14 && prng() < .76) || inRockRect(px, pz)) continue;
+      if (h < -.18 || h > .30 || (h > .14 && prng() < .76) || inRockRect(px, pz) || distPath(px, pz) < .28) continue;
       const s = prange(.05, .26);
       rockAt(px, h, pz, s, s * prange(.35, .82), s * prange(.46, .95), prange(0, 6), pickRockCol(), .24, 1, false);
     }
@@ -5273,7 +5287,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const [cx2, cz2] of [[-8.0, -2.3], [-7.7, -.3], [-7.6, 3.9], [4.6, 2.8], [6.2, 3.2], [5.6, -3.8], [-1.8, 6.0], [3.2, -5.4]])
       for (let k = 0; k < 25; k++) {
         const px = cx2 + prange(-.56, .56), pz = cz2 + prange(-.31, .42);
-        if (inRockRect(px, pz)) continue;
+        if (inRockRect(px, pz) || distPath(px, pz) < .28) continue;
         const s = .035 + .199 * Math.pow(prng(), 3);
         rockAt(px, Math.max(gradedGroundY(px, pz), -s * .48), pz, s, s * prange(.42, .92), s * .73, prange(0, 6), pickRockCol(), .16, 1, false);
       }
@@ -5284,6 +5298,19 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       if (h < -.09 || h > .24 || inRockRect(px, pz)) continue;
       const s = .011 + .069 * Math.pow(prng(), 3);
       rockAt(px, h, pz, s, s * .52, s * .773, prange(0, 6), pickRockCol(), .09, 0, false);
+    }
+    // gravel grit along the path beds (N1's south-path grit, on the lines)
+    for (const line of pathLines) for (let si = 0; si < line.length - 1; si++) {
+      const [ax, az] = line[si], [bx, bz] = line[si + 1];
+      const cnt = Math.max(2, Math.round(Math.hypot(bx - ax, bz - az) * 10));
+      for (let k = 0; k < cnt; k++) {
+        const t = prng();
+        const px = ax + (bx - ax) * t + prange(-.3, .3), pz = az + (bz - az) * t + prange(-.3, .3);
+        const h = gradedGroundY(px, pz);
+        if (h < -.05 || h > 1.2) continue;
+        const s = prange(.02, .075);
+        rockAt(px, h, pz, s, s * prange(.4, .8), s * prange(.5, .9), prange(0, 6), pickRockCol(), .16, 1, false);
+      }
     }
     const terrainMesh = tb.mesh(material);
     enlargeIsland(terrainMesh.geometry);
@@ -5338,8 +5365,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
-    if (Math.abs(lx + .25) < .8 && lz > 4.6 && lz < 7.3) continue;   // dock path
-    if (lx > -7.0 && lx < -4.4 && Math.abs(lz - (1.3 + (lx + 6.6) * .35)) < .5) continue;   // bridge landing path
+    if (distPath(lx, lz) < .38) continue;   // keep every path corridor clean, like N1's io() rule
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
@@ -5361,7 +5387,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const a = gardenRandom() * Math.PI * 2, rr = grange(.01, .58);
       const px = fx + Math.cos(a) * rr, pz = fz + Math.sin(a) * rr;
       const y = gradedGroundY(px, pz);
-      if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y)) continue;
+      if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y) || distPath(px, pz) < .38) continue;
       if (px > -9.4 && px < -6.6 && Math.abs(pz - 1.16) < .9) continue;   // under the bridge span
       flower(garden, point(X + px, y - .028, pz), grange(.145, .41), grange(.026, .066),
         gc[Math.floor(gardenRandom() * gc.length)]);
@@ -5370,7 +5396,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // fern fans: curated at the terrace corners, then scattered like Cm's 330
   function fernFan(lx, lz) {
     const y = gradedGroundY(lx, lz);
-    if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y)) return;
+    if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .48) return;
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .9) return;   // under the bridge span
     const root = point(X + lx, y - .014, lz);
     garden.kind = 5; garden.root = root;
@@ -5409,7 +5435,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const y = gradedGroundY(px, pz);
       if (y <= .01 && y >= -.3) { ok = true; break; }
     }
-    if (!ok || (Math.abs(px + .25) < 1.2 && pz > 4)) continue;
+    if (!ok || distPath(px, pz) < .8 || (px > -.3 && px < 2.9 && pz < -4.2)) continue;
     lilyPad(point(X + px, grange(.012, .031), pz), grange(.042, .178));
     if (gardenRandom() < .105)
       flower(garden, point(X + px, .02, pz), grange(.04, .147), grange(.073, .133),
@@ -6060,6 +6086,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     let shoreFlip=0;
     for(const [sx,sz] of [[2.45,1.28],[1.95,4.22],[2.0,4.58],[1.95,4.90],[1.25,5.05],[.92,5.13],[.55,5.20],[-.35,5.35],[-.3,5.75],[-.25,6.15],[-.2,6.60],[-.15,7.05],[-1.15,5.15],[-1.75,4.90],[-2.05,4.55],[-2.15,4.15],[-2.1,3.75],[-2.12,3.28],[-2.14,3.70]])
       box(sx,gradedGroundY(sx,sz)+.045,sz,.58,.07,.40, shoreFlip++%2?stonePale:stoneC,(shoreFlip%3-1)*.16);
+    box(-.18,gradedGroundY(-.18,7.32)+.05,7.32,.62,.08,.42,stonePale);
     // stepping stones from the bridge landing, through the fence gate and
     // around the west wing's south end, to the south walk steps
     for(const [sx,sz] of [[-6.55,1.22],[-6.05,1.55],[-5.3,1.95],[-4.45,2.3],[-3.45,2.55],[-2.65,2.64]])
@@ -6506,23 +6533,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   for(const [lx,lz] of [[-1.35,5.15],[.85,5.10]])
     stoneLantern(lx,lz,gradedGroundY(lx,lz)-.03);
 
-  // A small visitor in a layered indigo robe, facing uphill towards the house.
-  // Tapered tubes, separate sleeves, hair and a sash keep the silhouette legible.
-  const hx=-.20,hz=7.32,robe=C(0x405c68),robeLight=C(0x587781),hair=C(0x242d2b);
-  for(const dx of [-.085,.085]) {
-    line(hx+dx,.36,hz,hx+dx,.57,hz,.046,ink,.055);
-    ball(hx+dx,.35,hz-.035,.07,.035,.11,ink);
-  }
-  b.tube([V(hx,.54,hz),V(hx,.88,hz),V(hx,1.04,hz)],[.20,.15,.12],robe,12,0,true);
-  box(hx,.78,hz,.31,.075,.25,C(0xc4ac83));
-  for(const side of [-1,1]) {
-    line(hx+side*.15,.95,hz,hx+side*.22,.72,hz-.04,.075,robeLight,.055);
-    ball(hx+side*.22,.70,hz-.04,.043,.055,.045,skin);
-  }
-  line(hx,1.00,hz,hx,1.09,hz,.055,skin);
-  ball(hx,1.18,hz,.115,.14,.10,skin);
-  ball(hx,1.265,hz+.01,.12,.07,.105,hair);
-  ball(hx,1.30,hz+.055,.055,.055,.055,hair);
 
   // ---- east garden path to the back fishing yard ----
   // route: dry garden east edge -> east side, clear of the plaster wall,
@@ -6532,7 +6542,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // north-west approaches are blocked by placed rocks and the terrace
   // corner, so the path goes the long way round the east side.
   let backFlip = 0;
-  for(const [sx,sz] of [[2.30,4.90],[2.65,4.88],[3.30,4.75],[3.90,4.70],[4.50,4.45],[5.05,4.05],[5.15,3.60],[5.05,3.10],[4.75,2.75],[4.15,2.50],[4.10,1.90],[4.15,1.30],[4.20,0.70],[4.20,0.10],[4.15,-0.50],[4.10,-1.10],[4.05,-1.65],[3.92,-2.15],[3.95,-2.70],[4.05,-3.20],[3.55,-3.50],[3.05,-3.70],[2.72,-3.92],[2.60,-4.18],[2.55,-4.50],[2.35,-4.85],[2.15,-5.25],[1.85,-5.60]])
+  for(const [sx,sz] of eastBackPts)
     box(sx,gradedGroundY(sx,sz)+.04,sz,.52,.07,.36, backFlip++%2?stone:darkStone);
   // ---- fishing dock: longer and wider than the front boat dock ----
   box(1.30,gradedGroundY(1.30,-5.80)+.05,-5.80,1.25,.12,.45,stone);
@@ -6568,7 +6578,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     ball(x,by+1.09,z,.035,.035,.035,C(0xc38f54),8);
   }
   // benches: two on the landing facing the water, one in the yard
-  for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.85,-4.50,gradedGroundY(1.85,-4.50)]]) {
+  for(const [bx2,bz2,by] of [[0.75,-10.42,.302],[1.95,-10.42,.302],[1.30,-4.60,gradedGroundY(1.30,-4.60)]]) {
     box(bx2,by+.30,bz2,1.15,.06,.34,timberLight);
     for(const lx of [-.48,.48]) {
       box(bx2+lx,by+.15,bz2,.08,.30,.28,timberDark);
