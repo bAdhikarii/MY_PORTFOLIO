@@ -161,7 +161,9 @@ const I1_BOAT_HEAD = I1_DOCK_ROT + Math.PI;
 const I1_BOAT_APPROACH = i1DockToWorld(-1.72, 0, 9.2);
 
 // Island 2 2nd Fishing & Activity Dock — BACK (north shore) exact shoreline world (31.7, -16.7)!
-const DOCK2_STOOL_POS = dock2ToWorld(0.32, 0.055, DOCK2_LEN - 0.85);
+// Seat centre of the back-dock bench (replaced the fishing stool; the
+// fish_dock2 chore sits here facing the ocean).
+const DOCK2_STOOL_POS = dock2ToWorld(0, 0.055, DOCK2_LEN - 0.8);
 const DOCK2_END = dock2ToWorld(0, 0.055, DOCK2_LEN - 0.55);
 
 // ---- Boat hull collision shapes (planar) ----------------------------------
@@ -1122,7 +1124,7 @@ export function createKeeper(): KeeperApi {
       case "firewood":
         return 22.0; // gathering & stacking firewood
       case "waterfall_overlook":
-        return 18.0; // pausing to watch the waterfall
+        return 18.0; // resting at the back-dock bench, watching the ocean
       case "stroll_island1_stair":
         return 16.0; // brief scenic overlook pause
       case "light_lanterns":
@@ -1763,7 +1765,13 @@ export function createKeeper(): KeeperApi {
           { x: I1_PIER_END.x, z: I1_PIER_END.z, speed: 1.15, face: I1_DOCK_ROT },
         ];
       case "waterfall_overlook":
-        return [...upStairs, ...roadWaypoints(VILLAGE_ROADS.i2HouseToWaterfall, 1.35), { x: 41.25, z: -11.25, speed: 1.18, face: 1.25 }];
+        // Rest beside the back-dock bench watching the ocean (retargeted from
+        // the removed Waterfall Overlook bench per owner QA).
+        return [
+          ...upStairs,
+          ...roadWaypoints(VILLAGE_ROADS.i2HouseToBackDock, 1.35),
+          { x: 31.08, z: -19.75, speed: 1.18, face: DOCK2_ROT },
+        ];
       case "tea_break":
       case "shelter_rain":
         return [
@@ -1814,7 +1822,11 @@ export function createKeeper(): KeeperApi {
       ];
     }
     if (fromChore === "waterfall_overlook") {
-      return [...roadWaypoints(VILLAGE_ROADS.i2HouseToWaterfall, 1.38, true), ...downStairs];
+      return [
+        ...roadWaypoints(VILLAGE_ROADS.i2HouseToBackDock, 1.38, true),
+        ...roadWaypoints(VILLAGE_ROADS.i2HouseToWaterfall.slice(0, 4), 1.38, true),
+        ...downStairs,
+      ];
     }
     if (fromChore === "firewood") {
       return [
@@ -2733,7 +2745,7 @@ export function createKeeper(): KeeperApi {
         tArmRShY = -0.32;
         tArmRElX = -0.95;
       } else if (chore === "fish_dock2") {
-        // Fishing SEATED on the wooden stool at Island 2's NEW 2nd Fishing Dock!
+        // Fishing SEATED on the back-dock bench, looking out over the ocean!
         setActiveProp("rod");
         const bobPt = dock2ToWorld(0.45, 0, DOCK2_LEN + 2.8);
         kYaw = dampAngle(kYaw, Math.atan2(bobPt.x - kPos.x, bobPt.z - kPos.z), 6.0, dt);
@@ -2802,9 +2814,9 @@ export function createKeeper(): KeeperApi {
         tArmLShX = -0.1;
         tArmRShX = -0.1;
       } else if (chore === "waterfall_overlook") {
-        // Watching the cascading waterfall along the back-island village trail!
+        // Standing by the back-dock bench, watching the open ocean to the north!
         setActiveProp("none");
-        kYaw = dampAngle(kYaw, 1.1 + Math.sin(time * 0.3) * 0.25, 5.0, dt);
+        kYaw = dampAngle(kYaw, Math.PI + Math.sin(time * 0.3) * 0.18, 5.0, dt);
         tHeadX = -0.16;
         tHeadY = Math.sin(time * 0.42) * 0.28;
         tArmLShX = -0.25;

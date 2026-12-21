@@ -21,6 +21,21 @@ export interface FlowerWeights {
 }
 
 /**
+ * Per-species seasonal openness weights for flowerAmount (spring/summer/autumn).
+ * The old code used one shared "flowerAmt" for every species, so tulips and
+ * blossom shrubs still bloomed ~32 % in autumn; each species now peaks in its
+ * own season and fades out of bloom in winter (seasonW[3] is ignored = 0).
+ */
+export const FLOWER_PHENOLOGY = {
+  tulip: { spring: 1.0, summer: 0.55, autumn: 0.08 },
+  daisy: { spring: 0.85, summer: 1.0, autumn: 0.3 },
+  blossom: { spring: 1.0, summer: 0.55, autumn: 0.12 },
+  wildflower: { spring: 0.95, summer: 0.9, autumn: 0.28 },
+  lotus: { spring: 1.0, summer: 0.95, autumn: 0.45 },
+  cherry: { spring: 1.0, summer: 0.38, autumn: 0.06 },
+} as const;
+
+/**
  * Seasonal flower openness 0..1.
  * Defaults are the common flora/blooms/estate weights (1.0 / 0.82 / 0.32,
  * growth window 0.25–0.9). Lilies pass their own weights (1.0 / 0.95 / 0.45,

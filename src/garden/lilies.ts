@@ -1,10 +1,17 @@
 import * as THREE from "three";
 import { envFields } from "./envFields";
-import { growthCurve, flowerAmount } from "./growth";
+import { growthCurve, flowerAmount, FLOWER_PHENOLOGY } from "./growth";
 import { ISLAND, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU } from "./utils";
 import { islandHeight } from "./terrain";
-import { buildLotus, makeLotusMesh, type LotusInst } from "./lotus";
+import {
+  buildLotus,
+  makeLotusMesh,
+  paintLotusMesh,
+  recolorLotus,
+  type LotusInst,
+  type LotusPose,
+} from "./lotus";
 import { sampleFloatSlope, type FloatSlopeSample } from "./water";
 
 /**
@@ -42,6 +49,8 @@ interface LotusRec {
   order: number;
   white: boolean;
   bud: boolean;
+  /** Parent pad index (blooms ride the pad's heave and tilt). */
+  padIdx: number;
 }
 
 /** Pad texture: pale luminance field with radial veins — hue comes from the
@@ -204,7 +213,8 @@ export function createLilies(detail = 1): LiliesApi {
   let tries = 0;
   while (lotuses.length < lotusTarget && tries < 1400 && padData.length > 0) {
     tries++;
-    const p = padData[Math.floor(rng.next() * padData.length)];
+    const pi = Math.floor(rng.next() * padData.length);
+    const p = padData[pi];
     if (lotuses.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 0.95)) continue;
     lotuses.push({
       x: p.x + rng.range(-0.1, 0.1),
@@ -215,6 +225,7 @@ export function createLilies(detail = 1): LiliesApi {
       order: rng.next() * 0.5,
       white: rng.next() < 0.42,
       bud: rng.next() < 0.26,
+      padIdx: pi,
     });
   }
 
@@ -226,6 +237,13 @@ export function createLilies(detail = 1): LiliesApi {
 
   const bloomMesh = makeLotusMesh(insts);
   group.add(bloomMesh);
+  const lotusPoses: LotusPose[] = lotuses.map(() => ({
+    x: 0,
+    y: 0,
+    z: 0,
+    q: new THREE.Quaternion(),
+  }));
+  const lotusGates = new Float32Array(lotuses.length);
 
   /* ---------------------------- painting ---------------------------- */
 
@@ -234,9 +252,7 @@ export function createLilies(detail = 1): LiliesApi {
   const _pos = new THREE.Vector3();
   const _q = new THREE.Quaternion();
   const _e = new THREE.Euler();
-  const _bc = new THREE.Color();
   const SNOW = new THREE.Color("#dfe8ee");
-  const SNOW_FLOWER = new THREE.Color("#e8edf2");
   // growthCurve: shared from ./growth
 
   let lastW = [0, 1, 0, 0];
@@ -244,7 +260,8 @@ export function createLilies(detail = 1): LiliesApi {
   let lastDaylight = 1;
 
   function paint(seasonW: number[], growth: number, winter: number, daylight = 1) {
-    const flowerAmt = flowerAmount(seasonW, growth, { summer: 0.95, autumn: 0.45 }, 0.2, 0.85);
+    const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
+    const flowerAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.lotus, 0.2, 0.85, nightOpen);
 
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];
@@ -254,39 +271,20 @@ export function createLilies(detail = 1): LiliesApi {
       _sc.set(p.s, p.s, p.s);
       _m4.compose(_pos, _q, _sc);
       padMesh.setMatrixAt(i, _m4);
-      if (winter > 0.01) {
-        _pc.copy(PAD_COLS[i % PAD_COLS.length]).lerp(SNOW, winter * 0.45);
-        padMesh.setColorAt(i, _pc);
-      }
+      _pc.copy(PAD_COLS[i % PAD_COLS.length]).lerp(SNOW, winter * 0.45);
+      padMesh.setColorAt(i, _pc);
     }
     padMesh.instanceMatrix.needsUpdate = true;
     if (padMesh.instanceColor) padMesh.instanceColor.needsUpdate = true;
 
-    // gate every blossom instance by its flower's season/growth envelope
-    const gates = new Float32Array(lotuses.length);
+    // Gate every blossom by its flower's season/growth envelope.
     for (let i = 0; i < lotuses.length; i++) {
       const l = lotuses[i];
       let f = l.s * smoothstep(l.retain - 0.16, l.retain + 0.02, flowerAmt) * growthCurve(growth, l.order);
       if (f < 0.004) f = 0;
-      gates[i] = f;
+      lotusGates[i] = f;
     }
-    // Night closing: petals draw inward and the cup narrows into a bud.
-    const close = 1 - smoothstep(0.03, 0.4, daylight);
-    for (let k = 0; k < insts.length; k++) {
-      const it = insts[k];
-      const f = gates[it.fi];
-      const l = lotuses[it.fi];
-      _pos.set(l.x + it.ox * f * (1 - close * 0.7), it.yb + it.oy * f * (1 + close * 0.3), l.z + it.oz * f * (1 - close * 0.7));
-      _sc.set(it.sx * f * (1 - close * 0.4), it.sy * f * (1 + close * 0.15), it.sz * f * (1 - close * 0.4));
-      _m4.compose(_pos, it.q, _sc);
-      bloomMesh.setMatrixAt(k, _m4);
-      if (winter > 0.01) {
-        _bc.copy(it.col).lerp(SNOW_FLOWER, winter * 0.4);
-        bloomMesh.setColorAt(k, _bc);
-      }
-    }
-    bloomMesh.instanceMatrix.needsUpdate = true;
-    if (bloomMesh.instanceColor) bloomMesh.instanceColor.needsUpdate = true;
+    recolorLotus(bloomMesh, insts, winter);
   }
 
   paint(lastW, 1, 0);
@@ -294,6 +292,11 @@ export function createLilies(detail = 1): LiliesApi {
   const _tiltQ = new THREE.Quaternion();
   const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   const _euler = new THREE.Euler();
+  const _padPX = new Float32Array(padData.length);
+  const _padPZ = new Float32Array(padData.length);
+  const _padDY = new Float32Array(padData.length);
+  const _padTilt: THREE.Quaternion[] = padData.map(() => new THREE.Quaternion());
+  const LOTUS_YB = 0.075;
   function update(time: number, seasonW: number[], wind: number, growth: number, daylight = 1) {
     const winter = seasonW[3];
     let d = 0;
@@ -311,6 +314,7 @@ export function createLilies(detail = 1): LiliesApi {
     // rate (60 Hz ≠ 144 Hz) until the next paint() reset them.
     const wd = windDirection(time);
     const windAmt = clamp(wind, 0.4, 2.6);
+    const padShrink = 1 - winter * 0.42;
     for (let i = 0; i < padData.length; i++) {
       const p = padData[i];
       const drift = Math.sin(time * 0.11 + p.ph * 1.7) * windAmt * 0.05;
@@ -318,7 +322,8 @@ export function createLilies(detail = 1): LiliesApi {
       const pz = p.z + wd.z * drift;
       // Ride the shared CPU wave field: heave + surface-slope tilt (+ wind lean).
       sampleFloatSlope(px, pz, Math.max(0.16, p.s * 0.8), _padBuoy);
-      _pos.set(px, 0.045 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(px, pz) * 0.9) - windAmt * 0.003, pz);
+      const py = 0.045 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(px, pz) * 0.9) - windAmt * 0.003;
+      _pos.set(px, py, pz);
       _q.setFromEuler(_euler.set(0, p.rot, 0));
       const lean = windAmt * 0.05;
       _tiltQ.setFromEuler(
@@ -329,11 +334,29 @@ export function createLilies(detail = 1): LiliesApi {
         )
       );
       _q.multiply(_tiltQ);
-      _sc.set(p.s, p.s, p.s);
+      _sc.setScalar(p.s * padShrink);
       _m4.compose(_pos, _q, _sc);
       padMesh.setMatrixAt(i, _m4);
+      _padPX[i] = px;
+      _padPZ[i] = pz;
+      _padDY[i] = py - 0.045;
+      _padTilt[i].copy(_tiltQ);
     }
     padMesh.instanceMatrix.needsUpdate = true;
+    // Lotus blooms ride their parent pad's drift, heave and tilt (no detach),
+    // fold into buds at night and fade with the seasonal flower gate.
+    const close = 1 - smoothstep(0.03, 0.4, daylight);
+    for (let i = 0; i < lotuses.length; i++) {
+      const l = lotuses[i];
+      const pi = l.padIdx;
+      const pad = padData[pi];
+      const pose = lotusPoses[i];
+      pose.x = _padPX[pi] + (l.x - pad.x);
+      pose.y = LOTUS_YB + _padDY[pi];
+      pose.z = _padPZ[pi] + (l.z - pad.z);
+      pose.q.copy(_padTilt[pi]);
+    }
+    paintLotusMesh(bloomMesh, insts, lotusPoses, lotusGates, close);
   }
 
   return { group, update };

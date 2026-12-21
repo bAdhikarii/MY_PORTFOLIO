@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { growthCurve, flowerAmount } from "./growth";
+import { growthCurve, flowerAmount, FLOWER_PHENOLOGY } from "./growth";
 import { ESTATE, ISLAND, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU, fbm2, petalTexture, makeTexture } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
@@ -20,16 +20,46 @@ const uWind = { value: 1 };
 const uWindX = { value: 1 };
 const uWindZ = { value: 0 };
 
-/** Injects a gentle instance-origin-phased sway into a material's vertex stage. */
-function applySway(mat: THREE.Material, key: string, amp: number, mode: "none" | "y" | "y2") {
+/**
+ * Injects a gentle instance-origin-phased sway into a material's vertex stage.
+ * - "y"/"y2": stem/leaf bending in geometry local space (weight = y or y²).
+ * - "world": flower heads (tulip cups, daisies, shrub blossoms). The offset is
+ *   applied after the instance transform in the horizontal plane, so rotated
+ *   heads sway with their stem tip instead of sliding off it. With the same
+ *   amplitude as the stem (0.05), the cup follows the stem tip exactly.
+ */
+function applySway(mat: THREE.Material, key: string, amp: number, mode: "none" | "y" | "y2" | "world") {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uWind = uWind;
     shader.uniforms.uWindX = uWindX;
     shader.uniforms.uWindZ = uWindZ;
+    const headers = "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n";
+    if (mode === "world") {
+      shader.vertexShader =
+        headers +
+        shader.vertexShader.replace(
+          "#include <project_vertex>",
+          /* glsl */ `
+          vec4 mvPosition = vec4( transformed, 1.0 );
+          #ifdef USE_INSTANCING
+            mvPosition = instanceMatrix * mvPosition;
+            vec3 bOrigin = instanceMatrix[3].xyz;
+            float bph = dot(bOrigin.xz, vec2(0.43, 0.27)) - dot(bOrigin.xz, vec2(uWindX, uWindZ)) * 0.15;
+            float bw = sin(uTime * 1.5 + bph) * 0.62 + sin(uTime * 2.6 + bph * 1.8 + 2.1) * 0.3;
+            float bw2 = cos(uTime * 1.2 + bph * 1.3) * 0.55 + sin(uTime * 2.2 + bph) * 0.24;
+            mvPosition.x += (bw * uWindX + bw2 * uWindZ * 0.6) * uWind * ${amp.toFixed(4)};
+            mvPosition.z += (bw * uWindZ - bw2 * uWindX * 0.6) * uWind * ${amp.toFixed(4)};
+          #endif
+          mvPosition = modelViewMatrix * mvPosition;
+          gl_Position = projectionMatrix * mvPosition;
+          `
+        );
+      return;
+    }
     const wgt = mode === "none" ? "1.0" : mode === "y" ? "position.y" : "position.y * position.y";
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
+      headers +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
@@ -371,7 +401,7 @@ export function createBlooms(detail = 1): BloomsApi {
     [7.35, -0.1],
     [4.6, -0.6],
     [8.15, -2.7],
-    [2.35, -3.25],
+    [4.4, -5.35],
     [-6.0, 2.6],
   ];
 
@@ -494,7 +524,7 @@ export function createBlooms(detail = 1): BloomsApi {
     flatShading: true,
     side: THREE.DoubleSide,
   });
-  applySway(cupMat, "isle-tulip-cup", 0.018, "none");
+  applySway(cupMat, "isle-tulip-cup-v2", 0.05, "world");
   const cupMesh = makeMesh(cupGeo, cupMat, tulips.length);
 
   for (let i = 0; i < tulips.length; i++) {
@@ -517,12 +547,12 @@ export function createBlooms(detail = 1): BloomsApi {
     alphaTest: 0.34,
     side: THREE.DoubleSide,
   });
-  applySway(petalMat, "isle-daisy-petal", 0.02, "none");
+  applySway(petalMat, "isle-daisy-petal-v2", 0.02, "world");
   const petalMesh = makeMesh(petalGeo, petalMat, daisies.length);
 
   const centerGeo = new THREE.SphereGeometry(1, 7, 5);
   const centerMat = new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0 });
-  applySway(centerMat, "isle-daisy-center", 0.02, "none");
+  applySway(centerMat, "isle-daisy-center-v2", 0.02, "world");
   const centerMesh = makeMesh(centerGeo, centerMat, daisies.length);
 
   for (let i = 0; i < daisies.length; i++) {
@@ -537,7 +567,7 @@ export function createBlooms(detail = 1): BloomsApi {
   /* shrub blossoms */
   const blossomGeo = new THREE.IcosahedronGeometry(1, 0);
   const blossomMat = new THREE.MeshStandardMaterial({ roughness: 0.58, metalness: 0 });
-  applySway(blossomMat, "isle-blossom", 0.03, "none");
+  applySway(blossomMat, "isle-blossom-v2", 0.03, "world");
   const blossomMesh = makeMesh(blossomGeo, blossomMat, blossoms.length);
 
   for (let i = 0; i < blossoms.length; i++) {
@@ -605,13 +635,16 @@ export function createBlooms(detail = 1): BloomsApi {
       }
     }
     // Night closing (nyctinasty): blooms fold to buds as daylight fades.
+    // Species-specific phenology: each group peaks in its own season.
     const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
-    const flowerAmt = flowerAmount(seasonW, growth, undefined, undefined, undefined, nightOpen);
+    const tulipAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.tulip, undefined, undefined, nightOpen);
+    const daisyAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.daisy, undefined, undefined, nightOpen);
+    const blossomAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.blossom, undefined, undefined, nightOpen);
 
     /* tulips */
     for (let i = 0; i < tulips.length; i++) {
       const t = tulips[i];
-      const fade = smoothstep(t.retain - 0.1, t.retain + 0.004, flowerAmt);
+      const fade = smoothstep(t.retain - 0.1, t.retain + 0.004, tulipAmt);
       const gf = growthCurve(growth, t.order);
       const on = fade * gf;
       // stem
@@ -645,7 +678,7 @@ export function createBlooms(detail = 1): BloomsApi {
     /* daisies */
     for (let i = 0; i < daisies.length; i++) {
       const d = daisies[i];
-      const fade = smoothstep(d.retain - 0.1, d.retain + 0.004, flowerAmt);
+      const fade = smoothstep(d.retain - 0.1, d.retain + 0.004, daisyAmt);
       const gf = growthCurve(growth, d.order);
       let sc = d.s * fade * gf;
       if (sc < 0.0015) sc = 0;
@@ -666,7 +699,7 @@ export function createBlooms(detail = 1): BloomsApi {
     /* shrub blossoms */
     for (let i = 0; i < blossoms.length; i++) {
       const b = blossoms[i];
-      const fade = smoothstep(b.retain - 0.1, b.retain + 0.004, flowerAmt);
+      const fade = smoothstep(b.retain - 0.1, b.retain + 0.004, blossomAmt);
       const gf = growthCurve(growth, b.order);
       let sc = b.s * fade * gf;
       if (sc < 0.001) sc = 0;

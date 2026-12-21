@@ -719,13 +719,49 @@ export function createWorldLife(
   villagePathGroup.add(i1BoatDock);
 
   /* ---- Island 2 2nd Fishing & Relaxation Dock — BACK (north shore) shoreline world (31.7, -16.7), flush with path! ---- */
-  const i2Dock2 = buildTimberDock(31.7, -16.7, Math.PI, 4.2, { stool: true, fishTrap: true, lamp: true });
+  const i2Dock2 = buildTimberDock(31.7, -16.7, Math.PI, 4.2, { fishTrap: true, lamp: true });
   i2Dock2.name = "estate-fishing-dock-2";
-  // Smooth stone transition pad connecting the end of the village path directly onto the dock abutment lip!
-  const d2Apron = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.24, 1.05), flagStoneMat);
-  d2Apron.position.set(31.7, Math.max(0.32, pathSurfaceY(31.7, -16.4)) - 0.04, -16.4);
+  // Smooth stone transition pad connecting the end of the village path directly
+  // onto the dock abutment lip. Top is flush with the dock lip/planks (0.42)
+  // so path → apron → lip → deck reads as one continuous surface (owner QA:
+  // the raised, misaligned slab read as a broken connection).
+  const d2Apron = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.22, 1.35), flagStoneMat);
+  d2Apron.position.set(31.7, 0.31, -16.5);
   d2Apron.receiveShadow = true;
   villagePathGroup.add(i2Dock2, d2Apron);
+
+  // Resting bench near the ocean end of the dock, with its backrest on the
+  // shore side so the sitter looks out over the open water (moved here from
+  // the Waterfall Overlook trail per owner QA; the keeper's fish_dock2 chore
+  // sits on it, seat top matched to the old stool height).
+  const dockBench = new THREE.Group();
+  dockBench.position.set(0, 0.055, 4.2 - 0.8);
+  const dockBenchSeat = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.08, 0.4), woodDeck);
+  dockBenchSeat.position.y = 0.275;
+  dockBenchSeat.castShadow = true;
+  dockBenchSeat.receiveShadow = true;
+  dockBench.add(dockBenchSeat);
+  for (const s of [-0.46, 0.46]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.235, 0.34), woodDark);
+    leg.position.set(s, 0.1175, 0);
+    leg.castShadow = true;
+    dockBench.add(leg);
+    // Backrest uprights on the shore side (-z local); the sitter faces +z (ocean).
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.38, 0.075), woodDark);
+    post.position.set(s, 0.47, -0.185);
+    post.castShadow = true;
+    dockBench.add(post);
+  }
+  for (const [sy, sh] of [
+    [0.62, 0.095],
+    [0.47, 0.075],
+  ] as const) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.06, sh, 0.05), woodDeck);
+    slat.position.set(0, sy, -0.185);
+    slat.castShadow = true;
+    dockBench.add(slat);
+  }
+  i2Dock2.add(dockBench);
 
   // B) Mossy stone way-shrine (hokora) & incense bowl tucked cleanly OFF the road shoulder (4.95, 2.0)
   const shrine = new THREE.Group();
@@ -779,21 +815,9 @@ export function createWorldLife(
   pavProps.add(basket, flowerPuff, jar);
   villagePathGroup.add(pavProps);
 
-  // E) Small timber viewing bench cleanly past the end of the Waterfall Overlook trail (41.1, -11.35)
-  const wfBench = new THREE.Group();
-  // Bench sits on the bank beside the path, not in the walking line.
-  wfBench.position.set(40.35, pathSurfaceY(40.35, -10.95), -10.95);
-  wfBench.rotation.y = 1.25;
-  const wfSeat = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.08, 0.38), woodDeck);
-  wfSeat.position.y = 0.42;
-  wfSeat.castShadow = true;
-  for (const s of [-0.46, 0.46]) {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.42, 0.32), woodDark);
-    leg.position.set(s, 0.21, 0);
-    wfBench.add(leg);
-  }
-  wfBench.add(wfSeat);
-  villagePathGroup.add(wfBench);
+  // E) (Removed per owner QA: the Waterfall Overlook bench + its trail spur
+  // were disconnected from the path; the bench now sits on the back dock —
+  // see dockBench above — facing the ocean.)
 
   group.add(villagePathGroup);
 

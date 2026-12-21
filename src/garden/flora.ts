@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { growthCurve, flowerAmount } from "./growth";
+import { growthCurve, flowerAmount, FLOWER_PHENOLOGY } from "./growth";
 import { installGrassSway } from "./sway";
 import { ISLAND, LEAF_PALETTES, LEAF_DENSITY, LEAF_SIZE_FACTOR, GRASS_PALETTES } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, TAU, leafTexture, bladeTexture, bladeGeometry } from "./utils";
@@ -46,7 +46,22 @@ interface LeafRec {
   frost: number;
 }
 
+interface CherryRec {
+  x: number;
+  y: number;
+  z: number;
+  q: THREE.Quaternion;
+  size: number;
+  colorIdx: number;
+  retain: number;
+  order: number;
+}
+
 const SNOW_LEAF = new THREE.Color("#e6edf2");
+/** Cherry-blossom tints: pink first, then white — both bloom on the hero tree. */
+const CHERRY_COLS = ["#ffd9e6", "#ffc1d6", "#ffa9c6", "#fff4f8", "#ffffff", "#ffe8f0"].map(
+  (h) => new THREE.Color(h)
+);
 
 /** Seasonal needle palettes for the hero pine (stays green longer than broadleaf). */
 const PINE_PALETTES: THREE.Color[][] = [
@@ -88,6 +103,76 @@ function needleTexture() {
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** Five-petal cherry-blossom card (near-white so instance colours tint pink or white). */
+function cherryBlossomTexture() {
+  const cv = document.createElement("canvas");
+  cv.width = 128;
+  cv.height = 128;
+  const ctx = cv.getContext("2d")!;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.save();
+  ctx.translate(64, 64);
+  for (let k = 0; k < 5; k++) {
+    ctx.save();
+    ctx.rotate((k / 5) * TAU);
+    const g = ctx.createRadialGradient(0, -26, 2, 0, -26, 30);
+    g.addColorStop(0, "#ffffff");
+    g.addColorStop(0.62, "#f8f3f6");
+    g.addColorStop(1, "#e4dbe4");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(0, -26, 19, 25, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = "#fff1c8";
+  ctx.beginPath();
+  ctx.arc(0, 0, 7.5, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = "rgba(214,158,96,0.6)";
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * TAU;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * 4.6, Math.sin(a) * 4.6, 1.7, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Two perpendicular unit quads so each blossom reads from every camera angle. */
+function blossomCrossGeometry() {
+  const a = new THREE.PlaneGeometry(1, 1).toNonIndexed();
+  const b = new THREE.PlaneGeometry(1, 1);
+  b.rotateY(Math.PI / 2);
+  const bn = b.toNonIndexed();
+  const aPos = a.getAttribute("position");
+  const bPos = bn.getAttribute("position");
+  const aNor = a.getAttribute("normal");
+  const bNor = bn.getAttribute("normal");
+  const aUv = a.getAttribute("uv");
+  const bUv = bn.getAttribute("uv");
+  const n = aPos.count + bPos.count;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const uv = new Float32Array(n * 2);
+  pos.set(aPos.array as Float32Array, 0);
+  pos.set(bPos.array as Float32Array, aPos.count * 3);
+  nor.set(aNor.array as Float32Array, 0);
+  nor.set(bNor.array as Float32Array, aPos.count * 3);
+  uv.set(aUv.array as Float32Array, 0);
+  uv.set(bUv.array as Float32Array, aPos.count * 2);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  return geo;
 }
 
 export function createFlora(detail = 1): FloraApi {
@@ -146,6 +231,8 @@ export function createFlora(detail = 1): FloraApi {
 
   const leaves: LeafRec[] = [];
   const pineLeaves: LeafRec[] = [];
+  const cherryBlooms: CherryRec[] = [];
+  const cherryRng = new Rng(920417);
   const sources: Pad[] = [];
   const _dir = new THREE.Vector3();
   const _off = new THREE.Vector3();
@@ -215,7 +302,32 @@ export function createFlora(detail = 1): FloraApi {
     ];
     for (const c of canopy) {
       // the ancient pine over the pavilion: broad, flat needle-cloud pads
-      addPad({ x: c[0], y: c[1], z: c[2], rx: c[3] * 1.16, ry: c[4] * 0.5, rz: c[5] * 1.16 }, c[6], 0.46, 0.8, 0.32, true);
+      const prx = c[3] * 1.16;
+      const pry = c[4] * 0.5;
+      const prz = c[5] * 1.16;
+      addPad({ x: c[0], y: c[1], z: c[2], rx: prx, ry: pry, rz: prz }, c[6], 0.46, 0.8, 0.32, true);
+      // Pink & white cherry-blossom clusters on the outer canopy shell of the
+      // same hero tree (owner request: the main tree should bloom).
+      const bloomN = Math.round(c[6] * 0.3 * detail);
+      for (let i = 0; i < bloomN; i++) {
+        cherryRng.unit(_dir);
+        _dir.y = _dir.y * 0.82 + 0.18;
+        _dir.normalize();
+        const rad = 0.78 + 0.34 * cherryRng.next();
+        _q.setFromUnitVectors(UP, _dir);
+        _q.multiply(_q2.setFromAxisAngle(Y_AXIS, cherryRng.range(0, TAU)));
+        const white = cherryRng.next() < 0.45;
+        cherryBlooms.push({
+          x: c[0] + _dir.x * prx * rad,
+          y: c[1] + _dir.y * pry * rad,
+          z: c[2] + _dir.z * prz * rad,
+          q: _q.clone(),
+          size: cherryRng.range(0.28, 0.46),
+          colorIdx: white ? cherryRng.int(3, 5) : cherryRng.int(0, 2),
+          retain: cherryRng.next(),
+          order: cherryRng.next() * 0.6,
+        });
+      }
     }
   }
 
@@ -307,30 +419,31 @@ export function createFlora(detail = 1): FloraApi {
       [7.0, 4.08, -2.3, 0.9, 0.65, 0.8, 220],
     ]
   );
-  // soft tree behind the pavilion roof
+  // soft tree behind the pavilion roof — moved clear of the roof eaves so
+  // no leaves poke through the tiles (owner QA).
   tree(
-    2.35,
-    -3.25,
+    4.4,
+    -5.35,
     [
-      [2.3, 3.3, -3.2],
-      [2.15, 4.0, -3.1],
+      [4.35, 3.3, -5.3],
+      [4.2, 4.0, -5.2],
     ],
     [
       [
-        [2.3, 3.3, -3.2],
-        [3.05, 3.87, -3.28],
-        [3.25, 4.02, -3.3],
+        [4.35, 3.3, -5.3],
+        [5.1, 3.87, -5.38],
+        [5.3, 4.02, -5.4],
       ],
       [
-        [2.25, 3.4, -3.2],
-        [1.45, 3.86, -2.95],
-        [1.25, 3.98, -2.9],
+        [4.3, 3.4, -5.3],
+        [3.5, 3.86, -5.05],
+        [3.3, 3.98, -5.0],
       ],
     ],
     [
-      [2.15, 4.45, -3.05, 1.55, 1.0, 1.3, 640],
-      [3.25, 4.02, -3.3, 0.95, 0.7, 0.85, 240],
-      [1.25, 3.96, -2.9, 0.9, 0.65, 0.8, 220],
+      [4.2, 4.45, -5.15, 1.55, 1.0, 1.3, 640],
+      [5.3, 4.02, -5.4, 0.95, 0.7, 0.85, 240],
+      [3.3, 3.96, -5.0, 0.9, 0.65, 0.8, 220],
     ]
   );
   // low tree at the left front
@@ -493,6 +606,31 @@ export function createFlora(detail = 1): FloraApi {
   pineMesh.name = "pine-needles";
   group.add(pineMesh);
 
+  /* cherry-blossom clusters on the hero tree (pink and white on one tree) */
+  const cherryGeo = blossomCrossGeometry();
+  const cherryMat = new THREE.MeshLambertMaterial({
+    map: cherryBlossomTexture(),
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+  });
+  cherryMat.onBeforeCompile = leafMat.onBeforeCompile;
+  cherryMat.customProgramCacheKey = () => "isle-cherry-v1";
+  const cherryMesh = new THREE.InstancedMesh(cherryGeo, cherryMat, Math.max(1, cherryBlooms.length));
+  cherryMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  cherryMesh.frustumCulled = false;
+  cherryMesh.castShadow = false;
+  cherryMesh.receiveShadow = false;
+  cherryMesh.name = "hero-cherry-blossoms";
+  group.add(cherryMesh);
+  {
+    const cc = new THREE.Color();
+    for (let i = 0; i < cherryBlooms.length; i++) {
+      cc.copy(CHERRY_COLS[cherryBlooms[i].colorIdx]);
+      cherryMesh.setColorAt(i, cc);
+    }
+    if (cherryMesh.instanceColor) cherryMesh.instanceColor.needsUpdate = true;
+  }
+
   /* ------------------------------------------------------------------ */
   /*  Grass                                                              */
   /* ------------------------------------------------------------------ */
@@ -618,9 +756,10 @@ export function createFlora(detail = 1): FloraApi {
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastFrost = -1;
+  let lastDaylight = 1;
   const _qTmp = new THREE.Quaternion();
 
-  function paint(seasonW: number[], growth: number, winter: number) {
+  function paint(seasonW: number[], growth: number, winter: number, daylight = 1) {
     let density = 0;
     let sizeF = 0;
     let grassDensity = 0;
@@ -652,7 +791,19 @@ export function createFlora(detail = 1): FloraApi {
         blendPine[k].b += PINE_PALETTES[s][k].b * w;
       }
     }
-    flowerAmt = flowerAmount(seasonW, growth);
+    // Wildflowers and cherry blossoms fold at night; each has its own season.
+    const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
+    flowerAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.wildflower, undefined, undefined, nightOpen);
+    // White & pink cherry blossoms peak in spring, soften through summer and
+    // fold to buds at night.
+    const cherryAmt = flowerAmount(
+      seasonW,
+      growth,
+      FLOWER_PHENOLOGY.cherry,
+      0.25,
+      0.9,
+      0.22 + 0.78 * smoothstep(0.03, 0.4, daylight)
+    );
 
     /* leaves */
     for (let i = 0; i < leaves.length; i++) {
@@ -692,6 +843,20 @@ export function createFlora(detail = 1): FloraApi {
     pineMesh.instanceMatrix.needsUpdate = true;
     if (pineMesh.instanceColor) pineMesh.instanceColor.needsUpdate = true;
 
+    /* hero-tree cherry blossoms */
+    for (let i = 0; i < cherryBlooms.length; i++) {
+      const b = cherryBlooms[i];
+      const fade = smoothstep(b.retain - 0.12, b.retain + 0.01, cherryAmt);
+      const gf = growthCurve(growth, b.order);
+      let sc = b.size * fade * gf;
+      if (sc < 0.0015) sc = 0;
+      _pos.set(b.x, b.y, b.z);
+      _sc.set(sc, sc, sc);
+      _m4.compose(_pos, b.q, _sc);
+      cherryMesh.setMatrixAt(i, _m4);
+    }
+    cherryMesh.instanceMatrix.needsUpdate = true;
+
     /* grass */
     for (let i = 0; i < blades.length; i++) {
       const b = blades[i];
@@ -727,7 +892,7 @@ export function createFlora(detail = 1): FloraApi {
     flowerMesh.instanceMatrix.needsUpdate = true;
   }
 
-  paint(lastW, 1, 0);
+  paint(lastW, 1, 0, 1);
 
   /* ------------------------------------------------------------------ */
   /*  Update                                                             */
@@ -750,12 +915,17 @@ export function createFlora(detail = 1): FloraApi {
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);
-    const changed = d > 0.002 || Math.abs(growth - lastGrowth) > 0.0015 || Math.abs(winter - lastFrost) > 0.003;
+    const changed =
+      d > 0.002 ||
+      Math.abs(growth - lastGrowth) > 0.0015 ||
+      Math.abs(winter - lastFrost) > 0.003 ||
+      Math.abs(daylight - lastDaylight) > 0.03;
     if (changed) {
       lastW = seasonW.slice();
       lastGrowth = growth;
       lastFrost = winter;
-      paint(seasonW, growth, winter);
+      lastDaylight = daylight;
+      paint(seasonW, growth, winter, daylight);
     }
   }
 

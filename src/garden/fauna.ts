@@ -331,7 +331,7 @@ export function createFauna(opts: {
   const petalPos = new Float32Array(petalCount * 3);
   const petalCol = new Float32Array(petalCount * 3);
   const petalSeed: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; spin: number; col: number; landed: boolean }[] = [];
-  const petalColors = [new THREE.Color("#ffd7e2"), new THREE.Color("#fff1f4"), new THREE.Color("#f7b6c9"), new THREE.Color("#ffe9e2")];
+  const petalColors = [new THREE.Color("#ffc7d6"), new THREE.Color("#ffb1c6"), new THREE.Color("#ffd7e2"), new THREE.Color("#ffc2b8")];
   function spawnPetal(i: number, fresh: boolean) {
     const pad = emitPads[Math.floor(rng.next() * emitPads.length)];
     const a = rng.range(0, TAU);
@@ -365,7 +365,7 @@ export function createFauna(opts: {
   petalGeo.setAttribute("color", new THREE.BufferAttribute(petalCol, 3));
   const petalMat = new THREE.PointsMaterial({
     map: petalTexture(),
-    size: 0.3,
+    size: 0.22,
     sizeAttenuation: true,
     transparent: true,
     opacity: 0,
@@ -769,7 +769,9 @@ export function createFauna(opts: {
 
     // petals — fall, LAND on terrain/water, rest a while, then respawn.
     let landedNow = 0;
-    const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.42 + seasonW[2] * 0.22, 0, 1);
+    // Petals are a spring event: dominant in spring, only a trace into early
+    // summer (at 0.42 they read as snowflakes over the lake in summer shots).
+    const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.12 + seasonW[2] * 0.05, 0, 1);
     petalMat.opacity = petalAmt * 0.95;
     if (petalAmt > 0.01) {
       const pPos = petalGeo.attributes.position as THREE.BufferAttribute;

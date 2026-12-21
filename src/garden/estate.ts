@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { envFields } from "./envFields";
-import { growthCurve, flowerAmount } from "./growth";
+import { growthCurve, flowerAmount, FLOWER_PHENOLOGY } from "./growth";
 import { installGrassSway } from "./sway";
 import { scatterRingPads } from "./aquatics";
 import { ESTATE, GRASS_PALETTES, LEAF_DENSITY, LEAF_PALETTES, LEAF_SIZE_FACTOR, isOnIsland2Road, windDirection } from "./config";
@@ -18,7 +18,7 @@ import {
   smoothstep,
   softCircleTexture,
 } from "./utils";
-import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
+import { buildLotus, makeLotusMesh, paintLotusMesh, recolorLotus, type LotusInst, type LotusPose } from "./lotus";
 import { getTexturePack } from "./textures";
 import { sampleBuoyancy, sampleFloatSlope, type BuoySample, type FloatSlopeSample } from "./water";
 
@@ -1081,9 +1081,15 @@ export function createEstate(
   });
   if (pads.instanceColor) pads.instanceColor.needsUpdate = true;
 
+  const EST_LOTUS_COUNT = 16;
+  const EST_LOTUS_YB = 0.062;
   const lotusInsts: LotusInst[] = [];
-  for (let i = 0; i < 16; i++) {
-    const d = padData[(i * 2 + 1) % padCount];
+  const lotusParent: number[] = [];
+  const lotusRetain: number[] = [];
+  const lotusOrder: number[] = [];
+  for (let i = 0; i < EST_LOTUS_COUNT; i++) {
+    const pi = (i * 2 + 1) % padCount;
+    const d = padData[pi];
     buildLotus(
       lotusInsts,
       i,
@@ -1094,13 +1100,21 @@ export function createEstate(
         ph: d.ph,
         white: i % 4 === 1,
         bud: i % 5 === 3,
-        y: 0.062,
+        y: EST_LOTUS_YB,
       },
       rng
     );
+    lotusParent.push(pi);
+    const h = ((i * 0.6180339) % 1 + 1) % 1;
+    lotusRetain.push(h * 0.85);
+    lotusOrder.push(h * 0.5);
   }
   const lotusMesh = makeLotusMesh(lotusInsts);
   root.add(lotusMesh);
+  const lotusPoses: LotusPose[] = [];
+  for (let i = 0; i < EST_LOTUS_COUNT; i++) lotusPoses.push({ x: 0, y: 0, z: 0, q: new THREE.Quaternion() });
+  const lotusGates = new Float32Array(EST_LOTUS_COUNT);
+  const PAD_SNOW_E = new THREE.Color("#dfe8ee");
   let lotusWinter = -1;
 
   /* ------------------------------ grand lakeside villa & tea wing ------------------------------ */
@@ -1828,6 +1842,10 @@ export function createEstate(
   let boatImpulseVel = 0;
   const _skiffBuoy: BuoySample = { heave: 0, slopeFwd: 0, slopeRight: 0 };
   const _padBuoyE: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
+  const _padTiltE: THREE.Quaternion[] = [];
+  const _padYE = new Float32Array(padCount);
+  for (let i = 0; i < padCount; i++) _padTiltE.push(new THREE.Quaternion());
+  const _lotusTiltE = new THREE.Euler();
   function pokeBoat() {
     boatImpulseVel += 1.45;
   }
@@ -2244,13 +2262,14 @@ export function createEstate(
   let lastSeason = [-1, -1, -1, -1];
   let lastWinter = -1;
   let lastGrowth = -1;
+  let lastDayF = 1;
   // growthCurve: shared from ./growth
 
   const willowSpring = new THREE.Color("#92ba56");
   const willowSummer = new THREE.Color("#6e9c46");
   const willowAutumn = new THREE.Color("#c9a544");
   const willowWinter = new THREE.Color("#8a9486");
-  function paintSeason(seasonW: number[], growth: number, litter = 0, moisture = 0) {
+  function paintSeason(seasonW: number[], growth: number, litter = 0, moisture = 0, daylight = 1) {
     let density = 0;
     let sizeF = 0;
     for (let s = 0; s < 4; s++) {
@@ -2371,7 +2390,8 @@ export function createEstate(
     grassMesh.instanceMatrix.needsUpdate = true;
     if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
 
-    const flowerAmt = flowerAmount(seasonW, growth);
+    const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
+    const flowerAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.wildflower, undefined, undefined, nightOpen);
     for (let i = 0; i < flowers.length; i++) {
       const f = flowers[i];
       const fade = smoothstep(f.retain - 0.08, f.retain + 0.004, flowerAmt);
@@ -2444,12 +2464,20 @@ export function createEstate(
       wfFreezeU.value = wfFreeze;
     }
 
-    if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002 || Math.abs(litter - lastLitterE) > 0.03 || Math.abs(moisture - lastMoistureE) > 0.03) {
-      paintSeason(seasonW, growth, litter, moisture);
+    if (
+      seasonDiff(seasonW, lastSeason) > 0.002 ||
+      Math.abs(seasonW[3] - lastWinter) > 0.003 ||
+      Math.abs(growth - lastGrowth) > 0.002 ||
+      Math.abs(litter - lastLitterE) > 0.03 ||
+      Math.abs(moisture - lastMoistureE) > 0.03 ||
+      Math.abs(dayF - lastDayF) > 0.03
+    ) {
+      paintSeason(seasonW, growth, litter, moisture, dayF);
       lastSeason = seasonW.slice();
       lastGrowth = growth;
       lastLitterE = litter;
       lastMoistureE = moisture;
+      lastDayF = dayF;
     }
 
     // Subtle organic hearth flicker on lamps & windows at dusk/night
@@ -2602,27 +2630,52 @@ export function createEstate(
     egBody.rotation.x = -0.25 + strikeDip * 0.42 - alert * 0.08;
     egBody.scale.y = 1.0 + Math.sin(time * 1.45) * 0.025 + alert * 0.03;
 
-    // Lily pads riding the shared wave field (heave + surface-slope tilt).
+    // Lily pads riding the shared wave field (heave + surface-slope tilt),
+    // shrinking in winter; lotus blooms follow their parent pad.
+    const padShrinkE = 1 - seasonW[3] * 0.42;
     for (let i = 0; i < padCount; i++) {
       const d = padData[i];
       const pwx = ESTATE.x + d.x;
       const pwz = ESTATE.z + d.z;
       sampleFloatSlope(pwx, pwz, Math.max(0.16, d.s * 0.8), _padBuoyE);
-      snowDummy.position.set(d.x, 0.032 + _padBuoyE.heave * 0.8 * (1 - envFields.iceAt(pwx, pwz) * 0.9), d.z);
-      snowDummy.rotation.set(
-        -Math.atan(_padBuoyE.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
-        d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,
-        Math.atan(_padBuoyE.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014
-      );
-      snowDummy.scale.setScalar(d.s);
+      const py = 0.032 + _padBuoyE.heave * 0.8 * (1 - envFields.iceAt(pwx, pwz) * 0.9);
+      const tiltX = -Math.atan(_padBuoyE.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012;
+      const tiltZ = Math.atan(_padBuoyE.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014;
+      snowDummy.position.set(d.x, py, d.z);
+      snowDummy.rotation.set(tiltX, d.rot + Math.sin(time * 0.2 + d.ph) * 0.05, tiltZ);
+      snowDummy.scale.setScalar(d.s * padShrinkE);
       snowDummy.updateMatrix();
       pads.setMatrixAt(i, snowDummy.matrix);
+      _padYE[i] = py;
+      _padTiltE[i].setFromEuler(_lotusTiltE.set(tiltX, 0, tiltZ));
     }
     pads.instanceMatrix.needsUpdate = true;
+    // Lotus blooms: seasonal phenology gate, night closing, and pad-following pose.
+    const lotusFlowerAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.lotus, 0.2, 0.85);
+    for (let i = 0; i < EST_LOTUS_COUNT; i++) {
+      const f = smoothstep(lotusRetain[i] - 0.16, lotusRetain[i] + 0.02, lotusFlowerAmt) * growthCurve(growth, lotusOrder[i]);
+      lotusGates[i] = f < 0.004 ? 0 : f;
+    }
+    const lotusClose = 1 - smoothstep(0.03, 0.4, dayF);
+    for (let i = 0; i < EST_LOTUS_COUNT; i++) {
+      const pi = lotusParent[i];
+      const d = padData[pi];
+      const pose = lotusPoses[i];
+      pose.x = d.x + 0.05;
+      pose.y = EST_LOTUS_YB + (_padYE[pi] - 0.032);
+      pose.z = d.z + 0.05;
+      pose.q.copy(_padTiltE[pi]);
+    }
+    paintLotusMesh(lotusMesh, lotusInsts, lotusPoses, lotusGates, lotusClose);
     const lotusW = seasonW[3];
     if (Math.abs(lotusW - lotusWinter) > 0.01) {
       lotusWinter = lotusW;
       recolorLotus(lotusMesh, lotusInsts, lotusW);
+      for (let i = 0; i < padCount; i++) {
+        col.copy(padData[i].tint).lerp(PAD_SNOW_E, lotusW * 0.45);
+        pads.setColorAt(i, col);
+      }
+      if (pads.instanceColor) pads.instanceColor.needsUpdate = true;
     }
 
     // Upgraded expanding & smoothly fading chimney smoke puffs (no abrupt popping!)
@@ -2662,9 +2715,10 @@ export function createEstate(
     padMat.roughness = 0.72 - wet * 0.38;
   }
 
-  paintSeason([0, 1, 0, 0], 1);
+  paintSeason([0, 1, 0, 0], 1, 0, 0, 1);
   lastSeason = [0, 1, 0, 0];
   lastGrowth = 1;
+  lastDayF = 1;
   update(0, [0, 1, 0, 0], 0, 1, 0, 1);
   root.updateMatrixWorld(true);
 

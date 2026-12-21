@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, PAVILION, STAIR, stairLocal } from "./config";
+import { ESTATE, PAVILION, STAIR, stairLocal, I1_DOCK_BASE, I1_DOCK_ROT, I1_DOCK_LEN } from "./config";
 import { clamp } from "./utils";
 import { islandHeight, canPlant } from "./terrain";
 import { estateHeight, estateWalkHeight, canPlantEstate } from "./estate";
@@ -45,10 +45,9 @@ export const BRIDGE_HALF_W = 0.88;
 export const bridgeArchY = (t: number) =>
   BRIDGE_END_Y + (BRIDGE_PEAK_Y - BRIDGE_END_Y) * Math.sin(t * Math.PI) + 0.0425;
 
-// Island-1 boat dock at the bottom of the 9-step stone stair (6.3, 4.9).
-export const I1_DOCK_BASE = { x: 6.3, z: 4.9 };
-export const I1_DOCK_ROT = Math.atan2(6.3 - 2.1, 4.9 - 0.82);
-export const I1_DOCK_LEN = 4.2;
+// Island-1 boat dock constants live in config.ts (shared with terrain.ts
+// planting exclusions); re-exported here for existing importers.
+export { I1_DOCK_BASE, I1_DOCK_ROT, I1_DOCK_LEN };
 export const i1DockToWorld = (lx: number, ly: number, lz: number) => ({
   x: I1_DOCK_BASE.x + lx * Math.cos(I1_DOCK_ROT) + lz * Math.sin(I1_DOCK_ROT),
   y: 0.34 + ly,

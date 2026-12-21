@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { envFields } from "./envFields";
 import { scatterRingPads } from "./aquatics";
-import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road } from "./config";
+import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road, I1_DOCK_BASE, I1_DOCK_ROT, I1_DOCK_LEN } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
-import { buildLotus, makeLotusMesh, recolorLotus, type LotusInst } from "./lotus";
+import { growthCurve, flowerAmount, FLOWER_PHENOLOGY } from "./growth";
+import { buildLotus, makeLotusMesh, paintLotusMesh, recolorLotus, type LotusInst, type LotusPose } from "./lotus";
 import { sampleFloatSlope, type FloatSlopeSample } from "./water";
 
 /**
@@ -46,6 +47,21 @@ export function islandHeight(x: number, z: number) {
       smoothstep(1.38, 0.72, st.d) * smoothstep(-0.12, 0.02, st.t) * (1 - smoothstep(1.02, 1.16, st.t));
     h = lerp(h, ramp, corridor);
   }
+  // Cut a shallow boat slip under the Island-1 dock so the shoreline can never
+  // poke up through the planks / cover the landing-to-dock join.
+  {
+    const dx = x - I1_DOCK_BASE.x;
+    const dz = z - I1_DOCK_BASE.z;
+    const lx = dx * Math.cos(I1_DOCK_ROT) - dz * Math.sin(I1_DOCK_ROT);
+    const lz = dx * Math.sin(I1_DOCK_ROT) + dz * Math.cos(I1_DOCK_ROT);
+    if (lz > 0.05 && lz < I1_DOCK_LEN + 0.5) {
+      const lat = smoothstep(1.5, 0.95, Math.abs(lx));
+      const along =
+        smoothstep(0.05, 0.3, lz) * (1 - smoothstep(I1_DOCK_LEN, I1_DOCK_LEN + 0.5, lz));
+      const bed = lerp(0.18, -0.9, smoothstep(0.2, 1.8, lz));
+      h = lerp(h, Math.min(h, bed), lat * along);
+    }
+  }
   return h;
 }
 
@@ -54,7 +70,18 @@ export function canPlant(x: number, z: number, margin = 0.25) {
   const dp = Math.hypot(x - PAVILION.x, z - PAVILION.z);
   if (dp < 2.55 + margin) return false;
   const st = stairLocal(x, z);
-  if (st.t > -0.08 && st.t < 1.08 && st.d < STAIR.width * 0.5 + 0.25 + margin) return false;
+  // Wider/longer clear corridor than the treads themselves: leaning blades at
+  // the corridor edge were spilling onto the steps, and planting resumed
+  // right at the stair foot (owner QA: greenery covering stairs + dock).
+  if (st.t > -0.08 && st.t < 1.24 && st.d < STAIR.width * 0.5 + 0.55 + margin) return false;
+  // Island-1 boat dock deck + shoreline apron stay clear of planting.
+  {
+    const dx = x - I1_DOCK_BASE.x;
+    const dz = z - I1_DOCK_BASE.z;
+    const lx = dx * Math.cos(I1_DOCK_ROT) - dz * Math.sin(I1_DOCK_ROT);
+    const lz = dx * Math.sin(I1_DOCK_ROT) + dz * Math.cos(I1_DOCK_ROT);
+    if (Math.abs(lx) <= 1.0 + margin && lz >= -0.6 - margin && lz <= I1_DOCK_LEN + 0.35 + margin) return false;
+  }
   if (isOnIsland1Road(x, z, margin * 0.55)) return false;
   return true;
 }
@@ -222,7 +249,7 @@ export interface TerrainApi {
   mesh: THREE.Mesh;
   rocks: THREE.Mesh[];
   heightAt: (x: number, z: number) => number;
-  update: (time: number, seasonW: number[], winter: number, litter?: number, moisture?: number) => void;
+  update: (time: number, seasonW: number[], winter: number, litter?: number, moisture?: number, growth?: number, daylight?: number) => void;
   setWetness: (wetness: number) => void;
 }
 
@@ -576,8 +603,13 @@ export function createTerrain(): TerrainApi {
     avoid: { x: STAIR.bx, z: STAIR.bz, r: 2.0, dz: -1.4 },
   });
   // detailed star lotus blossoms on the outer pad ring (shared builder)
+  const LOTUS_COUNT = 12;
+  const LOTUS_YB = 0.062;
   const lotusInsts: LotusInst[] = [];
-  for (let i = 0; i < 12; i++) {
+  const lotusParent: number[] = [];
+  const lotusRetain: number[] = [];
+  const lotusOrder: number[] = [];
+  for (let i = 0; i < LOTUS_COUNT; i++) {
     const d = padData[(i + 2) % padCount];
     buildLotus(lotusInsts, i, {
       x: d.x + 0.05,
@@ -586,18 +618,31 @@ export function createTerrain(): TerrainApi {
       ph: d.ph,
       white: i % 5 === 1 || i % 5 === 4,
       bud: i % 7 === 3,
-      y: 0.062,
+      y: LOTUS_YB,
     }, rng);
+    lotusParent.push((i + 2) % padCount);
+    const h = ((i * 0.6180339) % 1 + 1) % 1;
+    lotusRetain.push(h * 0.85);
+    lotusOrder.push(h * 0.5);
   }
   const lotusMesh = makeLotusMesh(lotusInsts);
   group.add(lotusMesh);
+  const lotusPoses: LotusPose[] = [];
+  for (let i = 0; i < LOTUS_COUNT; i++) lotusPoses.push({ x: 0, y: 0, z: 0, q: new THREE.Quaternion() });
+  const lotusGates = new Float32Array(LOTUS_COUNT);
   let lotusWinter = -1;
+  const PAD_BASE = new THREE.Color("#4c6a37");
+  const PAD_SNOW = new THREE.Color("#dfe8ee");
 
   /* ---------- update ---------- */
   const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
+  const _padTilt: THREE.Quaternion[] = [];
+  const _padY = new Float32Array(padCount);
+  for (let i = 0; i < padCount; i++) _padTilt.push(new THREE.Quaternion());
+  const _lotusTiltE = new THREE.Euler();
   let lastLitter = 0;
   let lastMoisture = 0;
-  function update(time: number, seasonW: number[], winter: number, litter = 0, moisture = 0) {
+  function update(time: number, seasonW: number[], winter: number, litter = 0, moisture = 0, growth = 1, daylight = 1) {
     let changed = Math.abs(seasonW[0] - wCur[0]) + Math.abs(seasonW[1] - wCur[1]) + Math.abs(seasonW[2] - wCur[2]) + Math.abs(seasonW[3] - wCur[3]);
     if (changed > 0.002 || Math.abs(litter - lastLitter) > 0.03 || Math.abs(moisture - lastMoisture) > 0.03) {
       for (let s = 0; s < 4; s++) wCur[s] = seasonW[s];
@@ -607,24 +652,45 @@ export function createTerrain(): TerrainApi {
     }
     paintSnow(winter);
 
+    // Seasonal + diel lotus gate (species phenology, pads shrink in winter).
+    const flowerAmt = flowerAmount(seasonW, growth, FLOWER_PHENOLOGY.lotus, 0.2, 0.85);
+    for (let i = 0; i < LOTUS_COUNT; i++) {
+      const f = smoothstep(lotusRetain[i] - 0.16, lotusRetain[i] + 0.02, flowerAmt) * growthCurve(growth, lotusOrder[i]);
+      lotusGates[i] = f < 0.004 ? 0 : f;
+    }
+    const padShrink = 1 - winter * 0.42;
     // Lily pads riding the shared wave field (heave + surface-slope tilt).
     for (let i = 0; i < padCount; i++) {
       const d = padData[i];
       sampleFloatSlope(d.x, d.z, Math.max(0.16, d.s * 0.8), _padBuoy);
-      dummy.position.set(d.x, 0.032 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(d.x, d.z) * 0.9), d.z);
-      dummy.rotation.set(
-        -Math.atan(_padBuoy.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
-        d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,
-        Math.atan(_padBuoy.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014
-      );
-      dummy.scale.setScalar(d.s);
+      const py = 0.032 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(d.x, d.z) * 0.9);
+      const tiltX = -Math.atan(_padBuoy.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012;
+      const tiltZ = Math.atan(_padBuoy.slopeX) * 0.75 + Math.sin(time * 0.55 + d.ph * 1.7) * 0.014;
+      dummy.position.set(d.x, py, d.z);
+      dummy.rotation.set(tiltX, d.rot + Math.sin(time * 0.2 + d.ph) * 0.05, tiltZ);
+      dummy.scale.setScalar(d.s * padShrink);
       dummy.updateMatrix();
       pads.setMatrixAt(i, dummy.matrix);
+      _padY[i] = py;
+      _padTilt[i].setFromEuler(_lotusTiltE.set(tiltX, 0, tiltZ));
     }
     pads.instanceMatrix.needsUpdate = true;
+    // Lotus blooms ride their parent pad's heave and tilt and close at night.
+    const close = 1 - smoothstep(0.03, 0.4, daylight);
+    for (let i = 0; i < LOTUS_COUNT; i++) {
+      const pi = lotusParent[i];
+      const d = padData[pi];
+      const pose = lotusPoses[i];
+      pose.x = d.x + 0.05;
+      pose.y = LOTUS_YB + (_padY[pi] - 0.032);
+      pose.z = d.z + 0.05;
+      pose.q.copy(_padTilt[pi]);
+    }
+    paintLotusMesh(lotusMesh, lotusInsts, lotusPoses, lotusGates, close);
     if (Math.abs(winter - lotusWinter) > 0.01) {
       lotusWinter = winter;
       recolorLotus(lotusMesh, lotusInsts, winter);
+      padMat.color.copy(PAD_BASE).lerp(PAD_SNOW, winter * 0.45);
     }
   }
   update(0, wCur, 0);

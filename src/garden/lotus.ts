@@ -144,6 +144,52 @@ export function makeLotusMesh(insts: LotusInst[]): THREE.InstancedMesh {
   return mesh;
 }
 
+export interface LotusPose {
+  /** Flower centre in the field's parent space (before petal offsets). */
+  x: number;
+  y: number;
+  z: number;
+  /** Parent tilt (e.g. the lily pad it rides); identity for a still flower. */
+  q: THREE.Quaternion;
+}
+
+const _lp = new THREE.Vector3();
+const _lq = new THREE.Quaternion();
+const _ls = new THREE.Vector3();
+const _lm = new THREE.Matrix4();
+
+/**
+ * Compose every petal matrix for a lotus field from per-flower poses and
+ * growth gates. `close` (0..1) folds the star inward into a closed bud at
+ * night. Petals ride the parent pad's heave and tilt so they never detach.
+ */
+export function paintLotusMesh(
+  mesh: THREE.InstancedMesh,
+  insts: LotusInst[],
+  poses: LotusPose[],
+  gates: Float32Array,
+  close: number
+) {
+  const spread = 1 - close * 0.7;
+  const lift = 1 + close * 0.3;
+  const widen = 1 - close * 0.4;
+  const tall = 1 + close * 0.15;
+  for (let k = 0; k < insts.length; k++) {
+    const it = insts[k];
+    const f = gates[it.fi];
+    const pose = poses[it.fi];
+    _lp.set(it.ox * f * spread, it.oy * f * lift, it.oz * f * spread).applyQuaternion(pose.q);
+    _lp.x += pose.x;
+    _lp.y += pose.y;
+    _lp.z += pose.z;
+    _lq.copy(pose.q).multiply(it.q);
+    _ls.set(it.sx * f * widen, it.sy * f * tall, it.sz * f * widen);
+    _lm.compose(_lp, _lq, _ls);
+    mesh.setMatrixAt(k, _lm);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+}
+
 const _fc = new THREE.Color();
 /** Lerp every petal toward frost as winter settles (0 = untouched). */
 export function recolorLotus(mesh: THREE.InstancedMesh, insts: LotusInst[], winter: number) {

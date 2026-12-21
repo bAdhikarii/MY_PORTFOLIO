@@ -1096,7 +1096,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   };
   const systems: SimSystem[] = [
     { id: "pavilion", step: (c) => pavilion.update(c.time, c.lantern, c.wind, c.lanternBoost.pavilion) },
-    { id: "terrain", step: (c) => terrain.update(c.time, c.seasonW, c.winter, c.litter, envFields.avgMoisture()) },
+    { id: "terrain", step: (c) => terrain.update(c.time, c.seasonW, c.winter, c.litter, envFields.avgMoisture(), c.growth, c.daylight) },
     { id: "flora", step: (c) => flora.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
     { id: "blooms", step: (c) => blooms.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
     { id: "lilies", step: (c) => lilies.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },

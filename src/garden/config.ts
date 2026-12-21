@@ -97,10 +97,17 @@ export const STAIR = {
   bx: 6.3,
   bz: 4.9,
   top: 2.42,
-  bottom: 0.8,
+  // Bottom tread meets the Island-1 dock deck (0.395) so the landing and
+  // dock lip form one flush walkable surface.
+  bottom: 0.42,
   width: 1.5,
   steps: 9,
 } as const;
+
+/** Island-1 boat dock at the bottom of the stone stair (shared by terrainField/terrain). */
+export const I1_DOCK_BASE = { x: 6.3, z: 4.9 };
+export const I1_DOCK_ROT = Math.atan2(6.3 - 2.1, 4.9 - 0.82);
+export const I1_DOCK_LEN = 4.2;
 
 export function stairAt(t: number) {
   return {
@@ -159,24 +166,24 @@ export const VILLAGE_ROADS = {
     [29.35, -6.35],
     [30.93, -5.96],
   ] as [number, number][],
-  /** Island 2: Villa House front porch -> East Tea Veranda -> Waterfall Overlook bench! */
+  /** Island 2: Villa House front porch -> East Tea Veranda -> junction with the back-dock lane.
+   *  (The spur on to the Waterfall Overlook bench was removed per owner QA —
+   *  the bench moved to the back dock; the lane now ends at the junction.) */
   i2HouseToWaterfall: [
     [30.93, -5.96],
     [32.6, -5.8],
     [34.01, -6.11],
     [36.4, -6.2],
-    [38.8, -6.7],
-    [40.6, -8.2],
-    [40.8, -10.2],
   ] as [number, number][],
-  /** Island 2: Curves cleanly behind east tea wing straight DOWN to the BACK-OF-HOUSE Fishing Dock lip (31.7, -16.7)! */
+  /** Island 2: Curves cleanly behind east tea wing straight DOWN to the BACK-OF-HOUSE Fishing Dock apron (31.7, -16.45)! */
   i2HouseToBackDock: [
     [36.4, -6.2],
     [37.2, -9.2],
     [36.8, -12.9],
     [34.6, -15.2],
-    [32.4, -16.4],
-    [31.7, -16.7],
+    [32.9, -15.85],
+    [32.15, -16.15],
+    [31.7, -16.45],
   ] as [number, number][],
 };
 
