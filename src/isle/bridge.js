@@ -1,7 +1,7 @@
 // A timber soribashi links the two shores. The garden shader uses world-space
 // geometry, so all planks, posts and rails are authored in lake coordinates.
 // It lands on the first island's shore path (world y .24) and on the second
-// island's west landing terrace (world y .86), flanked at both ends by
+// island's west landing terrace (world y .84), flanked at both ends by
 // traditional stone street lanterns.
 function createIslandBridge({ Builder, point, color, material }) {
   const b = new Builder(), P = point, C = color;
@@ -9,7 +9,12 @@ function createIslandBridge({ Builder, point, color, material }) {
   const dark = C(0x50362d), endGrain = C(0xb57950), bronze = C(0xb99a62);
   const stoneGrey = C(0x8f9484), stoneDark = C(0x6d7263), paperGlow = C(0xf6d79b);
   const start = 5.65, end = 13.15, centerZ = 1.35, width = 1.5;
-  const height = t => .24 + .62 * t + .42 * Math.sin(Math.PI * t);
+  const sm01 = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+  const arch = t => .24 + .62 * t + .42 * Math.sin(Math.PI * t);
+  // The second island's terrace already sits at y .84 well before the deck
+  // ends, so the island-side approach is eased down onto it (the crown
+  // shifts out over the water); the first-island rise is untouched.
+  const height = t => arch(t) - .10 * sm01((t - .50) / .26) * (1 - .85 * sm01((t - .84) / .16));
   const pt = (x, y, z) => P(x, y, z);
   const beam = (a, c, r, pigment) => b.line(pt(...a), pt(...c), r, pigment, 7);
   // Close-set planks follow the arch, with little end-grain plugs.

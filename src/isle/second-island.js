@@ -229,7 +229,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // none inside the house clearing
     for (const [fx, fz, fsx, fsy, fsz, lvl] of [
       [-8.1, -3.4, 1.25, .95, 1.1, 5], [-7.4, -2.2, .8, .6, .75, 4], [-8.5, -1.6, .65, .5, .6, 4],
-      [-7.8, 2.5, .9, .65, .8, 4], [-7.3, 3.2, .6, .45, .6, 4], [-7.9, .1, .55, .5, .55, 4],
+      [-7.9, 3.05, .9, .65, .8, 4], [-7.3, 3.2, .6, .45, .6, 4], [-8.15, -.55, .55, .5, .55, 4],
       [7.9, -2.2, 1.2, .85, 1.0, 5], [6.7, 3.6, .7, .5, .65, 4],
       [8.4, -.4, .7, .55, .65, 4], [6.9, -2.6, .6, .45, .6, 4],
       [4.2, -4.6, .9, .6, .8, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
@@ -353,6 +353,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
     if (Math.abs(lx + .25) < .8 && lz > 4.6 && lz < 7.3) continue;   // dock path
     if (lx > -7.0 && lx < -4.4 && Math.abs(lz - (1.3 + (lx + 6.6) * .35)) < .5) continue;   // bridge landing path
+    if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
     const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
@@ -374,6 +375,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const px = fx + Math.cos(a) * rr, pz = fz + Math.sin(a) * rr;
       const y = gradedGroundY(px, pz);
       if (y < .028 || y > 1.61 || inPlantRect(px, pz) || inRock(px, pz, y)) continue;
+      if (px > -9.4 && px < -6.6 && Math.abs(pz - 1.16) < .9) continue;   // under the bridge span
       flower(garden, point(X + px, y - .028, pz), grange(.145, .41), grange(.026, .066),
         gc[Math.floor(gardenRandom() * gc.length)]);
     }
@@ -382,6 +384,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   function fernFan(lx, lz) {
     const y = gradedGroundY(lx, lz);
     if (y < -.016 || y > 1.7 || inPlantRect(lx, lz) || inRock(lx, lz, y)) return;
+    if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .9) return;   // under the bridge span
     const root = point(X + lx, y - .014, lz);
     garden.kind = 5; garden.root = root;
     const lcol = color([7709490, 9808168, 8495402, 6525493][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
