@@ -5227,11 +5227,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const s = prange(.18, .73);
       rockAt(px, gradedGroundY(px, pz) - s * .2, pz, s, s * prange(.56, 1.3), s * prange(.5, 1.1), a, pickRockCol(), .215, 2, false, true);
     }
+    // keep loose pebbles out of the house footprint/courtyard gravel, the
+    // same clearances Cm's planting uses (plantRects are defined below)
+    const rockClearRects = [[-4.6, 3.4, -4.05, -1.45], [-4.6, -2.6, -1.95, 2.55], [1.5, 3.4, -1.95, 1.05], [0.3, 3.4, 1.5, 3.65], [-3.1, 2.0, -1.95, 2.7], [0.15, 3.65, 3.4, 4.9]];
+    const inRockRect = (x, z) => rockClearRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
     // pebbles in the shallows band, N1's exact rejection rule (450 -> 700 attempts)
     for (let k = 0; k < 700; k++) {
       const px = prange(-9.6, 9.6), pz = prange(-6.3, 6.3);
       const h = gradedGroundY(px, pz);
-      if (h < -.18 || (h > .14 && prng() < .76)) continue;
+      if (h < -.18 || (h > .14 && prng() < .76) || inRockRect(px, pz)) continue;
       const s = prange(.05, .26);
       rockAt(px, h, pz, s, s * prange(.35, .82), s * prange(.46, .95), prange(0, 6), pickRockCol(), .24, 1, false);
     }
@@ -5270,7 +5274,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (let k = 0; k < 160; k++) {
       const px = prange(-1.1, .6), pz = prange(4.3, 7.2);
       const h = gradedGroundY(px, pz);
-      if (h < -.09 || h > .24) continue;
+      if (h < -.09 || h > .24 || inRockRect(px, pz)) continue;
       const s = .011 + .069 * Math.pow(prng(), 3);
       rockAt(px, h, pz, s, s * .52, s * .773, prange(0, 6), pickRockCol(), .09, 0, false);
     }
