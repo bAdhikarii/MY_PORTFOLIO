@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { envFields } from "./envFields";
 import { growthCurve, flowerAmount } from "./growth";
 import { installGrassSway } from "./sway";
 import { scatterRingPads } from "./aquatics";
@@ -81,7 +82,8 @@ export interface EstateApi {
     teaVisible?: number,
     koiStates?: THREE.Vector4[],
     daylight?: number,
-    litter?: number
+    litter?: number,
+    moisture?: number
   ) => void;
 }
 
@@ -2248,7 +2250,7 @@ export function createEstate(
   const willowSummer = new THREE.Color("#6e9c46");
   const willowAutumn = new THREE.Color("#c9a544");
   const willowWinter = new THREE.Color("#8a9486");
-  function paintSeason(seasonW: number[], growth: number, litter = 0) {
+  function paintSeason(seasonW: number[], growth: number, litter = 0, moisture = 0) {
     let density = 0;
     let sizeF = 0;
     for (let s = 0; s < 4; s++) {
@@ -2288,6 +2290,10 @@ export function createEstate(
       r = lerp(r, MULCH_E.r, lt);
       g = lerp(g, MULCH_E.g, lt);
       b = lerp(b, MULCH_E.b, lt);
+      const dkE = 1 - clamp(moisture, 0, 1) * 0.28 * m * (1 - sn);
+      r *= dkE;
+      g *= dkE;
+      b *= dkE;
       arr[k * 3] = lerp(r, SNOW.r, sn);
       arr[k * 3 + 1] = lerp(g, SNOW.g, sn);
       arr[k * 3 + 2] = lerp(b, SNOW.b, sn);
@@ -2393,6 +2399,7 @@ export function createEstate(
   let egStrikePrev = 0;
   let egNextStrikeT = 0;
   let lastLitterE = 0;
+  let lastMoistureE = 0;
   let lastT = 0;
   let lastRopeT = -1;
 
@@ -2410,7 +2417,8 @@ export function createEstate(
     teaVisible = 1,
     koiStates?: THREE.Vector4[],
     daylight?: number,
-    litter = 0
+    litter = 0,
+    moisture = 0
   ) {
     const dayF = daylight ?? 1;
     const dt = clamp(time - lastT, 0, 0.05);
@@ -2436,11 +2444,12 @@ export function createEstate(
       wfFreezeU.value = wfFreeze;
     }
 
-    if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002 || Math.abs(litter - lastLitterE) > 0.03) {
-      paintSeason(seasonW, growth, litter);
+    if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002 || Math.abs(litter - lastLitterE) > 0.03 || Math.abs(moisture - lastMoistureE) > 0.03) {
+      paintSeason(seasonW, growth, litter, moisture);
       lastSeason = seasonW.slice();
       lastGrowth = growth;
       lastLitterE = litter;
+      lastMoistureE = moisture;
     }
 
     // Subtle organic hearth flicker on lamps & windows at dusk/night
@@ -2519,16 +2528,19 @@ export function createEstate(
     boatImpulseVel += acc * dt;
     boatImpulse += boatImpulseVel * dt;
 
-    // Skiff buoyancy from the shared CPU wave field (4-point hull sampling).
+    // Skiff buoyancy from the shared CPU wave field (4-point hull sampling),
+    // damped as the lake freezes solid around it.
+    let skiffIce = 0;
     {
       const bw = ESTATE.x + boat.position.x;
       const bz = ESTATE.z + boat.position.z;
       const bh = boat.rotation.y;
       sampleBuoyancy(bw, bz, Math.sin(bh), Math.cos(bh), 1.15, 0.45, _skiffBuoy);
+      skiffIce = envFields.iceAt(bw, bz);
     }
-    boat.position.y = 0.04 + clamp(_skiffBuoy.heave, -0.09, 0.14) * 0.9 + boatImpulse * 0.055;
-    boat.rotation.z = clamp(Math.atan(_skiffBuoy.slopeRight) * 0.85, -0.1, 0.1) + boatImpulse * 0.12;
-    boat.rotation.x = -clamp(Math.atan(_skiffBuoy.slopeFwd) * 0.65, -0.06, 0.06) + boatImpulse * 0.04;
+    boat.position.y = 0.04 + clamp(_skiffBuoy.heave, -0.09, 0.14) * 0.9 * (1 - skiffIce * 0.85) + boatImpulse * 0.055;
+    boat.rotation.z = clamp(Math.atan(_skiffBuoy.slopeRight) * 0.85, -0.1, 0.1) * (1 - skiffIce * 0.8) + boatImpulse * 0.12;
+    boat.rotation.x = -clamp(Math.atan(_skiffBuoy.slopeFwd) * 0.65, -0.06, 0.06) * (1 - skiffIce * 0.8) + boatImpulse * 0.04;
     boatState.set(
       ESTATE.x + boat.position.x,
       ESTATE.z + boat.position.z,
@@ -2596,7 +2608,7 @@ export function createEstate(
       const pwx = ESTATE.x + d.x;
       const pwz = ESTATE.z + d.z;
       sampleFloatSlope(pwx, pwz, Math.max(0.16, d.s * 0.8), _padBuoyE);
-      snowDummy.position.set(d.x, 0.032 + _padBuoyE.heave * 0.8, d.z);
+      snowDummy.position.set(d.x, 0.032 + _padBuoyE.heave * 0.8 * (1 - envFields.iceAt(pwx, pwz) * 0.9), d.z);
       snowDummy.rotation.set(
         -Math.atan(_padBuoyE.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
         d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,

@@ -1,9 +1,12 @@
 import * as THREE from "three";
-import { ESTATE, windDirection } from "./config";
+import { ESTATE, sampleWind, type WindSample } from "./config";
 import { heightAt } from "./terrainField";
+import { lakeLevelNow } from "./water";
 import { Rng, clamp, lerp, smoothstep, TAU, fbm3 } from "./utils";
 import { petalTexture, leafFallTexture, snowTexture, softCircleTexture } from "./utils";
 import type { Pad } from "./flora";
+import { SpatialHash } from "./spatial";
+import type { FaunaSnapshot } from "./snapshot";
 
 /**
  * Ambient life around the island: koi circling in the shallow shelf (with
@@ -37,6 +40,9 @@ export interface FaunaApi {
   shakeAt: (x: number, y: number, z: number, strength?: number) => void;
   /** Fraction (0..1) of petal/leaf particles currently resting as landed litter. */
   getLitterLevel: () => number;
+  /** Serializable koi-agent state (sim snapshot/restore). */
+  snapshot: () => FaunaSnapshot;
+  restoreSnapshot: (s: FaunaSnapshot) => void;
   update: (a: FaunaArgs) => void;
 }
 
@@ -122,12 +128,19 @@ interface Koi {
   dir: number;
   ph: number;
   scale: number;
-  // Smoothed flee/feed displacement + velocity (spring-damped) so scares and
-  // pellets ease the fish away/toward instead of teleporting the offset.
-  fx: number;
-  fz: number;
-  fvx: number;
-  fvz: number;
+  // Stateful steering agent (P1): integrated position/velocity on a home
+  // patrol circuit. th = circuit parameter; hunger/energy are needs;
+  // panic is the smoothed startle level driving dive/tail/heading.
+  th: number;
+  x: number;
+  z: number;
+  vx: number;
+  vz: number;
+  cruise: number;
+  head: number;
+  panic: number;
+  hunger: number;
+  energy: number;
 }
 
 export function createFauna(opts: {
@@ -223,7 +236,28 @@ export function createFauna(opts: {
     g.add(body, tail, pectL, pectR);
     g.scale.setScalar(p.scale * KOI_SCALE);
     group.add(g);
-    kois.push({ g, tail, body, pectL, pectR, ...p, ph: rng.range(0, TAU), fx: 0, fz: 0, fvx: 0, fvz: 0 });
+    const cruise = Math.max(0.35, p.speed * KOI_SPEED * ((p.rx + p.rz) * 0.5));
+    const ix = p.cx + Math.cos(p.theta0) * p.rx;
+    const iz = p.cz + Math.sin(p.theta0) * p.rz;
+    let tdx = -Math.sin(p.theta0) * p.rx * p.dir;
+    let tdz = Math.cos(p.theta0) * p.rz * p.dir;
+    const tl = Math.hypot(tdx, tdz) || 1;
+    tdx /= tl;
+    tdz /= tl;
+    kois.push({
+      g, tail, body, pectL, pectR, ...p,
+      ph: rng.range(0, TAU),
+      th: p.theta0,
+      x: ix,
+      z: iz,
+      vx: tdx * cruise,
+      vz: tdz * cruise,
+      cruise,
+      head: Math.atan2(tdx, tdz),
+      panic: 0,
+      hunger: rng.range(0.2, 0.7),
+      energy: rng.range(0.7, 1),
+    });
     koiStates.push(new THREE.Vector4(0, 0, 0, 1));
   });
 
@@ -504,6 +538,10 @@ export function createFauna(opts: {
     return Math.max(heightAt(x, z), 0.015);
   }
   let litterFrac = 0;
+  const _ws: WindSample = { x: 0, z: 0, speed: 0 };
+  // Shared perception index for koi separation (rebuilt each step).
+  const koiHash = new SpatialHash(1.5);
+  const _koiNeighbours: number[] = [];
 
   function update(a: FaunaArgs) {
     const { time, dt, seasonW } = a;
@@ -539,63 +577,134 @@ export function createFauna(opts: {
       }
     }
 
-    // koi — burst-and-glide swim rhythm + gentle scatter away from approaching boat!
+    // Koi — stateful steering agents (P1): seek a moving point on the home
+    // patrol ellipse, separate from neighbours, flee boat/scares, converge on
+    // bait. Needs: hunger rises over time and sharpens the feed response;
+    // energy drains with effort and recovers at cruise. Fully integrated
+    // velocity (accel → drag → position), so reactions glide — no rail, no
+    // positional-offset jumps. (Replaces the f(time) ellipse + spring offset.)
+    koiHash.clear();
+    for (let i = 0; i < kois.length; i++) koiHash.insert(i, kois[i].x, 0, kois[i].z);
     for (let i = 0; i < kois.length; i++) {
       const f = kois[i];
+      const dtF = Math.min(dt, 0.05);
       const burst = 0.72 + 0.38 * Math.pow(Math.max(0, Math.sin(time * 0.55 + f.ph * 1.7)), 1.8);
-      const th = f.theta0 + f.dir * f.speed * KOI_SPEED * (time + 0.35 * Math.sin(time * 0.42 + f.ph));
-      const wob = Math.sin(th * 2 + f.ph) * 0.24;
-      let x = f.cx + Math.cos(th) * (f.rx + wob);
-      let z = f.cz + Math.sin(th) * (f.rz + wob * 0.7) + Math.sin(time * 0.4 + f.ph) * 0.18;
-      // Scatter gently away from the moving sampan hull
-      const dbx = x - bx;
-      const dbz = z - bz;
-      const distBoat = Math.hypot(dbx, dbz);
-      let scare = 0;
-      let pushX = distBoat < 3.6 && distBoat > 0.05 ? (dbx / distBoat) * (1 - distBoat / 3.6) : 0;
-      let pushZ = distBoat < 3.6 && distBoat > 0.05 ? (dbz / distBoat) * (1 - distBoat / 3.6) : 0;
-      scare = distBoat < 3.6 ? 1 - distBoat / 3.6 : 0;
-      // Flee any recent disturbance (click on water, boat poke, koi splash).
+      // Advance the home-circuit parameter at the (energy-modulated) cruise speed.
+      const speedNow = f.cruise * (0.55 + 0.6 * f.energy) * (1 + f.panic * 0.5);
+      f.th += (f.dir * speedNow) / ((f.rx + f.rz) * 0.5) * dtF;
+      const tw = Math.sin(f.th * 2 + f.ph) * 0.24;
+      const tx = f.cx + Math.cos(f.th) * (f.rx + tw);
+      const tz = f.cz + Math.sin(f.th) * (f.rz + tw * 0.7) + Math.sin(time * 0.4 + f.ph) * 0.18;
+
+      // Feed first: while a pellet is active it must override the patrol seek,
+      // otherwise the home circuit simply carries the fish past the bait.
+      let feedPull = 0;
+      let feedDx = 0;
+      let feedDz = 0;
+      if (feedEnv > 0) {
+        const fx = feed.x - f.x;
+        const fz = feed.z - f.z;
+        const fd = Math.hypot(fx, fz);
+        if (fd > 0.2 && fd < 9) {
+          feedPull = feedEnv * (1 - fd / 9) * (0.6 + f.hunger * 0.8);
+          feedDx = fx / fd;
+          feedDz = fz / fd;
+        }
+      }
+      let ax = 0;
+      let az = 0;
+      let panicTarget = 0;
+      // Seek the patrol point (arrival-slowed velocity matching), suppressed while feeding.
+      {
+        const dx = tx - f.x;
+        const dz = tz - f.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.05) {
+          const sp = Math.min(speedNow * 1.15, d * 1.5);
+          const seekGain = 1 - feedPull * 0.85;
+          ax += ((dx / d) * sp - f.vx) * 2.2 * seekGain;
+          az += ((dz / d) * sp - f.vz) * 2.2 * seekGain;
+        }
+      }
+      // Separation from neighbouring koi (shoaling spacing) via spatial hash.
+      koiHash.queryXZRadius(f.x, f.z, 1.15, _koiNeighbours);
+      for (const j of _koiNeighbours) {
+        if (j === i) continue;
+        const o = kois[j];
+        const dx = f.x - o.x;
+        const dz = f.z - o.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.15 && d > 0.03) {
+          const k = (1 - d / 1.15) * 1.6;
+          ax += (dx / d) * k;
+          az += (dz / d) * k;
+        }
+      }
+      // Flee the sampan hull.
+      {
+        const dbx = f.x - bx;
+        const dbz = f.z - bz;
+        const distBoat = Math.hypot(dbx, dbz);
+        if (distBoat < 3.6 && distBoat > 0.05) {
+          const k = 1 - distBoat / 3.6;
+          ax += (dbx / distBoat) * k * 3.2;
+          az += (dbz / distBoat) * k * 3.2;
+          panicTarget = Math.max(panicTarget, k);
+        }
+      }
+      // Flee recent disturbances (water click, boat poke, splash, egret strike).
       for (const sc of scares) {
-        const sx = x - sc.x;
-        const sz = z - sc.z;
+        const sx = f.x - sc.x;
+        const sz = f.z - sc.z;
         const sd = Math.hypot(sx, sz);
         if (sd < 4.8 && sd > 0.05) {
           const life = 1 - sc.t / SCARE_LIFE;
           const k = (1 - sd / 4.8) * life * sc.s;
-          if (k > scare) scare = k;
-          pushX += (sx / sd) * k * 1.5;
-          pushZ += (sz / sd) * k * 1.5;
+          if (k > panicTarget) panicTarget = k;
+          ax += (sx / sd) * k * 4.0;
+          az += (sz / sd) * k * 4.0;
         }
       }
-      // Converge on a dropped pellet (only koi whose patrol passes near it).
-      let feedPull = 0;
-      if (feedEnv > 0) {
-        const fx = feed.x - x;
-        const fz = feed.z - z;
-        const fd = Math.hypot(fx, fz);
-        if (fd > 0.2 && fd < 9) {
-          feedPull = feedEnv * (1 - fd / 9);
-          pushX += (fx / fd) * feedPull * 1.6;
-          pushZ += (fz / fd) * feedPull * 1.6;
+      // Converge on the pellet (precomputed above); eating drains hunger.
+      if (feedPull > 0) {
+        ax += feedDx * feedPull * 3.2;
+        az += feedDz * feedPull * 3.2;
+        f.hunger = Math.max(0, f.hunger - dtF * 0.3);
+      }
+      // Soft containment on the home circuit.
+      {
+        const en = Math.hypot((f.x - f.cx) / f.rx, (f.z - f.cz) / f.rz);
+        if (en > 1.22) {
+          const dx = f.cx - f.x;
+          const dz = f.cz - f.z;
+          const d = Math.hypot(dx, dz) || 1;
+          ax += (dx / d) * (en - 1.22) * 8;
+          az += (dz / d) * (en - 1.22) * 8;
         }
       }
-      // Spring-damper toward the desired offset: a scare/pellet changes the
-      // target, and the fish glides there smoothly (no frame-to-frame jumps).
-      const targetX = pushX * 1.35;
-      const targetZ = pushZ * 1.35;
-      const fK = 28;
-      const fC = 9.5;
-      f.fvx += ((targetX - f.fx) * fK - f.fvx * fC) * dt;
-      f.fvz += ((targetZ - f.fz) * fK - f.fvz * fC) * dt;
-      f.fx += f.fvx * dt;
-      f.fz += f.fvz * dt;
-      x += f.fx;
-      z += f.fz;
-      // Smoothed startle level (drives dive depth, tail speed, swim beat).
-      const scareSm = clamp(Math.hypot(f.fx, f.fz) * 0.72, 0, 1);
+      // Integrate: acceleration → velocity (water drag) → position; clamp burst speed.
+      f.vx += ax * dtF;
+      f.vz += az * dtF;
+      const dragF = Math.exp(-1.1 * dtF);
+      f.vx *= dragF;
+      f.vz *= dragF;
+      const spd = Math.hypot(f.vx, f.vz);
+      const maxSpd = speedNow * 2.2 + 0.4;
+      if (spd > maxSpd) {
+        f.vx *= maxSpd / spd;
+        f.vz *= maxSpd / spd;
+      }
+      f.x += f.vx * dtF;
+      f.z += f.vz * dtF;
+      // Needs: hunger builds over time; energy drains with effort, recovers when calm.
+      f.hunger = Math.min(1, f.hunger + dtF * 0.008);
+      f.energy = clamp(f.energy + (spd < f.cruise * 0.7 ? dtF * 0.03 : -dtF * 0.006), 0.35, 1);
+      f.panic += (panicTarget - f.panic) * (1 - Math.exp(-3 * dtF));
+      const scareSm = f.panic;
+      const x = f.x;
+      const z = f.z;
       // Rescaled koi swim just under the surface (half-height ≈ 6 cm at KOI_SCALE).
-      let y = -0.095 + Math.sin(time * 0.95 + f.ph) * 0.03 - scareSm * 0.12 - a.night * 0.05;
+      let y = -0.095 + Math.sin(time * 0.95 + f.ph) * 0.03 - scareSm * 0.12 - a.night * 0.05 + lakeLevelNow;
       if (feedPull > 0) y += feedPull * (0.075 + Math.sin(time * 3.1 + i * 1.7) * 0.02);
       let pitch = 0;
       if (i === leapIdx && leapProgress >= 0) {
@@ -608,11 +717,15 @@ export function createFauna(opts: {
         }
       }
       f.g.position.set(x, y, z);
-      const dx = -Math.sin(th) * f.rx * f.dir;
-      const dz = Math.cos(th) * f.rz * f.dir;
-      // Steer with the smoothed displacement (plus its velocity) so heading
-      // turns gradually with the body instead of snapping on a new scare.
-      const heading = Math.atan2(dx + f.fx * 2.4 + f.fvx * 0.5, dz + f.fz * 2.4 + f.fvz * 0.5);
+      // Heading follows velocity, smoothed so the body turns gradually
+      // (holds last heading when nearly stationary, e.g. hovering at bait).
+      if (spd > 0.05) {
+        let dh = Math.atan2(f.vx, f.vz) - f.head;
+        while (dh > Math.PI) dh -= TAU;
+        while (dh < -Math.PI) dh += TAU;
+        f.head += dh * (1 - Math.exp(-5 * dtF));
+      }
+      const heading = f.head;
       f.g.rotation.x = pitch;
       f.g.rotation.y = heading;
       f.g.rotation.z = Math.sin(time * 1.1 + f.ph) * 0.055;
@@ -652,10 +765,7 @@ export function createFauna(opts: {
     motesMat.opacity = clamp(dayDustOp + fireflyActive * 0.82, 0.02, 0.9);
     motesMat.size = lerp(0.12, 0.26, fireflyActive);
 
-    // Shared slow-turning wind direction for every falling particle.
-    const wd = windDirection(time);
-    const wdx = wd.x;
-    const wdz = wd.z;
+    // Spatial wind field (sampleWind) is sampled per particle below.
 
     // petals — fall, LAND on terrain/water, rest a while, then respawn.
     let landedNow = 0;
@@ -671,8 +781,9 @@ export function createFauna(opts: {
           // and the petal terminal fall speed (vertical) — gusts ease in/out
           // instead of snapping the constant-velocity path.
           const dragK = 1 - Math.exp(-dt * 1.8);
-          d.vx += (wdx * (0.18 + a.wind * 0.5) - d.vx) * dragK;
-          d.vz += (wdz * (0.18 + a.wind * 0.5) - d.vz) * dragK;
+          sampleWind(d.px, d.pz, d.py, time, a.wind, _ws);
+          d.vx += (_ws.x * 0.65 - d.vx) * dragK;
+          d.vz += (_ws.z * 0.65 - d.vz) * dragK;
           const termY = -0.3 + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.09;
           d.vy += (termY - d.vy) * (1 - Math.exp(-dt * 2.2));
           d.px += (d.vx + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.2) * dt;
@@ -689,8 +800,9 @@ export function createFauna(opts: {
           // Resting litter: only a slow wind creep across ground / water.
           const fy = groundFloorY(d.px, d.pz);
           d.py = fy;
-          d.px += wdx * 0.04 * a.wind * dt;
-          d.pz += wdz * 0.04 * a.wind * dt;
+          sampleWind(d.px, d.pz, d.py, time, a.wind, _ws);
+          d.px += _ws.x * 0.05 * dt;
+          d.pz += _ws.z * 0.05 * dt;
         }
         if (d.landed) landedNow++;
         if (d.t > d.life) spawnPetal(i, false);
@@ -710,8 +822,9 @@ export function createFauna(opts: {
         if (!d.landed) {
           // Heavier leaves: slower drag relaxation, deeper terminal fall speed.
           const dragK = 1 - Math.exp(-dt * 1.15);
-          d.vx += (wdx * (0.22 + a.wind * 0.65) - d.vx) * dragK;
-          d.vz += (wdz * (0.22 + a.wind * 0.65) - d.vz) * dragK;
+          sampleWind(d.px, d.pz, d.py, time, a.wind, _ws);
+          d.vx += (_ws.x * 0.85 - d.vx) * dragK;
+          d.vz += (_ws.z * 0.85 - d.vz) * dragK;
           const termYL = -0.52 + Math.sin(d.t * 1.9 + d.ph) * 0.14;
           d.vy += (termYL - d.vy) * (1 - Math.exp(-dt * 1.6));
           d.px += (d.vx + Math.sin(d.t * 1.9 + d.ph) * 0.3) * dt;
@@ -727,8 +840,9 @@ export function createFauna(opts: {
         } else {
           const fy = groundFloorY(d.px, d.pz);
           d.py = fy;
-          d.px += wdx * 0.04 * a.wind * dt;
-          d.pz += wdz * 0.04 * a.wind * dt;
+          sampleWind(d.px, d.pz, d.py, time, a.wind, _ws);
+          d.px += _ws.x * 0.05 * dt;
+          d.pz += _ws.z * 0.05 * dt;
         }
         if (d.landed) landedNow++;
         if (d.t > d.life) spawnFall(i, false);
@@ -756,8 +870,9 @@ export function createFauna(opts: {
           b.y = sh.y + rng.range(-0.5, 0.55);
           b.z = sh.z + Math.sin(ang) * rr;
           const out = rng.range(0.35, 1.3) * sh.s;
-          b.vx = Math.cos(ang) * out + wdx * 0.5;
-          b.vz = Math.sin(ang) * out + wdz * 0.5;
+          sampleWind(b.x, b.z, b.y, time, a.wind, _ws);
+          b.vx = Math.cos(ang) * out + _ws.x * 0.4;
+          b.vz = Math.sin(ang) * out + _ws.z * 0.4;
           b.vy = rng.range(0.35, 1.35) * sh.s;
           b.ph = rng.range(0, TAU);
           b.t = 0;
@@ -783,9 +898,10 @@ export function createFauna(opts: {
         const drag = Math.exp(-dt * 0.85);
         b.vx *= drag;
         b.vz *= drag;
-        b.x += (b.vx + wdx * 0.45 * a.wind + Math.sin(b.t * 2.4 * b.spin + b.ph) * 0.3) * dt;
+        sampleWind(b.x, b.z, b.y, time, a.wind, _ws);
+        b.x += (b.vx + _ws.x * 0.4 + Math.sin(b.t * 2.4 * b.spin + b.ph) * 0.3) * dt;
         b.y += (b.vy + Math.cos(b.t * 1.8 + b.ph) * 0.12) * dt;
-        b.z += (b.vz + wdz * 0.45 * a.wind + Math.cos(b.t * 2.0 * b.spin + b.ph) * 0.24) * dt;
+        b.z += (b.vz + _ws.z * 0.4 + Math.cos(b.t * 2.0 * b.spin + b.ph) * 0.24) * dt;
         if (b.y < 0.035 || b.t >= b.life) {
           b.t = b.life;
           bPos.setXYZ(i, 0, -500, 0);
@@ -818,8 +934,9 @@ export function createFauna(opts: {
         } else {
           d.y -= d.vy * dt * (0.8 + a.wind * 0.2);
           const sw = dt * (0.8 + a.wind * 0.2);
-          d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind * wdx) * sw;
-          d.z += (Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 + 0.35 * a.wind * wdz) * sw;
+          sampleWind(d.x, d.z, d.y, time, a.wind, _ws);
+          d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + _ws.x * 0.35) * sw;
+          d.z += (Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 + _ws.z * 0.35) * sw;
           const fy = groundFloorY(d.x, d.z);
           if (d.y <= fy) {
             d.y = fy;
@@ -832,5 +949,41 @@ export function createFauna(opts: {
     }
   }
 
-  return { group, motes, koiStates, scareAt, attractAt, shakeAt, getLitterLevel: () => litterFrac, update };
+  /* Sim snapshot/restore (P1): koi agents + needs, scares/feed/leap, rng. */
+  const snapshot = (): FaunaSnapshot => ({
+    rngState: rng.getState(),
+    kois: kois.map((f) => ({
+      x: f.x, z: f.z, vx: f.vx, vz: f.vz, th: f.th, head: f.head,
+      panic: f.panic, hunger: f.hunger, energy: f.energy,
+    })),
+    scares: scares.map((sc) => ({ x: sc.x, z: sc.z, t: sc.t, s: sc.s })),
+    feed: { x: feed.x, z: feed.z, t: feed.t },
+    leapIdx,
+    leapProgress,
+    leapTimer,
+    splashedThisLeap,
+    litterFrac,
+  });
+
+  const restoreSnapshot = (s: FaunaSnapshot): void => {
+    if (!s) return;
+    rng.setState(s.rngState);
+    s.kois.forEach((st, i) => {
+      const f = kois[i];
+      if (!f) return;
+      f.x = st.x; f.z = st.z; f.vx = st.vx; f.vz = st.vz;
+      f.th = st.th; f.head = st.head; f.panic = st.panic;
+      f.hunger = st.hunger; f.energy = st.energy;
+    });
+    scares.length = 0;
+    for (const sc of s.scares) scares.push({ x: sc.x, z: sc.z, t: sc.t, s: sc.s });
+    feed.x = s.feed.x; feed.z = s.feed.z; feed.t = s.feed.t;
+    leapIdx = s.leapIdx;
+    leapProgress = s.leapProgress;
+    leapTimer = s.leapTimer;
+    splashedThisLeap = s.splashedThisLeap;
+    litterFrac = s.litterFrac;
+  };
+
+  return { group, motes, koiStates, scareAt, attractAt, shakeAt, getLitterLevel: () => litterFrac, snapshot, restoreSnapshot, update };
 }

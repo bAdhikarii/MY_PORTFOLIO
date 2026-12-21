@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, ISLAND, PAVILION, windDirection } from "./config";
+import { ESTATE, ISLAND, PAVILION, sampleWind, type WindSample } from "./config";
 import { Rng, clamp, smoothstep, softCircleTexture, TAU } from "./utils";
 import { islandHeight } from "./terrain";
 
@@ -498,6 +498,7 @@ export function createRain(
   /* ------------------------------------------------------------------ */
   const _windVec = new THREE.Vector3();
   const _colorTmp = new THREE.Color();
+  const _windSample: WindSample = { x: 0, z: 0, speed: 0 };
 
   // Ensure softCircleTexture import isn't flagged unused if we switch to custom textures
   void softCircleTexture;
@@ -508,11 +509,12 @@ export function createRain(
 
     // Subtle wind gust modulation for living diagonal rain sheets
     const gust = 0.82 + 0.28 * Math.sin(time * 0.68) + 0.16 * Math.sin(time * 1.73);
-    // Rain slants along the shared wind direction, not a fixed diagonal.
+    // Rain slants along the spatial wind field sampled at the focus point
+    // (sheltering/gusts included), not a single global diagonal.
     const windMag = (1.6 + (wind - 1.0) * 5.2 + rainAmt * 2.8) * gust;
-    const wd = windDirection(time);
-    const windX = windMag * wd.x;
-    const windZ = windMag * wd.z * 0.85 + 0.25;
+    sampleWind(env.focusTarget.x, env.focusTarget.z, 6, time, windMag, _windSample);
+    const windX = _windSample.x;
+    const windZ = _windSample.z * 0.85 + 0.25;
     _windVec.set(windX, -22.0, windZ);
 
     // --- 1. Rain streaks ---

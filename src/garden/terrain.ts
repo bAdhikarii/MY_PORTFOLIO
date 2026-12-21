@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { envFields } from "./envFields";
 import { scatterRingPads } from "./aquatics";
 import { ISLAND, PAVILION, STAIR, stairLocal, GRASS_PALETTES, isOnIsland1Road } from "./config";
 import { Rng, clamp, lerp, smoothstep, fbm2, fbm3, noise2, TAU } from "./utils";
@@ -221,7 +222,7 @@ export interface TerrainApi {
   mesh: THREE.Mesh;
   rocks: THREE.Mesh[];
   heightAt: (x: number, z: number) => number;
-  update: (time: number, seasonW: number[], winter: number, litter?: number) => void;
+  update: (time: number, seasonW: number[], winter: number, litter?: number, moisture?: number) => void;
   setWetness: (wetness: number) => void;
 }
 
@@ -320,7 +321,7 @@ export function createTerrain(): TerrainApi {
   const wCur = [0, 1, 0, 0];
   // Filled in further below (the rim planting), repainted with every season.
   const rimMounds: { attr: THREE.BufferAttribute; t: Float32Array; ys: Float32Array }[] = [];
-  function paint(seasonW: number[], winter: number, litter = 0) {
+  function paint(seasonW: number[], winter: number, litter = 0, moisture = 0) {
     const cAttr = geo.attributes.color as THREE.BufferAttribute;
     const arr = cAttr.array as Float32Array;
     // seasonal grass blend
@@ -349,6 +350,11 @@ export function createTerrain(): TerrainApi {
       r = lerp(r, MULCH_COLOR.r, lt);
       g = lerp(g, MULCH_COLOR.g, lt);
       b = lerp(b, MULCH_COLOR.b, lt);
+      // Damp soil darkens the ground (avg moisture from EnvFields).
+      const dk = 1 - clamp(moisture, 0, 1) * 0.28 * m * (1 - sn);
+      r *= dk;
+      g *= dk;
+      b *= dk;
       r = lerp(r, SNOW_COLOR.r, sn);
       g = lerp(g, SNOW_COLOR.g, sn);
       b = lerp(b, SNOW_COLOR.b, sn);
@@ -590,12 +596,14 @@ export function createTerrain(): TerrainApi {
   /* ---------- update ---------- */
   const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   let lastLitter = 0;
-  function update(time: number, seasonW: number[], winter: number, litter = 0) {
+  let lastMoisture = 0;
+  function update(time: number, seasonW: number[], winter: number, litter = 0, moisture = 0) {
     let changed = Math.abs(seasonW[0] - wCur[0]) + Math.abs(seasonW[1] - wCur[1]) + Math.abs(seasonW[2] - wCur[2]) + Math.abs(seasonW[3] - wCur[3]);
-    if (changed > 0.002 || Math.abs(litter - lastLitter) > 0.03) {
+    if (changed > 0.002 || Math.abs(litter - lastLitter) > 0.03 || Math.abs(moisture - lastMoisture) > 0.03) {
       for (let s = 0; s < 4; s++) wCur[s] = seasonW[s];
       lastLitter = litter;
-      paint(seasonW, winter, litter);
+      lastMoisture = moisture;
+      paint(seasonW, winter, litter, moisture);
     }
     paintSnow(winter);
 
@@ -603,7 +611,7 @@ export function createTerrain(): TerrainApi {
     for (let i = 0; i < padCount; i++) {
       const d = padData[i];
       sampleFloatSlope(d.x, d.z, Math.max(0.16, d.s * 0.8), _padBuoy);
-      dummy.position.set(d.x, 0.032 + _padBuoy.heave * 0.8, d.z);
+      dummy.position.set(d.x, 0.032 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(d.x, d.z) * 0.9), d.z);
       dummy.rotation.set(
         -Math.atan(_padBuoy.slopeZ) * 0.75 + Math.sin(time * 0.45 + d.ph) * 0.012,
         d.rot + Math.sin(time * 0.2 + d.ph) * 0.05,

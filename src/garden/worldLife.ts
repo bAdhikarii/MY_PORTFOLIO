@@ -1,5 +1,8 @@
 import * as THREE from "three";
-import { ESTATE, VILLAGE_ROADS, windDirection } from "./config";
+import { envFields } from "./envFields";
+import { ESTATE, VILLAGE_ROADS, windDirection, sampleWind, type WindSample } from "./config";
+import { SpatialHash } from "./spatial";
+import type { WorldLifeSnapshot } from "./snapshot";
 import { Rng, TAU, clamp, lerp, smoothstep, softCircleTexture } from "./utils";
 import { islandHeight } from "./terrain";
 import { estateHeight } from "./estate";
@@ -46,6 +49,9 @@ export interface WorldLifeApi {
   waterHerbs: () => void;
   /** Pointer-brush disturbance: swans paddle away, insects scatter from (x,z). */
   disturbAt: (x: number, z: number, strength?: number) => void;
+  /** Serializable state of the swan/flyer agents (sim snapshot/restore). */
+  snapshot: () => WorldLifeSnapshot;
+  restoreSnapshot: (s: WorldLifeSnapshot) => void;
   update: (
     time: number,
     dt: number,
@@ -841,7 +847,6 @@ export function createWorldLife(
     });
   }
   let spookT = 0;
-  let swanPhase = 0;
   const disturb = { x: 0, z: 0, t: 99, s: 0 };
   // Swan petting: gentle touch state + habituation, rapid clicks cause a spook.
   const swanPet = { idx: -1, x: 0, z: 0, t: 99 };
@@ -849,12 +854,31 @@ export function createWorldLife(
   let swanPetStreakT = -10;
   let swanCalm = 0;
   let lifeT = 0;
-  // Smoothed paddle-away displacement per swan (spring-damped) so a pointer
-  // swish nudges them off gracefully instead of snapping each event.
-  const swanFlee = [
-    { x: 0, z: 0, vx: 0, vz: 0 },
-    { x: 0, z: 0, vx: 0, vz: 0 },
-  ];
+  // Stateful swan steering agents (P1): integrated position/velocity on the
+  // home patrol circuit, with energy/panic needs. Initialised on the circuit
+  // at the old phase-locked offsets (th = -i*0.62).
+  interface SwanAgent {
+    x: number; z: number; vx: number; vz: number;
+    th: number; head: number; cruise: number;
+    panic: number; energy: number;
+  }
+  const swanAgents: SwanAgent[] = [0, 1].map((i) => {
+    const th0 = -i * 0.62;
+    const x0 = 14.5 + Math.cos(th0) * 4.4 + Math.sin(th0 * 2.1) * 1.4;
+    const z0 = 11.6 + Math.sin(th0) * 3.1 + Math.cos(th0 * 1.7) * 0.9;
+    let tdx = -Math.sin(th0) * 4.4;
+    let tdz = Math.cos(th0) * 3.1;
+    const tl = Math.hypot(tdx, tdz) || 1;
+    tdx /= tl;
+    tdz /= tl;
+    const cruise = 0.55;
+    return {
+      x: x0, z: z0,
+      vx: tdx * cruise, vz: tdz * cruise,
+      th: th0, head: Math.atan2(tdx, tdz), cruise,
+      panic: 0, energy: 0.85,
+    };
+  });
 
   /* ------------------------------------------------------------------ */
   /*  5. Floating Paper Water Lanterns (toro nagashi) at dusk/night      */
@@ -1023,11 +1047,24 @@ export function createWorldLife(
     sp: number;
     ph: number;
     isDragonfly: boolean;
-    // Smoothed scatter displacement + velocity (spring-damped).
-    sx: number;
-    sz: number;
-    svx: number;
-    svz: number;
+    // Stateful steering agent (P1): integrated position/velocity chasing a
+    // wander/hover target. Butterflies FSM: fly ↔ rest (landed, wings fanning);
+    // dragonflies: hover ↔ dart. Replaces figure-8 / fixed-step parametrics
+    // and the spring scatter offset.
+    px: number;
+    py: number;
+    pz: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    head: number;
+    tx: number;
+    ty: number;
+    tz: number;
+    mode: "fly" | "rest" | "hover" | "dart";
+    stateTimer: number;
+    restBlend: number;
+    targetIsRest: boolean;
   }
   const flyers: Flyer[] = [];
   for (let i = 0; i < bfCount; i++) {
@@ -1104,24 +1141,61 @@ export function createWorldLife(
       : onEstate
         ? ESTATE.z + rng.range(-5, 5)
         : rng.range(-5, 5);
+    const cy = isDragonfly ? rng.range(0.55, 1.35) : rng.range(1.6, 3.8);
+    const ph = rng.range(0, TAU);
+    root.position.set(cx, cy, cz);
     flyers.push({
       root,
       wings,
       cx,
-      cy: isDragonfly ? rng.range(0.55, 1.35) : rng.range(1.6, 3.8),
+      cy,
       cz,
       r: rng.range(1.6, 3.6),
       sp: isDragonfly ? rng.range(1.1, 1.8) : rng.range(0.45, 0.85),
-      ph: rng.range(0, TAU),
+      ph,
       isDragonfly,
-      sx: 0,
-      sz: 0,
-      svx: 0,
-      svz: 0,
+      px: cx,
+      py: cy,
+      pz: cz,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      head: ph,
+      tx: cx,
+      ty: cy,
+      tz: cz,
+      mode: isDragonfly ? "hover" : "fly",
+      stateTimer: rng.range(0.5, 2.5),
+      restBlend: 0,
+      targetIsRest: false,
     });
   }
 
   
+  // Shared perception index for flyer separation (rebuilt each step).
+  const flyerHash = new SpatialHash(1.5);
+  const _flyerNeighbours: number[] = [];
+  const _bugWind: WindSample = { x: 0, z: 0, speed: 0 };
+  /** Dragonfly picks a new hover spot within its home disc. */
+  function flyerPickHover(f: Flyer): void {
+    const a = rng.range(0, TAU);
+    const rr = f.r * Math.sqrt(rng.next());
+    f.tx = f.cx + Math.cos(a) * rr;
+    f.tz = f.cz + Math.sin(a) * rr * 0.85;
+    f.ty = f.cy + rng.range(-0.25, 0.45);
+    f.targetIsRest = false;
+  }
+  /** Butterfly picks a wander waypoint (sometimes a low landing spot). */
+  function flyerPickFly(f: Flyer, allowRest = true): void {
+    const a = rng.range(0, TAU);
+    const rr = f.r * Math.sqrt(rng.next());
+    f.tx = f.cx + Math.cos(a) * rr;
+    f.tz = f.cz + Math.sin(a) * rr * 0.72;
+    f.targetIsRest = allowRest && rng.next() < 0.22;
+    f.ty = f.targetIsRest ? f.cy - 0.35 : f.cy + rng.range(-0.5, 0.7);
+    f.stateTimer = rng.range(2.5, 6);
+  }
+
   // Subtle ambient warm glow sprites around water lanterns so they shimmer at dusk
   const glowTex = softCircleTexture();
   const wGlowMats: THREE.SpriteMaterial[] = [];
@@ -1247,50 +1321,94 @@ export function createWorldLife(
     // Unified night proxy: daylight (not the lantern level) drives resting/tucking.
     const calmRest =
       clamp(smoothstep(0.3, 0.85, 1 - daylight) + smoothstep(0.25, 0.6, rain), 0, 1) * (1 - spook * 0.85);
-    swanPhase += dt * (0.095 - calmRest * 0.065 + spook * 0.16);
     const sleepTuck = smoothstep(0.75, 0.15, daylight) * (1 - spook);
     for (let i = 0; i < 2; i++) {
-      const th = swanPhase - i * 0.62;
-      let cx = lerp(14.5 + Math.cos(th) * 4.4 + Math.sin(th * 2.1) * 1.4, 10.6 + i * 1.05, calmRest);
-      let cz = lerp(11.6 + Math.sin(th) * 3.1 + Math.cos(th * 1.7) * 0.9, 6.2 + i * 0.72, calmRest);
-      // Avoid passing sampan gracefully!
-      const dxB = cx - bxS;
-      const dzB = cz - bzS;
-      const dB = Math.hypot(dxB, dzB);
-      if (dB < 4.5 && dB > 0.05) {
-        const push = (1 - dB / 4.5) * 2.4;
-        cx += (dxB / dB) * push;
-        cz += (dzB / dB) * push;
-      }
-      // Fast pointer swish nearby paddles the swan away from the hand —
-      // spring-damped displacement so it glides off smoothly.
-      let pushTX = 0;
-      let pushTZ = 0;
-      if (disturb.t < 1.6) {
-        const dxP = cx - disturb.x;
-        const dzP = cz - disturb.z;
-        const dP = Math.hypot(dxP, dzP);
-        if (dP < 6 && dP > 0.05) {
-          const pushP = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 6) * 2.0;
-          pushTX = (dxP / dP) * pushP;
-          pushTZ = (dzP / dP) * pushP;
+      const a = swanAgents[i];
+      const dtS = Math.min(dt, 0.05);
+      // Circuit param advances with (energy/panic/rest-modulated) cruise speed.
+      const speedNow = a.cruise * (0.55 + 0.6 * a.energy) * (1 - calmRest * 0.55) * (1 + spook * 0.9);
+      a.th += (speedNow / 3.75) * dtS;
+      const th = a.th;
+      // Steering target: patrol circuit point, blended to the mooring spot when resting.
+      const tx = lerp(14.5 + Math.cos(th) * 4.4 + Math.sin(th * 2.1) * 1.4, 10.6 + i * 1.05, calmRest);
+      const tz = lerp(11.6 + Math.sin(th) * 3.1 + Math.cos(th * 1.7) * 0.9, 6.2 + i * 0.72, calmRest);
+      let ax = 0;
+      let az = 0;
+      let panicT = spook;
+      // Seek target (arrival-slowed velocity matching).
+      {
+        const dx = tx - a.x;
+        const dz = tz - a.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.05) {
+          const sp = Math.min(speedNow * 1.15, d * 1.2);
+          ax += ((dx / d) * sp - a.vx) * 2.0;
+          az += ((dz / d) * sp - a.vz) * 2.0;
         }
       }
-      const sf = swanFlee[i];
-      sf.vx += ((pushTX - sf.x) * 16 - sf.vx * 6.4) * dt;
-      sf.vz += ((pushTZ - sf.z) * 16 - sf.vz * 6.4) * dt;
-      sf.x += sf.vx * dt;
-      sf.z += sf.vz * dt;
-      cx += sf.x;
-      cz += sf.z;
-      const dx = -Math.sin(th) * 4.4;
-      const dz = Math.cos(th) * 3.1;
-      const h = Math.atan2(
-        dx + (dB < 4.5 ? dxB : 0) + sf.x * 2.4 + sf.vx * 0.5,
-        dz + (dB < 4.5 ? dzB : 0) + sf.z * 2.4 + sf.vz * 0.5
-      );
+      // Pair separation (the two swans keep a courteous distance).
+      {
+        const o = swanAgents[1 - i];
+        const dx = a.x - o.x;
+        const dz = a.z - o.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.7 && d > 0.03) {
+          const k = (1 - d / 1.7) * 1.1;
+          ax += (dx / d) * k;
+          az += (dz / d) * k;
+        }
+      }
+      // Avoid passing sampan gracefully (acceleration away from the hull).
+      const dxB = a.x - bxS;
+      const dzB = a.z - bzS;
+      const dB = Math.hypot(dxB, dzB);
+      if (dB < 4.5 && dB > 0.05) {
+        const k = 1 - dB / 4.5;
+        ax += (dxB / dB) * k * 3.0;
+        az += (dzB / dB) * k * 3.0;
+        panicT = Math.max(panicT, k * 0.8);
+      }
+      // Fast pointer swish nearby paddles the swan away from the hand.
+      if (disturb.t < 1.6) {
+        const dxP = a.x - disturb.x;
+        const dzP = a.z - disturb.z;
+        const dP = Math.hypot(dxP, dzP);
+        if (dP < 6 && dP > 0.05) {
+          const k = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 6);
+          ax += (dxP / dP) * k * 2.6;
+          az += (dzP / dP) * k * 2.6;
+          panicT = Math.max(panicT, k);
+        }
+      }
+      // Integrate: accel → velocity (water drag) → position; clamp burst speed.
+      a.vx += ax * dtS;
+      a.vz += az * dtS;
+      const dragS = Math.exp(-0.9 * dtS);
+      a.vx *= dragS;
+      a.vz *= dragS;
+      const spdS = Math.hypot(a.vx, a.vz);
+      const maxSpdS = speedNow * 2.2 + 0.3;
+      if (spdS > maxSpdS) {
+        a.vx *= maxSpdS / spdS;
+        a.vz *= maxSpdS / spdS;
+      }
+      a.x += a.vx * dtS;
+      a.z += a.vz * dtS;
+      a.energy = clamp(a.energy + (spdS < a.cruise * 0.7 ? dtS * 0.025 : -dtS * 0.005), 0.35, 1);
+      a.panic += (panicT - a.panic) * (1 - Math.exp(-3 * dtS));
+      const cx = a.x;
+      const cz = a.z;
+      // Heading follows velocity (circuit tangent when nearly stationary).
+      {
+        const targ = spdS > 0.04 ? Math.atan2(a.vx, a.vz) : Math.atan2(-Math.sin(th) * 4.4, Math.cos(th) * 3.1);
+        let dh = targ - a.head;
+        while (dh > Math.PI) dh -= TAU;
+        while (dh < -Math.PI) dh += TAU;
+        a.head += dh * (1 - Math.exp(-4 * dtS));
+      }
+      const h = a.head;
       const sw = i === 0 ? swanA : swanB;
-      sw.group.position.set(cx, 0.02 + waveHeightAt(cx, cz) * 0.9 + spook * 0.025, cz);
+      sw.group.position.set(cx, 0.02 + waveHeightAt(cx, cz) * 0.9 * (1 - envFields.iceAt(cx, cz) * 0.8) + spook * 0.025, cz);
       sw.group.rotation.y = h;
       // Petting response: the touched swan turns its neck toward the player's
       // hand and dips its head a little. Habituation (swanCalm) makes repeated
@@ -1342,7 +1460,7 @@ export function createWorldLife(
       }
       // Paper lanterns ride the shared wave field (heave + slope tilt).
       sampleFloatSlope(wx, wz, 0.22, _lanternBuoy);
-      w.g.position.set(wx, 0.02 + _lanternBuoy.heave * 1.1, wz);
+      w.g.position.set(wx, 0.02 + _lanternBuoy.heave * 1.1 * (1 - envFields.iceAt(wx, wz) * 0.85), wz);
       w.g.rotation.set(
         -Math.atan(_lanternBuoy.slopeZ) * 0.9,
         w.ph + Math.sin(time * 0.4 + w.ph) * 0.4,
@@ -1351,61 +1469,157 @@ export function createWorldLife(
       wGlowMats[i].opacity = showWL * (0.42 + Math.sin(time * 3.8 + w.ph) * 0.08);
     }
 
-    // 5. Butterflies (erratic flutter + brief rests) & Dragonflies (authentic hover-dart-hover!), sheltered in rain/gale!
+    // 5. Butterflies & dragonflies — integrated steering agents (P1):
+    // butterflies wander between waypoints and land to rest; dragonflies
+    // hover, then dart to a new hover spot. Both flee brush swishes, ride
+    // the spatial wind field, and separate via the shared spatial hash.
+    // (Replaces figure-8 / fixed-step-dart parametrics + spring scatter.)
+    // Agents integrate even while invisible so they never teleport back.
     const calmBugWeather = clamp(1 - rain * 2.8, 0, 1) * clamp(1 - Math.max(0, wind - 1.35) * 1.6, 0, 1);
     const bfVis = clamp((seasonW[0] + seasonW[1] * 1.1 + seasonW[2] * 0.35) * daylight * calmBugWeather, 0, 1);
-    for (const f of flyers) {
-      f.root.visible = bfVis > 0.14 && (f.isDragonfly ? seasonW[1] + seasonW[0] * 0.4 > 0.25 : true);
-      if (!f.root.visible) continue;
-      // Brush scatter: flyers drift away from a fast swish near them —
-      // spring-damped so they glide off instead of jumping on each event.
-      let pushTX = 0;
-      let pushTZ = 0;
+    flyerHash.clear();
+    for (let i = 0; i < flyers.length; i++) {
+      const f0 = flyers[i];
+      flyerHash.insert(i, f0.px, f0.py, f0.pz);
+    }
+    const dtB = Math.min(dt, 0.05);
+    for (let fi = 0; fi < flyers.length; fi++) {
+      const f = flyers[fi];
+      const isDF = f.isDragonfly;
+      f.root.visible = bfVis > 0.14 && (isDF ? seasonW[1] + seasonW[0] * 0.4 > 0.25 : true);
+
+      // --- Behaviour FSM: target picks + mode transitions ---
+      f.stateTimer -= dtB;
+      const dxT = f.tx - f.px;
+      const dyT = f.ty - f.py;
+      const dzT = f.tz - f.pz;
+      const dT = Math.hypot(dxT, dyT, dzT);
+      if (isDF) {
+        if (f.mode === "hover" && f.stateTimer <= 0) {
+          flyerPickHover(f);
+          f.mode = "dart";
+        } else if (f.mode === "dart" && dT < 0.35) {
+          f.mode = "hover";
+          f.stateTimer = rng.range(1.2, 3.8);
+        }
+      } else if (f.mode === "fly") {
+        if (dT < 0.3) {
+          if (f.targetIsRest) {
+            f.mode = "rest";
+            f.stateTimer = rng.range(1.5, 4.5);
+          } else {
+            flyerPickFly(f);
+          }
+        } else if (f.stateTimer <= 0) {
+          flyerPickFly(f); // retarget mid-flight keeps paths wandering
+        }
+      } else if (f.mode === "rest" && f.stateTimer <= 0) {
+        f.mode = "fly";
+        flyerPickFly(f, false);
+      }
+
+      // --- Forces: seek / hover-damp / rest-settle ---
+      const resting = !isDF && f.mode === "rest";
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+      if (resting) {
+        ax += -f.vx * 4;
+        az += -f.vz * 4;
+        ay += (f.ty - f.py) * 8 - f.vy * 3.5;
+      } else if (dT > 0.04) {
+        const maxSp = isDF ? (f.mode === "dart" ? f.sp * 3.2 : 0.9) : f.sp * 1.7 + 0.25;
+        const sp = Math.min(maxSp, dT * 1.4);
+        const gain = isDF ? (f.mode === "dart" ? 3.2 : 5.0) : 2.6;
+        ax += ((dxT / dT) * sp - f.vx) * gain;
+        ay += ((dyT / dT) * sp - f.vy) * gain;
+        az += ((dzT / dT) * sp - f.vz) * gain;
+        ay += Math.sin(time * 2.9 + f.ph * 3.1) * 0.35; // organic bobbing
+      }
+      // Spatial wind drift: butterflies get carried, dragonflies resist.
+      sampleWind(f.px, f.pz, f.py, time, wind, _bugWind);
+      const windK = isDF ? 0.12 : 0.45;
+      ax += _bugWind.x * windK;
+      az += _bugWind.z * windK;
+      // Brush scatter: flee a fast swish (integrated accel, glides off).
       if (disturb.t < 1.6) {
-        const dxP = f.cx - disturb.x;
-        const dzP = f.cz - disturb.z;
+        const dxP = f.px - disturb.x;
+        const dzP = f.pz - disturb.z;
         const dP = Math.hypot(dxP, dzP);
         if (dP < 5 && dP > 0.05) {
-          const k = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 5) * 1.7;
-          pushTX = (dxP / dP) * k;
-          pushTZ = (dzP / dP) * k;
+          const k = (1 - disturb.t / 1.6) * disturb.s * (1 - dP / 5);
+          ax += (dxP / dP) * k * 7;
+          az += (dzP / dP) * k * 7;
+          if (resting) {
+            f.mode = "fly";
+            flyerPickFly(f, false);
+          }
         }
       }
-      f.svx += ((pushTX - f.sx) * 24 - f.svx * 8) * dt;
-      f.svz += ((pushTZ - f.sz) * 24 - f.svz * 8) * dt;
-      f.sx += f.svx * dt;
-      f.sz += f.svz * dt;
-      const pushX = f.sx;
-      const pushZ = f.sz;
-      if (f.isDragonfly) {
-        // Authentic dragonfly flight: freeze hovering, then dart sharply to a new spot!
-        const cyc = (time * 0.42 + f.ph) % 1.0;
-        const stepIdx = Math.floor(time * 0.42 + f.ph);
-        const p0x = f.cx + Math.sin(stepIdx * 2.1 + f.ph) * f.r;
-        const p0z = f.cz + Math.cos(stepIdx * 1.7 + f.ph) * f.r * 0.85;
-        const p1x = f.cx + Math.sin((stepIdx + 1) * 2.1 + f.ph) * f.r;
-        const p1z = f.cz + Math.cos((stepIdx + 1) * 1.7 + f.ph) * f.r * 0.85;
-        const dart = smoothstep(0.0, 0.22, cyc);
-        f.root.position.set(lerp(p0x, p1x, dart) + pushX, f.cy + Math.sin(time * 2.6 + f.ph) * 0.08, lerp(p0z, p1z, dart) + pushZ);
-        f.root.rotation.y = Math.atan2(p1x - p0x, p1z - p0z);
-        // Four wings: left pair [fore, hind] then right pair; hind wings lag a touch.
+      // Separation from neighbouring flyers via the spatial hash.
+      flyerHash.queryXZRadius(f.px, f.pz, 1.1, _flyerNeighbours);
+      for (const ni of _flyerNeighbours) {
+        if (ni === fi) continue;
+        const o = flyers[ni];
+        const dx = f.px - o.px;
+        const dz = f.pz - o.pz;
+        const d = Math.hypot(dx, dz);
+        if (d < 1.1 && d > 0.03) {
+          const k = (1 - d / 1.1) * 2.2;
+          ax += (dx / d) * k;
+          az += (dz / d) * k;
+        }
+      }
+      // Integrate: accel → velocity (air drag) → position; clamp by mode.
+      f.vx += ax * dtB;
+      f.vy += ay * dtB;
+      f.vz += az * dtB;
+      const dragBug = Math.exp(-1.2 * dtB);
+      f.vx *= dragBug;
+      f.vy *= dragBug;
+      f.vz *= dragBug;
+      const spdBug = Math.hypot(f.vx, f.vy, f.vz);
+      const clampBug = isDF ? (f.mode === "dart" ? f.sp * 3.6 : 1.4) : resting ? 0.25 : f.sp * 2.2 + 0.4;
+      if (spdBug > clampBug && spdBug > 1e-4) {
+        const s = clampBug / spdBug;
+        f.vx *= s;
+        f.vy *= s;
+        f.vz *= s;
+      }
+      f.px += f.vx * dtB;
+      f.py += f.vy * dtB;
+      f.pz += f.vz * dtB;
+      // Soft home-disc containment (safety net against flee overshoot).
+      const hd = Math.hypot(f.px - f.cx, f.pz - f.cz);
+      const homeR = f.r * 1.5;
+      if (hd > homeR) {
+        f.px = f.cx + ((f.px - f.cx) / hd) * homeR;
+        f.pz = f.cz + ((f.pz - f.cz) / hd) * homeR;
+      }
+      f.py = Math.max(0.25, Math.min(f.cy + 1.2, f.py));
+      // Heading follows velocity; rest pose blend tracks the FSM.
+      const spdH = Math.hypot(f.vx, f.vz);
+      if (spdH > 0.07 && !resting) {
+        let dh = Math.atan2(f.vx, f.vz) - f.head;
+        while (dh > Math.PI) dh -= TAU;
+        while (dh < -Math.PI) dh += TAU;
+        f.head += dh * (1 - Math.exp(-6 * dtB));
+      }
+      f.restBlend += ((resting ? 1 : 0) - f.restBlend) * (1 - Math.exp(-3 * dtB));
+
+      // --- Render ---
+      const bobY = isDF ? Math.sin(time * 7 + f.ph) * 0.015 : Math.sin(time * 2.6 + f.ph) * 0.05 * (1 - f.restBlend);
+      f.root.position.set(f.px, f.py + bobY, f.pz);
+      f.root.rotation.y = f.head;
+      if (isDF) {
+        // Four wings: left pair [fore, hind] then right pair; hind wings lag.
         for (let w = 0; w < f.wings.length; w++) {
           const sgn = w < 2 ? 1 : -1;
           const lag = w % 2 === 1 ? 0.55 : 0;
           f.wings[w].rotation.z = sgn * Math.sin(time * 48 + f.ph + lag) * 0.32;
         }
       } else {
-        // Butterfly erratic figure-8 flutter with a smooth resting descent and wing-fan pause.
-        const restCyc = (time * 0.18 + f.ph) % 1.0;
-        const restBlend = smoothstep(0.82, 0.86, restCyc) * (1 - smoothstep(0.94, 0.98, restCyc));
-        const t = time * f.sp + f.ph;
-        const moveScale = 1 - restBlend * 0.94;
-        const fx = f.cx + Math.sin(t) * f.r * moveScale + Math.sin(t * 2.7) * 0.45 * moveScale;
-        const fz = f.cz + Math.sin(t * 1.7) * f.r * 0.72 * moveScale;
-        const fy = f.cy + lerp(Math.sin(t * 2.3 + f.ph) * 0.42, -0.35, restBlend);
-        f.root.position.set(fx + pushX, fy, fz + pushZ);
-        if (restBlend < 0.5) f.root.rotation.y = Math.atan2(Math.cos(t) * f.r, Math.cos(t * 1.7) * f.r * 0.72);
-        const flap = lerp(Math.sin(time * 24 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, restBlend);
+        const flap = lerp(Math.sin(time * 24 + f.ph) * 0.98, 0.4 + Math.sin(time * 3.0 + f.ph) * 0.12, f.restBlend);
         f.wings[0].rotation.z = flap;
         f.wings[1].rotation.z = -flap;
       }
@@ -1446,6 +1660,53 @@ export function createWorldLife(
     return "pet";
   };
 
+  /* Sim snapshot/restore (P1): swan + flyer agents, disturb/pet state, rng. */
+  const snapshot = (): WorldLifeSnapshot => ({
+    rngState: rng.getState(),
+    swans: swanAgents.map((a) => ({
+      x: a.x, z: a.z, vx: a.vx, vz: a.vz, th: a.th, head: a.head, panic: a.panic, energy: a.energy,
+    })),
+    flyers: flyers.map((f) => ({
+      px: f.px, py: f.py, pz: f.pz, vx: f.vx, vy: f.vy, vz: f.vz, head: f.head,
+      tx: f.tx, ty: f.ty, tz: f.tz, mode: f.mode, stateTimer: f.stateTimer,
+      restBlend: f.restBlend, targetIsRest: f.targetIsRest,
+    })),
+    disturb: { x: disturb.x, z: disturb.z, t: disturb.t, s: disturb.s },
+    spookT,
+    lifeT,
+    teaVis,
+    swanCalm,
+    pet: { idx: swanPet.idx, x: swanPet.x, z: swanPet.z, t: swanPet.t },
+  });
+
+  const restoreSnapshot = (s: WorldLifeSnapshot): void => {
+    if (!s) return;
+    rng.setState(s.rngState);
+    s.swans.forEach((st, i) => {
+      const a = swanAgents[i];
+      if (a) Object.assign(a, st);
+    });
+    s.flyers.forEach((st, i) => {
+      const f = flyers[i];
+      if (!f) return;
+      f.px = st.px; f.py = st.py; f.pz = st.pz;
+      f.vx = st.vx; f.vy = st.vy; f.vz = st.vz; f.head = st.head;
+      f.tx = st.tx; f.ty = st.ty; f.tz = st.tz;
+      f.mode = st.mode as Flyer["mode"];
+      f.stateTimer = st.stateTimer;
+      f.restBlend = st.restBlend;
+      f.targetIsRest = st.targetIsRest;
+      f.root.position.set(f.px, f.py, f.pz);
+      f.root.rotation.y = f.head;
+    });
+    Object.assign(disturb, s.disturb);
+    spookT = s.spookT;
+    lifeT = s.lifeT;
+    teaVis = s.teaVis;
+    swanCalm = s.swanCalm;
+    Object.assign(swanPet, s.pet);
+  };
+
   return {
     group,
     bridgeGroup,
@@ -1463,6 +1724,8 @@ export function createWorldLife(
     herbWorld: keeper.herbWorld,
     waterHerbs: keeper.waterHerbs,
     disturbAt,
+    snapshot,
+    restoreSnapshot,
     update,
   };
 }

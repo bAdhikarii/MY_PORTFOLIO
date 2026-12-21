@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { envFields } from "./envFields";
 import { growthCurve, flowerAmount } from "./growth";
 import { ISLAND, windDirection } from "./config";
 import { Rng, clamp, smoothstep, TAU } from "./utils";
@@ -317,7 +318,7 @@ export function createLilies(detail = 1): LiliesApi {
       const pz = p.z + wd.z * drift;
       // Ride the shared CPU wave field: heave + surface-slope tilt (+ wind lean).
       sampleFloatSlope(px, pz, Math.max(0.16, p.s * 0.8), _padBuoy);
-      _pos.set(px, 0.045 + _padBuoy.heave * 0.8 - windAmt * 0.003, pz);
+      _pos.set(px, 0.045 + _padBuoy.heave * 0.8 * (1 - envFields.iceAt(px, pz) * 0.9) - windAmt * 0.003, pz);
       _q.setFromEuler(_euler.set(0, p.rot, 0));
       const lean = windAmt * 0.05;
       _tiltQ.setFromEuler(

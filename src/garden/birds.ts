@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { clamp, lerp, smoothstep, TAU } from "./utils";
+import { SpatialHash } from "./spatial";
+import type { BirdsSnapshot } from "./snapshot";
 
 /**
  * Red-crowned cranes (Grus japonensis) in serene soaring formation,
@@ -42,6 +44,9 @@ export interface BirdsApi {
   /** Player calls the cranes (click on the sky): the flock banks toward that
    *  world point and descends for a closer fly-by, then resumes its circuit. */
   callToward: (x: number, z: number) => void;
+  /** Serializable crane-agent state (sim snapshot/restore). */
+  snapshot: () => BirdsSnapshot;
+  restoreSnapshot: (s: BirdsSnapshot) => void;
   update: (env: BirdsEnv) => void;
   dispose: () => void;
 }
@@ -551,9 +556,15 @@ export function createBirds(): BirdsApi {
     flapCount: number;
     flapTarget: number;
     seed: number;
-    prevX: number;
-    prevY: number;
-    prevZ: number;
+    // Stateful steering (P1): integrated position/velocity chasing a moving
+    // formation slot on the leader's circuit, with separation + alignment.
+    px: number;
+    py: number;
+    pz: number;
+    vx: number;
+    vy: number;
+    vz: number;
+    head: number;
     bankCur: number;
     pitchCur: number;
   }
@@ -584,6 +595,12 @@ export function createBirds(): BirdsApi {
   const _fwd = new THREE.Vector3();
   const _lat = new THREE.Vector3();
   const _up = new THREE.Vector3(0, 1, 0);
+  const _lvA = new THREE.Vector3();
+  const _lvB = new THREE.Vector3();
+  const _leaderVel = new THREE.Vector3();
+  // Shared perception index for crane separation/alignment (rebuilt per step).
+  const craneHash = new SpatialHash(4);
+  const _craneFlock: number[] = [];
 
   const cranes: CraneAgent[] = craneSpecs.map((spec, i) => {
     const root = new THREE.Group();
@@ -625,9 +642,18 @@ export function createBirds(): BirdsApi {
     root.scale.setScalar(spec.scale * CRANE_SCALE);
     group.add(root);
 
-    // Seed initial position cleanly so first frame has valid orientation
+    // Seed initial steering state on its formation slot (leader path + lateral
+    // offset) with the leader's velocity, so frame one is already airborne.
     const initS = 3.9 + spec.leadLag;
     leaderPosAt(initS, 0, _p0);
+    leaderPosAt(initS + 0.06, 0, _p1);
+    leaderPosAt(initS - 0.06, 0, _p2);
+    _fwd.subVectors(_p1, _p2).normalize();
+    _lat.crossVectors(_fwd, _up).normalize();
+    const slotX = _p0.x + _lat.x * spec.latOffset;
+    const slotY = _p0.y + spec.altOffset;
+    const slotZ = _p0.z + _lat.z * spec.latOffset;
+    root.position.set(slotX, slotY, slotZ);
     return {
       root,
       bodyPivot,
@@ -639,9 +665,13 @@ export function createBirds(): BirdsApi {
       blend: i % 2 === 0 ? 1.0 : 0.0,
       flapCount: 0,
       flapTarget: 3 + (i % 3),
-      prevX: _p0.x,
-      prevY: _p0.y,
-      prevZ: _p0.z,
+      px: slotX,
+      py: slotY,
+      pz: slotZ,
+      vx: _fwd.x * 1.05,
+      vy: _fwd.y * 1.05,
+      vz: _fwd.z * 1.05,
+      head: Math.atan2(_fwd.x, _fwd.z),
       bankCur: 0,
       pitchCur: 0,
     };
@@ -793,6 +823,16 @@ export function createBirds(): BirdsApi {
       callOY = -1.7 * callEnv;
     }
 
+    // Leader velocity along the circuit (chase feed-forward for the flock).
+    const altRain = clamp(rain + winter * 0.45, 0, 1);
+    leaderPosAt(flockS + 0.06, altRain, _lvA);
+    leaderPosAt(flockS - 0.06, altRain, _lvB);
+    _leaderVel.subVectors(_lvA, _lvB).multiplyScalar(speed / 0.12);
+    const leaderSpeed = _leaderVel.length();
+
+    craneHash.clear();
+    for (let i = 0; i < cranes.length; i++) craneHash.insert(i, cranes[i].px, cranes[i].py, cranes[i].pz);
+
     for (const c of cranes) {
       // --- Flap / glide state machine ---
       if (rain > 0.35) {
@@ -823,10 +863,8 @@ export function createBirds(): BirdsApi {
       const targetBlend = c.flapping ? 1.0 : 0.0;
       c.blend += (targetBlend - c.blend) * (1.0 - Math.exp(-dt * (c.flapping ? 4.2 : 2.1)));
 
-      // --- Path position + loose formation drift ---
+      // --- Steering: chase a moving formation slot on the leader's circuit ---
       const s = flockS + c.leadLag;
-      // Winter: fly lower (altitude scale via the rain parameter) like a cold snap.
-      const altRain = clamp(rain + winter * 0.45, 0, 1);
       leaderPosAt(s, altRain, _p0);
       leaderPosAt(s + 0.06, altRain, _p1);
       leaderPosAt(s - 0.06, altRain, _p2);
@@ -835,20 +873,104 @@ export function createBirds(): BirdsApi {
 
       const weaveLat = Math.sin(time * 0.28 + c.seed * 1.7) * 0.48;
       const weaveAlt = Math.sin(time * 0.36 + c.seed * 2.1) * 0.24;
-      const x = _p0.x + _lat.x * (c.latOffset + weaveLat) + roostDX + callOX;
-      const y = _p0.y + c.altOffset + weaveAlt + roostDY + callOY;
-      const z = _p0.z + _lat.z * (c.latOffset + weaveLat) + roostDZ + callOZ;
+      const tx = _p0.x + _lat.x * (c.latOffset + weaveLat) + roostDX + callOX;
+      const ty = _p0.y + c.altOffset + weaveAlt + roostDY + callOY;
+      const tz = _p0.z + _lat.z * (c.latOffset + weaveLat) + roostDZ + callOZ;
 
-      // Compute actual velocity & curvature-based bank angle
-      const vx = x - c.prevX;
-      const vy = y - c.prevY;
-      const vz = z - c.prevZ;
-      c.prevX = x;
-      c.prevY = y;
-      c.prevZ = z;
+      const dtC = Math.min(dt, 0.05);
+      let ax = 0;
+      let ay = 0;
+      let az = 0;
+      // Seek the slot: velocity matching toward it + leader-velocity feed-forward.
+      {
+        const dx = tx - c.px;
+        const dy = ty - c.py;
+        const dz = tz - c.pz;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > 0.05) {
+          const sp = Math.min(d * 1.1, leaderSpeed * 1.5 + 0.5);
+          const gx = (dx / d) * sp + _leaderVel.x * 0.55;
+          const gy = (dy / d) * sp + _leaderVel.y * 0.55;
+          const gz = (dz / d) * sp + _leaderVel.z * 0.55;
+          ax += (gx - c.vx) * 1.35;
+          ay += (gy - c.vy) * 1.35;
+          az += (gz - c.vz) * 1.35;
+        }
+      }
+      // Separation + alignment with the other cranes (spatial-hash perception).
+      {
+        let avgVx = 0;
+        let avgVy = 0;
+        let avgVz = 0;
+        let avgN = 0;
+        craneHash.queryRadius(c.px, c.py, c.pz, 14, _craneFlock);
+        for (const oi of _craneFlock) {
+          const o = cranes[oi];
+          if (!o || o === c) continue;
+          const dx = c.px - o.px;
+          const dy = c.py - o.py;
+          const dz = c.pz - o.pz;
+          const d = Math.hypot(dx, dy, dz);
+          if (d < 3.0 && d > 0.03) {
+            const k = (1 - d / 3.0) * 2.2;
+            ax += (dx / d) * k;
+            ay += (dy / d) * k;
+            az += (dz / d) * k;
+          }
+          avgVx += o.vx;
+          avgVy += o.vy;
+          avgVz += o.vz;
+          avgN++;
+        }
+        if (avgN > 0) {
+          ax += (avgVx / avgN - c.vx) * 0.35;
+          ay += (avgVy / avgN - c.vy) * 0.35;
+          az += (avgVz / avgN - c.vz) * 0.35;
+        }
+      }
+      // Integrate: accel → velocity (light air drag) → position; clamp speed band.
+      c.vx += ax * dtC;
+      c.vy += ay * dtC;
+      c.vz += az * dtC;
+      const dragB = Math.exp(-0.35 * dtC);
+      c.vx *= dragB;
+      c.vy *= dragB;
+      c.vz *= dragB;
+      let spdB = Math.hypot(c.vx, c.vy, c.vz);
+      const maxSpdB = leaderSpeed * 1.9 + 1.0;
+      if (spdB > maxSpdB && spdB > 1e-4) {
+        c.vx *= maxSpdB / spdB;
+        c.vy *= maxSpdB / spdB;
+        c.vz *= maxSpdB / spdB;
+        spdB = maxSpdB;
+      }
+      const minSpdB = leaderSpeed * 0.45;
+      if (spdB < minSpdB) {
+        if (spdB > 1e-4) {
+          c.vx *= minSpdB / spdB;
+          c.vy *= minSpdB / spdB;
+          c.vz *= minSpdB / spdB;
+        } else {
+          c.vx = _fwd.x * minSpdB;
+          c.vy = _fwd.y * minSpdB;
+          c.vz = _fwd.z * minSpdB;
+        }
+        spdB = minSpdB;
+      }
+      c.px += c.vx * dtC;
+      c.py += c.vy * dtC;
+      c.pz += c.vz * dtC;
 
-      const heading = Math.atan2(_fwd.x, _fwd.z);
-      const targetPitch = -clamp(Math.atan2(vy, Math.max(1e-4, Math.hypot(vx, vz))), -0.26, 0.26) * 0.65;
+      // Heading follows velocity (falls back to the circuit tangent when slow).
+      {
+        const targ = spdB > 0.2 ? Math.atan2(c.vx, c.vz) : Math.atan2(_fwd.x, _fwd.z);
+        let dh = targ - c.head;
+        while (dh > Math.PI) dh -= TAU;
+        while (dh < -Math.PI) dh += TAU;
+        c.head += dh * (1.0 - Math.exp(-dtC * 3.2));
+      }
+      const heading = c.head;
+      const targetPitch = -clamp(Math.atan2(c.vy, Math.max(1e-4, Math.hypot(c.vx, c.vz))), -0.26, 0.26) * 0.65;
 
       // Curvature estimate for natural inward banking during turns
       const h1 = Math.atan2(_p1.x - _p0.x, _p1.z - _p0.z);
@@ -863,7 +985,7 @@ export function createBirds(): BirdsApi {
 
       const k = craneKinematics(c.phase, c.blend, time, c.seed);
 
-      c.root.position.set(x, y + k.bodyLift, z);
+      c.root.position.set(c.px, c.py + k.bodyLift, c.pz);
       c.root.rotation.set(c.pitchCur, heading, c.bankCur);
 
       // Subtle body pitch counter-bob during vigorous flapping
@@ -922,5 +1044,40 @@ export function createBirds(): BirdsApi {
     distantMat.dispose();
   }
 
-  return { group, leaderPos, callToward, update, dispose };
+  /* Sim snapshot/restore (P1): integrated crane agents + flock/call state.
+     Distant horizon birds are pure functions of time, so restoring the
+     clock restores them implicitly. */
+  const snapshot = (): BirdsSnapshot => ({
+    flockS,
+    callT,
+    callPX,
+    callPZ,
+    cranes: cranes.map((c) => ({
+      px: c.px, py: c.py, pz: c.pz, vx: c.vx, vy: c.vy, vz: c.vz, head: c.head,
+      phase: c.phase, blend: c.blend, flapping: c.flapping,
+      glideTimer: c.glideTimer, flapCount: c.flapCount, flapTarget: c.flapTarget,
+      bankCur: c.bankCur, pitchCur: c.pitchCur,
+    })),
+  });
+
+  const restoreSnapshot = (s: BirdsSnapshot): void => {
+    if (!s) return;
+    flockS = s.flockS;
+    callT = s.callT;
+    callPX = s.callPX;
+    callPZ = s.callPZ;
+    s.cranes.forEach((st, i) => {
+      const c = cranes[i];
+      if (!c) return;
+      c.px = st.px; c.py = st.py; c.pz = st.pz;
+      c.vx = st.vx; c.vy = st.vy; c.vz = st.vz; c.head = st.head;
+      c.phase = st.phase; c.blend = st.blend; c.flapping = st.flapping;
+      c.glideTimer = st.glideTimer; c.flapCount = st.flapCount; c.flapTarget = st.flapTarget;
+      c.bankCur = st.bankCur; c.pitchCur = st.pitchCur;
+      c.root.position.set(c.px, c.py, c.pz);
+      c.root.rotation.set(c.pitchCur, c.head, c.bankCur);
+    });
+  };
+
+  return { group, leaderPos, callToward, snapshot, restoreSnapshot, update, dispose };
 }

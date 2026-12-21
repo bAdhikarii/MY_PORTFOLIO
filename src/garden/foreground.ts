@@ -1,9 +1,15 @@
+import * as THREE from "three";
 import { Rng, clamp } from "./utils";
 
 /**
- * Soft, out-of-focus leaves framing the bottom corners of the view. They are
- * painted once into sprites (blur baked in) and composited each frame on a 2D
- * canvas above the WebGL layer, with a slow sway and slight mouse parallax.
+ * Soft, out-of-focus leaves framing the bottom corners of the view.
+ *
+ * T5 promotion: the clusters are now real geometry — textured planes
+ * parented to the camera on dedicated layer 2 (so the T1 composite pass
+ * can render/blur them as the near-bank foreground layer), positioned in
+ * camera space at the frustum corners with pivot sway + pointer parallax.
+ * This replaces the former 2D-canvas sprite overlay; the cluster artwork
+ * itself (blur baked into the canvas texture) is unchanged.
  */
 
 function drawLeaf(ctx: CanvasRenderingContext2D, len: number, wid: number, fat = 0.36) {
@@ -78,81 +84,102 @@ function makeCluster(seed: number, side: -1 | 1, far: boolean) {
   return cv;
 }
 
-export class Foreground {
-  readonly canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
-  private left: HTMLCanvasElement;
-  private right: HTMLCanvasElement;
-  private w = 1;
-  private h = 1;
-  private coarse: boolean;
+export interface Foreground3D {
+  group: THREE.Group;
+  update: (time: number, pointerX: number, pointerY: number) => void;
+  dispose: () => void;
+}
 
-  constructor(canvas: HTMLCanvasElement, coarse: boolean) {
-    this.canvas = canvas;
-    this.coarse = coarse;
-    this.ctx = canvas.getContext("2d")!;
-    this.left = makeCluster(7, -1, false);
-    this.right = makeCluster(23, 1, true);
-  }
+/** Distance (m along the view axis) of the foreground planes from the camera. */
+const FG_DIST = 3;
+/** Cluster canvas aspect (1000×760) — planes keep it so leaves never stretch. */
+const FG_ASPECT = 1000 / 760;
 
-  resize(w: number, h: number) {
-    this.w = Math.max(1, Math.floor(w));
-    this.h = Math.max(1, Math.floor(h));
-    if (this.canvas.width !== this.w || this.canvas.height !== this.h) {
-      this.canvas.width = this.w;
-      this.canvas.height = this.h;
-    }
-  }
+export function createForeground3D(camera: THREE.PerspectiveCamera, coarse: boolean): Foreground3D {
+  camera.layers.enable(2);
+  const group = new THREE.Group();
+  group.name = "foreground3d";
 
-  update(time: number, pointerX: number, pointerY: number) {
-    const { ctx, w, h } = this;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, w, h);
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const disposables: { dispose: () => void }[] = [geo];
+  const makeMat = (seed: number, side: -1 | 1, far: boolean, opacity: number) => {
+    const tex = new THREE.CanvasTexture(makeCluster(seed, side, far));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    disposables.push(tex);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+    });
+    disposables.push(mat);
+    return mat;
+  };
 
-    const aspect = w / h;
-    const wide = aspect > 1.1;
-    const leftH = this.coarse ? Math.min(h * 0.36, w * 0.78) : clamp(h * (wide ? 0.56 : 0.46), 220, 560);
-    const rightH = this.coarse ? leftH * 0.86 : leftH * (wide ? 0.98 : 0.8);
-    const parX = pointerX * w * 0.006;
-    const parY = pointerY * h * 0.003;
+  // Each cluster hangs from a pivot at its canvas-root corner (bottom-outer),
+  // so sway rotates leaves around their stems. Planes live on layer 2.
+  const mkCluster = (mat: THREE.Material, side: number) => {
+    const pivot = new THREE.Group();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 60;
+    mesh.layers.set(2);
+    pivot.add(mesh);
+    pivot.userData.mesh = mesh;
+    pivot.userData.side = side;
+    group.add(pivot);
+    return pivot;
+  };
+  const leftPivot = mkCluster(makeMat(7, -1, false, 1), -1);
+  const rightPivot = mkCluster(makeMat(23, 1, true, 0.92), 1);
+  const bushPivot = mkCluster(makeMat(11, -1, true, 0.26), 0);
 
-    const drawCluster = (
-      sprite: HTMLCanvasElement,
-      side: -1 | 1,
-      dh: number,
-      sway: number,
-      par: number,
-      rootXNorm: number,
-      alpha: number
-    ) => {
-      const s = dh / sprite.height;
-      // Push anchor slightly beyond the viewport edges so the blurred sprite
-      // rectangle never draws a visible vertical seam over the lake corners.
-      const anchorX = side < 0 ? -w * 0.03 + par : w * 1.03 + par;
-      const anchorY = h * 1.085 + parY;
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(anchorX, anchorY);
-      ctx.rotate(sway);
-      ctx.drawImage(sprite, -sprite.width * rootXNorm * s, -sprite.height * 0.975 * s, sprite.width * s, sprite.height * s);
-      ctx.restore();
+  camera.add(group);
+
+  const scaleK = coarse ? 0.78 : 1;
+  const update = (time: number, pointerX: number, pointerY: number) => {
+    const aspect = Math.max(0.2, camera.aspect || 1.78);
+    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * FG_DIST;
+    const halfW = halfH * aspect;
+    // Aspect-aware fit (like the old 2D code's width caps): on narrow/portrait
+    // screens the clusters shrink so they frame the corners instead of
+    // flooding the lower half of the frame.
+    const fitK = clamp(aspect / 1.78, 0.4, 1);
+    const planeH = halfH * 1.95 * scaleK * fitK;
+    const planeW = planeH * FG_ASPECT;
+
+    const place = (pivot: THREE.Group, cx: number, cy: number, w: number, h: number, side: number) => {
+      pivot.position.set(cx, cy, -FG_DIST);
+      const mesh = pivot.userData.mesh as THREE.Mesh;
+      mesh.scale.set(w, h, 1);
+      mesh.position.set(side < 0 ? w * 0.5 : side > 0 ? -w * 0.5 : 0, h * 0.5, 0);
     };
+    // Pivots sit just outside the bottom-outer frame corners; the texture's
+    // root corner coincides with the pivot, leaves fan into the frame.
+    place(leftPivot, -halfW - planeW * 0.16, -halfH - planeH * 0.05, planeW, planeH, -1);
+    place(rightPivot, halfW + planeW * 0.16, -halfH - planeH * 0.05, planeW, planeH, 1);
+    // Low, very faint bush along the bottom centre (wide screens only, like before).
+    const bushW = planeW * 0.9;
+    const bushH = planeH * 0.66;
+    bushPivot.visible = aspect > 1.1;
+    place(bushPivot, halfW * 0.12, -halfH - bushH * 0.42, bushW, bushH, 0);
+    bushPivot.userData.mesh.position.x = -bushW * 0.5;
 
-    drawCluster(this.left, -1, leftH, Math.sin(time * 0.42) * 0.012 + Math.sin(time * 0.9) * 0.003, parX, 0.0, 1);
-    drawCluster(this.right, 1, rightH, Math.sin(time * 0.37 + 1.7) * 0.01 + Math.sin(time * 0.8 + 0.6) * 0.003, parX * 0.8, 1.0, 0.92);
+    leftPivot.rotation.z = Math.sin(time * 0.42) * 0.012 + Math.sin(time * 0.9) * 0.003;
+    rightPivot.rotation.z = Math.sin(time * 0.37 + 1.7) * 0.01 + Math.sin(time * 0.8 + 0.6) * 0.003;
+    bushPivot.rotation.z = Math.sin(time * 0.3 + 2.2) * 0.006;
+    group.position.set(pointerX * 0.05, pointerY * 0.025, 0);
+  };
+  update(0, 0, 0);
 
-    // low, very blurred bush along the bottom centre on wide screens
-    if (wide && h > 460) {
-      const dh = leftH * 0.66;
-      const s = dh / this.left.height;
-      ctx.save();
-      ctx.globalAlpha = 0.26;
-      ctx.translate(w * 0.52 - parX * 0.5, h * 1.09 + parY);
-      ctx.scale(-1, 1);
-      ctx.rotate(Math.sin(time * 0.3 + 2.2) * 0.006);
-      ctx.filter = "blur(8px)";
-      ctx.drawImage(this.left, -this.left.width * 0.53 * s, -this.left.height * 0.97 * s, this.left.width * s, this.left.height * s);
-      ctx.restore();
-    }
-  }
+  return {
+    group,
+    update,
+    dispose() {
+      camera.remove(group);
+      for (const d of disposables) d.dispose();
+    },
+  };
 }

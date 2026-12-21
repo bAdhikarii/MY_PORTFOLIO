@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Atmo } from "./config";
+import type { Atmo, SharedUniforms } from "./config";
 
 /**
  * The sky is a huge dome sitting beyond the lake. Because the camera looks
@@ -164,7 +164,7 @@ export interface SkyHandle {
   dispose(): void;
 }
 
-export function createSky(): SkyHandle {
+export function createSky(shared?: SharedUniforms): SkyHandle {
   const uniforms: SkyUniforms = {
     uSkyTop: { value: new THREE.Color() },
     uSkyHorizon: { value: new THREE.Color() },
@@ -172,11 +172,14 @@ export function createSky(): SkyHandle {
     uCloudShade: { value: new THREE.Color() },
     uFogColor: { value: new THREE.Color() },
     uWaterDeep: { value: new THREE.Color() },
-    uSunDir: { value: new THREE.Vector3(0, 0.2, -1) },
+    // T2: when the engine passes its shared set, sun/moon/time ARE the shared
+    // uniform objects (also spread into the water material) — one update,
+    // every consumer. Standalone use (probes) keeps private copies.
+    uSunDir: shared ? shared.uSunDir : { value: new THREE.Vector3(0, 0.2, -1) },
     uSunColor: { value: new THREE.Color() },
-    uMoonDir: { value: new THREE.Vector3(0, 0.4, -1) },
+    uMoonDir: shared ? shared.uMoonDir : { value: new THREE.Vector3(0, 0.4, -1) },
     uMoonColor: { value: new THREE.Color() },
-    uTime: { value: 0 },
+    uTime: shared ? shared.uPhase : { value: 0 },
     uCloudCover: { value: 0.4 },
     uStars: { value: 0 },
     uSunVis: { value: 1 },

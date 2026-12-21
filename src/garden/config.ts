@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { clamp, lerp, smoothstep } from "./utils";
+import { clamp, fbm2, lerp, smoothstep } from "./utils";
 
 /* ------------------------------------------------------------------ */
 /*  Public option types                                                */
@@ -210,6 +210,55 @@ export function windDirection(time: number) {
   return _windDirOut;
 }
 
+export interface WindSample {
+  /** Wind velocity components (m/s-ish, baseSpeed-scaled). */
+  x: number;
+  z: number;
+  speed: number;
+}
+const _windOut: WindSample = { x: 1, z: 0, speed: 1 };
+// Shelter discs [x, z, radius, strength]: pavilion roof, estate house, hero pine canopy.
+const WIND_SHELTERS: readonly (readonly [number, number, number, number])[] = [
+  [PAVILION.x, PAVILION.z, 3.4, 0.72],
+  [ESTATE.x, ESTATE.z + ESTATE.houseZ, 5.2, 0.78],
+  [-2.35, -1.25, 3.4, 0.55],
+];
+
+/**
+ * Spatial wind field (P1 EnvFields v1): the shared direction modulated by an
+ * advected gust-noise field (sampled in wind-aligned coordinates travelling
+ * downwind), shelter discs around structures/canopies, and a height profile.
+ * `baseSpeed` is the global wind scalar (atmo.wind). CPU consumers (particles,
+ * rain slant, boat drift) sample this directly; GPU sway shaders keep their
+ * phase-travel approximation for now.
+ */
+export function sampleWind(
+  x: number,
+  z: number,
+  y: number,
+  time: number,
+  baseSpeed: number,
+  out: WindSample = _windOut
+): WindSample {
+  const wd = windDirection(time);
+  // Gusts advect downwind: noise coords move against the wind over time.
+  const along = x * wd.x + z * wd.z - time * 2.3;
+  const across = -x * wd.z + z * wd.x;
+  const gust = 0.55 + 0.95 * fbm2(along * 0.07 + 3.1, across * 0.07 - 1.7, 3);
+  let shelter = 1;
+  for (let i = 0; i < WIND_SHELTERS.length; i++) {
+    const s = WIND_SHELTERS[i];
+    const d = Math.hypot(x - s[0], z - s[1]);
+    if (d < s[2] * 1.6) shelter *= 1 - s[3] * smoothstep(s[2] * 1.6, s[2] * 0.5, d);
+  }
+  const heightProfile = 0.65 + 0.35 * Math.pow(clamp(y, 0, 25) / 10, 0.25);
+  const speed = Math.max(0.02, baseSpeed * gust * shelter * Math.min(heightProfile, 1.15));
+  out.x = wd.x * speed;
+  out.z = wd.z * speed;
+  out.speed = speed;
+  return out;
+}
+
 export function isOnIsland2Road(worldX: number, worldZ: number, margin = 0): boolean {
   if (distToPolyline(worldX, worldZ, VILLAGE_ROADS.i2BridgeToHouse) < 0.78 + margin) return true;
   if (distToPolyline(worldX, worldZ, VILLAGE_ROADS.i2HouseToWaterfall) < 0.58 + margin) return true;
@@ -418,6 +467,8 @@ export interface Atmo {
   lightColor: THREE.Color;
   lightIntensity: number;
   sunElev: number;
+  /** Sun elevation rate (rad/hour) through the anchor lerp; sign = morning/evening. */
+  sunElevRate: number;
   daylight: number;
 }
 
@@ -454,6 +505,7 @@ export function createAtmo(): Atmo {
     lightColor: new THREE.Color(),
     lightIntensity: 1,
     sunElev: 0.5,
+    sunElevRate: 0,
     daylight: 1,
   };
 }
@@ -495,6 +547,7 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
   out.waterShallow.copy(A.waterShallow).lerp(B.waterShallow, k);
 
   const sunElev = lerp(A.sunElev, B.sunElev, k);
+  out.sunElevRate = (B.sunElev - A.sunElev) / Math.max(0.01, SEQ[i + 1].h - SEQ[i].h);
   const sunAz = lerp(A.sunAz, B.sunAz, k);
   const moonElev = lerp(A.moonElev, B.moonElev, k);
   const moonAz = lerp(A.moonAz, B.moonAz, k);
@@ -565,8 +618,103 @@ export function evaluateAtmosphere(hour: number, w: WeatherVec, winter: number, 
     out.lightIntensity = out.moonIntensity;
     _front.copy(out.moonDir);
   }
-  // The visible disc lives in the sky dome ahead of the island, but for the
-  // health of the planting we swing the key light around to the front-right
-  // so the side facing the viewer is richly lit.
-  out.lightDir.set(_front.x * 0.7 + 0.18, Math.max(0.42, _front.y), 0.62).normalize();
+  // T2: the visible disc direction IS the key-light direction (sun by day,
+  // moon by night) — sky disc, water glitter and the directional light can
+  // no longer disagree. The 0.05 elevation floor only prevents under-lighting
+  // during the twilight crossover when the winning body's elevation passes 0.
+  out.lightDir.copy(_front);
+  out.lightDir.y = Math.max(0.05, out.lightDir.y);
+  out.lightDir.normalize();
+}
+
+/* ------------------------------------------------------------------ */
+/*  Shared uniforms (Appendix A task T2): one engine-owned uniform set */
+/*  spread into the sky/water ShaderMaterials and injected into the    */
+/*  terrain/pavilion/estate MeshStandardMaterials, so sun/moon/wind/   */
+/*  light-cycle/climate have a single source of truth. Updated once    */
+/*  per sim tick by the engine; derived purely from Atmo + time +      */
+/*  wetness/winter, so snapshots need no extra state for it.           */
+/* ------------------------------------------------------------------ */
+
+export interface SharedUniforms {
+  /** (dawn, day, dusk, night) weights 0..1, derived from sun elevation + rate. */
+  uLightCycle: { value: THREE.Vector4 };
+  /** (rain, wetness, winter) 0..1. */
+  uClimate: { value: THREE.Vector3 };
+  uSunDir: { value: THREE.Vector3 };
+  uMoonDir: { value: THREE.Vector3 };
+  uWindDir: { value: THREE.Vector2 };
+  uWindSpeed: { value: number };
+  /** Sim seconds (sky uses it as its uTime). */
+  uPhase: { value: number };
+}
+
+export function createSharedUniforms(): SharedUniforms {
+  return {
+    uLightCycle: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uClimate: { value: new THREE.Vector3(0, 0, 0) },
+    uSunDir: { value: new THREE.Vector3(0, 0.2, -1).normalize() },
+    uMoonDir: { value: new THREE.Vector3(0, 0.4, -1).normalize() },
+    uWindDir: { value: new THREE.Vector2(1, 0) },
+    uWindSpeed: { value: 1 },
+    uPhase: { value: 0 },
+  };
+}
+
+export function updateSharedUniforms(
+  u: SharedUniforms,
+  atmo: Atmo,
+  time: number,
+  wetness: number,
+  winter: number
+): void {
+  const twilight = clamp(1 - Math.abs(atmo.sunElev) / 0.24, 0, 1);
+  const dawn = clamp(atmo.sunElevRate * 5, 0, 1) * twilight;
+  const dusk = clamp(-atmo.sunElevRate * 5, 0, 1) * twilight;
+  const day = clamp(atmo.daylight, 0, 1);
+  const night = clamp(1 - day - dawn - dusk, 0, 1);
+  u.uLightCycle.value.set(dawn, day, dusk, night);
+  u.uClimate.value.set(clamp(atmo.rain, 0, 1), clamp(wetness, 0, 1), clamp(winter, 0, 1));
+  u.uSunDir.value.copy(atmo.sunDir);
+  u.uMoonDir.value.copy(atmo.moonDir);
+  const wd = windDirection(time);
+  u.uWindDir.value.set(wd.x, wd.z);
+  u.uWindSpeed.value = atmo.wind;
+  u.uPhase.value = time;
+}
+
+/**
+ * Register the shared uniforms on a MeshStandardMaterial (chains any
+ * existing onBeforeCompile, e.g. estate sway injectors). The fragment
+ * hook is deliberately small: up-facing snow dusting in winter and
+ * rain-wet darkening, both driven by uClimate so every standard surface
+ * answers the same weather. T4/T8 will build height-aware detail here.
+ */
+export function injectSharedUniforms(mat: THREE.Material, shared: SharedUniforms): void {
+  const m = mat as THREE.MeshStandardMaterial;
+  if (!m || m.isMeshStandardMaterial !== true) return;
+  const prev = m.onBeforeCompile.bind(m);
+  const prevKey = m.customProgramCacheKey();
+  m.onBeforeCompile = (shader, renderer) => {
+    prev(shader, renderer);
+    shader.uniforms.uClimate = shared.uClimate;
+    shader.uniforms.uLightCycle = shared.uLightCycle;
+    // three may invoke onBeforeCompile more than once for one material
+    // (program variants); guard so declarations are never duplicated.
+    if (!shader.fragmentShader.includes("uniform vec3 uClimate;")) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nuniform vec3 uClimate;\nuniform vec4 uLightCycle;")
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+  {
+    vec3 sharedWorldNormal = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    float sharedSnowUp = smoothstep(0.55, 0.85, sharedWorldNormal.y) * clamp(uClimate.z, 0.0, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.93, 0.97), sharedSnowUp * 0.30);
+    diffuseColor.rgb *= 1.0 - clamp(uClimate.x, 0.0, 1.0) * clamp(uClimate.y, 0.0, 1.0) * 0.22;
+  }`
+        );
+    }
+  };
+  m.customProgramCacheKey = () => `sharedClimate|${prevKey}`;
 }

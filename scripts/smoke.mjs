@@ -12,6 +12,7 @@
  *    elbow bend → 0 at full reach, > 0.8 rad at half reach)
  */
 import { clamp, smoothstep, mulberry32, Rng } from "../src/garden/utils.ts";
+import { SpatialHash, shouldPerceive } from "../src/garden/spatial.ts";
 
 let pass = 0;
 let fail = 0;
@@ -133,6 +134,40 @@ ok(near(smoothstep(0.75, 0.15, 0.15), 1) && near(smoothstep(0.75, 0.15, 0.75), 0
   const p2 = new Rng(5);
   p2.fork("x");
   ok(p2.next() === first, "fork does not advance parent");
+}
+
+/* SpatialHash perception index (Part 6 P1) */
+{
+  const h = new SpatialHash(2);
+  h.insert(0, 0, 0, 0);
+  h.insert(1, 1, 0, 0);
+  h.insert(2, 10, 5, 10);
+  h.insert(3, 0.5, 9, 0.2);
+  const near2 = h.queryRadius(0, 0, 0, 1.6).sort();
+  ok(JSON.stringify(near2) === "[0,1]", "queryRadius (3D) finds only in-range ids");
+  // XZ query ignores height: id 3 (y=9) is within XZ range of origin.
+  const xz = h.queryXZRadius(0, 0, 1.6).sort();
+  ok(JSON.stringify(xz) === "[0,1,3]", "queryXZRadius ignores y");
+  ok(h.nearestXZ(9, 9, 5) === 2, "nearestXZ finds closest within maxR");
+  ok(h.nearestXZ(50, 50, 5) === -1, "nearestXZ returns -1 when nothing within maxR");
+  // Cell-boundary crossing: point just across a cell edge still found.
+  h.clear();
+  h.insert(7, 1.99, 0, 0);
+  ok(h.queryRadius(2.01, 0, 0, 0.5).includes(7), "query spans cell boundaries");
+  ok(h.size === 1, "clear() empties then insert repopulates");
+  h.clear();
+  ok(h.size === 0 && h.queryRadius(0, 0, 0, 5).length === 0, "clear() empties the hash");
+
+  // Staggered perception gate: period 4, four agents hit distinct steps.
+  const hits = new Set();
+  let staggered = true;
+  for (let a = 0; a < 4; a++) {
+    let count = 0;
+    for (let s = 0; s < 8; s++) if (shouldPerceive(s, a, 4)) { count++; hits.add(s % 4); }
+    if (count !== 2) staggered = false;
+  }
+  ok(staggered && hits.size === 4, "shouldPerceive staggers agents across the period");
+  ok(shouldPerceive(3, 0, 1) === true, "shouldPerceive period 1 always true");
 }
 
 console.log(`\nsmoke: ${pass} passed, ${fail} failed`);

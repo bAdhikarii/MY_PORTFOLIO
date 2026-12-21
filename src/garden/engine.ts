@@ -7,6 +7,9 @@ import {
   evaluateAtmosphere,
   targetWeather,
   windDirection,
+  createSharedUniforms,
+  updateSharedUniforms,
+  injectSharedUniforms,
   type WeatherName,
   type QualityName,
   type WeatherVec,
@@ -27,7 +30,9 @@ import { createLilies } from "./lilies";
 import { createWorldLife } from "./worldLife";
 import { createDrift } from "./drift";
 import { SimEventQueue, type SimCtx, type SimSystem } from "./sim";
-import { Foreground } from "./foreground";
+import { isSimSnapshot, type SimSnapshot } from "./snapshot";
+import { envFields } from "./envFields";
+import { createForeground3D } from "./foreground";
 
 export interface AmbienceInfo {
   /** 0 (day) … 1 (deep night), derived from atmo.daylight. */
@@ -61,7 +66,6 @@ export interface GardenCallbacks {
 }
 
 export interface GardenOptions {
-  fgCanvas: HTMLCanvasElement | null;
   quality: QualityName;
   hour: number;
   weather: WeatherName;
@@ -83,6 +87,10 @@ export interface GardenHandle {
   regrow: () => void;
   /** Trigger the keeper's greeting (same as clicking him or pressing E). */
   greet: () => void;
+  /** Capture the full sim state (clock, fields, agents) as serializable JSON-able data. */
+  snapshot: () => SimSnapshot;
+  /** Restore a captured snapshot. Returns false (no-op) for malformed input. */
+  restore: (s: SimSnapshot) => boolean;
   /** Simulation speed multiplier (1 = real time; 0 freezes stepping). */
   setTimeScale: (scale: number) => void;
   setPaused: (paused: boolean) => void;
@@ -101,7 +109,13 @@ interface CamState {
 
 // Tilt values sit just under half the vertical field of view (15 deg = 0.262 rad),
 // so the top of the frame reaches a thin band of sky above the lake horizon.
-const HOME: CamState = { yaw: 0, tilt: 0.222, zoom: 1, focus: 0, house: 0 };
+// T5 hero composition: the opening/reset view frames Island 1 (pavilion +
+// hero pine) diagonally at ~60% width with open-water negative space at the
+// right/top; the estate island sits at/outside the right edge (orbit or the
+// house view reveals it). focus 0.45 (< 0.5) keeps the pavilion-toggle
+// semantics and avoids the focus auto-drift; zoom 0.9 stays under clampZoom's
+// focus-drop threshold (0.92) — zooming out past it unfolds to the twin view.
+const HOME: CamState = { yaw: 0.42, tilt: 0.222, zoom: 0.9, focus: 0.45, house: 0 };
 const CLOSE: CamState = { yaw: 0.132, tilt: 0.205, zoom: 0.423, focus: 1, house: 0 };
 const HOUSE_VIEW: CamState = { yaw: 0.07, tilt: 0.232, zoom: 0.92, focus: 0, house: 1 };
 
@@ -236,11 +250,29 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(drift.group);
   const eaveAll = [...pavilion.eaveCorners, ...estate.eaveCorners];
 
-  const sky = createSky();
+  // T2 shared uniforms: one engine-owned set spread into sky + water and
+  // injected into terrain/pavilion/estate standard materials (below).
+  const sharedUniforms = createSharedUniforms();
+  const sky = createSky(sharedUniforms);
   scene.add(sky.mesh);
 
-  const water = new Water(sky.uniforms);
+  const water = new Water(sky.uniforms, sharedUniforms);
   scene.add(water.mesh);
+
+  // T2: register shared climate/light uniforms on the three standard-material
+  // groups (unique materials only; the helper chains existing sway injectors
+  // and ignores non-standard materials). Runs before the first render.
+  {
+    const sharedMats = new Set<THREE.Material>();
+    for (const g of [terrain.group, pavilion.group, estate.group]) {
+      g.traverse((o: any) => {
+        if (o.isMesh && o.material) {
+          (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm: any) => sharedMats.add(mm));
+        }
+      });
+    }
+    for (const mm of sharedMats) injectSharedUniforms(mm, sharedUniforms);
+  }
 
   // invisible click target around the old tree's trunk
   const treeProxy = new THREE.Mesh(
@@ -308,7 +340,10 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     worldLife.herbWorld.z
   );
 
-  const foreground = opts.fgCanvas ? new Foreground(opts.fgCanvas, coarse) : null;
+  // T5: foreground framing is now real camera-parented geometry on layer 2
+  // (camera must join the scene graph for its children to render).
+  scene.add(camera);
+  const foreground = createForeground3D(camera, coarse);
 
   /* --------------------------- atmosphere state ----------------------- */
   const atmo: Atmo = createAtmo();
@@ -340,6 +375,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   const _camDir = new THREE.Vector3();
   let wetness = 0;
   let litterLevel = 0; // composted leaf-litter amount 0..1 (autumn → spring)
+  let fieldsAcc = 0; // EnvFields step accumulator (~2 Hz)
   let rainAcc = 0;
   const rainRng = opts.seed !== undefined ? masterRng.fork("rain") : new Rng(9182);
   const foamColor = new THREE.Color();
@@ -378,7 +414,6 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     camera.updateProjectionMatrix();
     const rScale = quality === "standard" ? 0.38 : quality === "high" ? 0.55 : 0.8;
     water.setSize(Math.round(w * pixelRatio), Math.round(h * pixelRatio), rScale);
-    foreground?.resize(w, h);
   }
 
   function ensureShadowQuality() {
@@ -412,11 +447,12 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     clampZoom();
   }
   function resetView() {
-    camGoal.focus = 0;
-    camGoal.house = 0;
+    // T5: reset returns to the hero HOME framing (nearest equivalent yaw).
+    camGoal.focus = HOME.focus;
+    camGoal.house = HOME.house;
     camGoal.tilt = HOME.tilt;
     camGoal.zoom = HOME.zoom;
-    camGoal.yaw = Math.round(camCur.yaw / TAU) * TAU;
+    camGoal.yaw = Math.round(camCur.yaw / TAU) * TAU + HOME.yaw;
   }
   function toggleFocus(force?: boolean) {
     const want = force ?? camGoal.focus < 0.5;
@@ -1021,6 +1057,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       bridgeLanternPos: worldLife.bridgeLanternWorld,
       waterfallPos: estate.waterfallWorld,
       waterfallFlow: estate.waterfallFlow,
+      ice: envFields.iceCoverage(),
     });
 
     const lightKey = `${atmo.lightDir.x.toFixed(4)},${atmo.lightDir.y.toFixed(4)},${atmo.lightDir.z.toFixed(4)}`;
@@ -1055,7 +1092,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   };
   const systems: SimSystem[] = [
     { id: "pavilion", step: (c) => pavilion.update(c.time, c.lantern, c.wind, c.lanternBoost.pavilion) },
-    { id: "terrain", step: (c) => terrain.update(c.time, c.seasonW, c.winter, c.litter) },
+    { id: "terrain", step: (c) => terrain.update(c.time, c.seasonW, c.winter, c.litter, envFields.avgMoisture()) },
     { id: "flora", step: (c) => flora.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
     { id: "blooms", step: (c) => blooms.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
     { id: "lilies", step: (c) => lilies.update(c.time, c.seasonW, c.wind, c.growth, c.daylight) },
@@ -1063,7 +1100,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     {
       id: "estate",
       step: (c) =>
-        estate.update(c.time, c.seasonW, c.lantern, c.wind, c.wetness, c.growth, worldLife.wakeStates[0], c.lanternBoost.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, c.daylight, c.litter),
+        estate.update(c.time, c.seasonW, c.lantern, c.wind, c.wetness, c.growth, worldLife.wakeStates[0], c.lanternBoost.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, c.daylight, c.litter, envFields.avgMoisture()),
     },
     {
       id: "worldLife",
@@ -1148,7 +1185,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
         }
       },
     },
-    { id: "foreground", step: (c) => foreground?.update(c.time, pointerNX, pointerNY) },
+    { id: "foreground", step: (c) => foreground.update(c.time, pointerNX, pointerNY) },
   ];
 
   function update(dt: number) {
@@ -1193,7 +1230,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     // every floater below rides the actual shader swell.
     {
       const wd = windDirection(time);
-      setWaveField(time, atmo.wind, atmo.rain, wd.x, wd.z);
+      setWaveField(time, atmo.wind, atmo.rain, wd.x, wd.z, envFields.level);
     }
     applyAtmosphere();
 
@@ -1215,7 +1252,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       litterLevel += (litterTarget - litterLevel) * (1 - Math.exp(-dt * 0.25));
       if (seasonW[0] > 0.5) litterLevel *= Math.exp(-dt * 0.01);
     }
-    const growthEff = clamp(growth + litterLevel * 0.22 * seasonW[0], 0, 1.12);
+    const growthEff = clamp(growth + litterLevel * 0.22 * seasonW[0] + envFields.avgMoisture() * 0.08 * seasonW[0], 0, 1.12);
 
     updateCamera(dt);
 
@@ -1227,6 +1264,14 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const snowAmt = precip * frozen;
     const rainAmt = precip * (1 - frozen);
     const night = clamp(1 - atmo.daylight, 0, 1);
+
+    // EnvFields step (~2 Hz): soil moisture, water temperature/ice, lake level.
+    fieldsAcc += dt;
+    if (fieldsAcc >= 0.5) {
+      envFields.step(fieldsAcc, { rain: rainAmt, snow: snowAmt, wind: atmo.wind, winter, daylight: atmo.daylight, seasonW });
+      fieldsAcc = 0;
+    }
+    water.mesh.position.y = envFields.level;
 
     // Engine-driven ambience for the soundscape (~3×/s): follows the simulated
     // day/night, wind, rain and season instead of UI presets.
@@ -1268,6 +1313,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const effectiveWet = wetness * (1 - frozen);
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
+    // T2: refresh the shared uniform set (sun/moon/wind/light-cycle/climate)
+    // once per tick, before systems step — derived state, not snapshotted.
+    updateSharedUniforms(sharedUniforms, atmo, time, effectiveWet, winter);
     // Fill the shared step context and run the registry in authored order.
     ctx.time = time;
     ctx.dt = dt;
@@ -1300,10 +1348,12 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     sky.mesh.visible = false;
     rain.group.visible = false;
     fauna.motes.visible = false;
+    foreground.group.visible = false;
     water.renderReflection(renderer, scene, camera);
     sky.mesh.visible = true;
     rain.group.visible = true;
     fauna.motes.visible = true;
+    foreground.group.visible = true;
     renderer.setRenderTarget(null);
     renderer.render(scene, camera);
   }
@@ -1400,6 +1450,50 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     greet() {
       simEvents.push({ kind: "greet" });
     },
+    snapshot(): SimSnapshot {
+      return {
+        version: 1,
+        time,
+        hourCur,
+        hourGoal,
+        weatherName,
+        seasonTarget: [...seasonTarget],
+        seasonW: [...seasonW],
+        weatherCur: { ...weatherCur },
+        wetness,
+        growth,
+        litterLevel,
+        fieldsAcc,
+        envFields: envFields.getState(),
+        fauna: fauna.snapshot(),
+        birds: birds.snapshot(),
+        worldLife: worldLife.snapshot(),
+      };
+    },
+    restore(s: SimSnapshot): boolean {
+      if (!isSimSnapshot(s)) return false;
+      time = s.time;
+      hourCur = s.hourCur;
+      hourGoal = s.hourGoal;
+      weatherName = s.weatherName as WeatherName;
+      seasonTarget = [...s.seasonTarget];
+      for (let i = 0; i < 4; i++) seasonW[i] = s.seasonW[i];
+      weatherCur = { ...s.weatherCur };
+      wetness = s.wetness;
+      growth = s.growth;
+      litterLevel = s.litterLevel;
+      fieldsAcc = s.fieldsAcc;
+      envFields.setState(s.envFields);
+      fauna.restoreSnapshot(s.fauna);
+      birds.restoreSnapshot(s.birds);
+      worldLife.restoreSnapshot(s.worldLife);
+      // Drop any queued events + accumulated step time so the restore is
+      // clean (no stale backlog fires into the rewound state).
+      simEvents.clear();
+      simAcc = 0;
+      lastNow = performance.now() / 1000;
+      return true;
+    },
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
@@ -1416,6 +1510,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       water.dispose();
       sky.dispose();
       birds.dispose();
+      foreground.dispose();
       rain.dispose();
       scene.traverse((o: any) => {
         if (o.geometry) o.geometry.dispose?.();

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ESTATE, ISLAND, PAVILION } from "./config";
+import { ESTATE, ISLAND, PAVILION, type SharedUniforms } from "./config";
 import { clamp } from "./utils";
 import { SKY_DECLS, SKY_FN, type SkyUniforms } from "./sky";
 
@@ -63,6 +63,8 @@ export interface WaterEnv {
   waterfallPos?: THREE.Vector3;
   /** Waterfall flow 0..~1.5 (scales plunge-pool foam/churn; ~0 when frozen/dry). */
   waterfallFlow?: number;
+  /** Lake ice coverage 0..1 (EnvFields) — freezes the surface from the shores. */
+  ice?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -76,14 +78,17 @@ let wfWind = 1;
 let wfRain = 0;
 let wfDx = 0.357;
 let wfDz = 0.934;
+/** Current lake level (m) from EnvFields — added into every waveHeightAt sample. */
+export let lakeLevelNow = 0;
 
 /** Engine calls once per frame after evaluateAtmosphere (mirrors uWind/uRain/uWindDir). */
-export function setWaveField(time: number, wind: number, rain: number, dirX: number, dirZ: number): void {
+export function setWaveField(time: number, wind: number, rain: number, dirX: number, dirZ: number, lakeLevel = 0): void {
   wfTime = time;
   wfWind = wind;
   wfRain = rain;
   wfDx = dirX;
   wfDz = dirZ;
+  lakeLevelNow = lakeLevel;
 }
 
 // Mean of exp(sin(ph) - 1) over one period = e^-1 · I0(1) → lets the sampler
@@ -134,7 +139,7 @@ export function waveHeightAt(x: number, z: number): number {
     h += a * Math.exp(Math.sin(ph) - 1.0);
     mean += a * WAVE_MEAN_E;
   }
-  return (h - mean) * chop;
+  return (h - mean) * chop + lakeLevelNow;
 }
 
 export interface BuoySample {
@@ -219,6 +224,7 @@ uniform vec3 uDockLanternPos;
 uniform vec3 uBridgeLanternPos;
 uniform vec3 uWaterfallPos;
 uniform float uWaterfallFlow;
+uniform float uIce;
 uniform vec4 uRipples[8];
 uniform vec4 uKoi[10];
 uniform vec4 uBoats[4];
@@ -841,6 +847,13 @@ void main() {
   float contactAO = 1.0 - (1.0 - smoothstep(-0.01, 0.055, shoreDist)) * 0.32;
   col *= contactAO;
 
+  /* ---- lake ice (EnvFields): freezes from the shores inward, matte pale ---- */
+  if (uIce > 0.001) {
+    float iceF = uIce * (1.0 - smoothstep(0.12, 0.85, shoreDist)) * 0.92;
+    vec3 iceCol = vec3(0.78, 0.85, 0.92) * (0.55 + 0.45 * uDaylight);
+    col = mix(col, iceCol, clamp(iceF, 0.0, 1.0));
+  }
+
   /* ---- aerial-perspective fog ---- */
   float fogF = 1.0 - exp(-pow(uFogDensity * camDist, 2.0));
   // Far water must dissolve into the sky colour along its own view ray —
@@ -859,6 +872,7 @@ void main() {
 
   float alpha = mix(0.48, 0.995, smoothstep(0.05, 0.5, max(0.0, shoreDist)));
   alpha = mix(alpha, 1.0, max(fresnel * 0.35, fogF));
+  alpha = max(alpha, uIce * (1.0 - smoothstep(0.12, 0.85, shoreDist)) * 0.95);
 
   gl_FragColor = vec4(max(col, vec3(0.0)), clamp(alpha, 0.0, 1.0));
   #include <tonemapping_fragment>
@@ -893,7 +907,7 @@ export class Water {
 
   private fallbackTex: THREE.DataTexture;
 
-  constructor(skyUniforms: SkyUniforms) {
+  constructor(skyUniforms: SkyUniforms, shared?: SharedUniforms) {
     // Open-ocean horizon: the plane runs past the camera's far plane and
     // fogs fully into the sky-horizon colour, so water meets sky seamlessly.
     const geometry = new THREE.PlaneGeometry(10000, 10000, 1, 1);
@@ -912,7 +926,9 @@ export class Water {
         uFogDensity: { value: 0.001 },
         uReflectivity: { value: 0.5 },
         uWind: { value: 1 },
-        uWindDir: { value: new THREE.Vector2(0.357, 0.934) },
+        // T2: shared wind-direction object when the engine provides one
+        // (sun/moon/time already arrive shared via the sky uniforms spread).
+        uWindDir: shared ? shared.uWindDir : { value: new THREE.Vector2(0.357, 0.934) },
         uRain: { value: 0 },
         uMist: { value: 0 },
         uSunPower: { value: 1 },
@@ -929,6 +945,7 @@ export class Water {
         uBridgeLanternPos: { value: new THREE.Vector3(14.0, 3.2, -4.1) },
         uWaterfallPos: { value: new THREE.Vector3(ESTATE.x + 12.0, 0.0, ESTATE.z + 0.9) },
         uWaterfallFlow: { value: 1 },
+        uIce: { value: 0 },
         uRipples: { value: this.ripples },
         uKoi: { value: this.koiStates },
         uBoats: { value: this.boatStates },
@@ -1019,6 +1036,7 @@ export class Water {
     if (env.bridgeLanternPos) u.uBridgeLanternPos.value.copy(env.bridgeLanternPos);
     if (env.waterfallPos) u.uWaterfallPos.value.copy(env.waterfallPos);
     if (env.waterfallFlow !== undefined) u.uWaterfallFlow.value = env.waterfallFlow;
+    if (env.ice !== undefined) u.uIce.value = env.ice;
   }
 
   /** Renders the mirrored scene into the reflection target. */

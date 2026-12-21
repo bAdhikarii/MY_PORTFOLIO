@@ -172,7 +172,6 @@ export default function App() {
 
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const fgRef = useRef<HTMLCanvasElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
   const handleRef = useRef<GardenHandle | null>(null);
   const restTimer = useRef<number | null>(null);
@@ -245,7 +244,6 @@ export default function App() {
     let handle: GardenHandle | null = null;
     try {
       handle = createGarden(canvas, {
-        fgCanvas: fgRef.current,
         quality: INIT.quality,
         hour: hourFor(INIT.clock),
         weather: INIT.weather,
@@ -312,6 +310,8 @@ export default function App() {
       greet: () => handleRef.current?.greet?.(),
       setTimeScale: (s) => handleRef.current?.setTimeScale(s as number),
       capture: () => handleRef.current?.capture(),
+      snapshot: () => handleRef.current?.snapshot(),
+      restore: (s) => handleRef.current?.restore(s as never),
     };
     window.__STAGE__ = {
       sceneId: "isle-of-reverie",
@@ -549,7 +549,6 @@ export default function App() {
   return (
     <div ref={rootRef} className={classes} lang="en">
       <canvas ref={canvasRef} id="garden" aria-label={t.canvasLabel} tabIndex={0} />
-      <canvas ref={fgRef} className="fg-layer" aria-hidden="true" />
       <div className="vignette" aria-hidden="true" />
       {hintVisible && hudVisible && (
         <div className="hint" role="note">

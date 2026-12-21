@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { ESTATE, PAVILION, VILLAGE_ROADS, windDirection } from "./config";
+import { envFields } from "./envFields";
+import { ESTATE, PAVILION, VILLAGE_ROADS, sampleWind, type WindSample } from "./config";
 import { TAU, clamp, lerp, makeTexture, smoothstep, softCircleTexture } from "./utils";
 import { estateHeight } from "./estate";
 import { getTexturePack } from "./textures";
@@ -1270,6 +1271,7 @@ export function createKeeper(): KeeperApi {
   let sampanSpeed = 0.55;
   let prevBoatHeading = boat.heading;
   const _boatBuoy: BuoySample = { heave: 0, slopeFwd: 0, slopeRight: 0 };
+  const _boatWind: WindSample = { x: 0, z: 0, speed: 0 };
   // Latest frame's environment for boat physics (wind + obstacle state).
   let envWind = 1;
   let envSkiff: THREE.Vector4 | undefined;
@@ -1364,14 +1366,13 @@ export function createKeeper(): KeeperApi {
     boat.vx = nfx * vFwd + nrx * vLat;
     boat.vz = nfz * vFwd + nrz * vLat;
 
-    // Gentle open-water wind drift: a small steady push downwind (the keel
-    // resists sideways slip, so the hull mostly drifts slowly along the wind
-    // when the oars are resting — the "drift & fish" state visibly drifts).
+    // Gentle open-water wind drift: sampled from the spatial wind field at the
+    // hull (gusts + sheltering included), so the boat visibly drifts with the
+    // local air when the oars rest — the "drift & fish" state drifts naturally.
     {
-      const wd = windDirection(envTimeNow);
-      const windAcc = 0.055 * envWind;
-      boat.vx += wd.x * windAcc * safeDt;
-      boat.vz += wd.z * windAcc * safeDt;
+      sampleWind(boat.x, boat.z, 1.2, envTimeNow, envWind, _boatWind);
+      boat.vx += _boatWind.x * 0.055 * safeDt;
+      boat.vz += _boatWind.z * 0.055 * safeDt;
     }
 
     boat.x += boat.vx * safeDt;
@@ -2067,9 +2068,10 @@ export function createKeeper(): KeeperApi {
     // Buoyancy from the shared CPU wave field (same swell the water shader draws):
     // 4-point hull sampling → heave + pitch/roll from the real local surface slope.
     sampleBuoyancy(boat.x, boat.z, Math.sin(boat.heading), Math.cos(boat.heading), 1.9, 0.55, _boatBuoy);
-    const boatBobY = 0.035 + clamp(_boatBuoy.heave, -0.09, 0.14) * 0.9;
-    const waveRoll = clamp(Math.atan(_boatBuoy.slopeRight) * 0.8, -0.095, 0.095);
-    const wavePitch = -clamp(Math.atan(_boatBuoy.slopeFwd) * 0.65, -0.055, 0.055);
+    const boatIce = envFields.iceAt(boat.x, boat.z);
+    const boatBobY = 0.035 + clamp(_boatBuoy.heave, -0.09, 0.14) * 0.9 * (1 - boatIce * 0.85);
+    const waveRoll = clamp(Math.atan(_boatBuoy.slopeRight) * 0.8, -0.095, 0.095) * (1 - boatIce * 0.8);
+    const wavePitch = -clamp(Math.atan(_boatBuoy.slopeFwd) * 0.65, -0.055, 0.055) * (1 - boatIce * 0.8);
 
     // Sync sampan transform from REAL physics state (not hardcoded ellipse or lerp!)
     const isAtBoat =
