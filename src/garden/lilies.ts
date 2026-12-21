@@ -20,7 +20,7 @@ const RZ = ISLAND.rz;
 
 export interface LiliesApi {
   group: THREE.Group;
-  update: (time: number, seasonW: number[], wind: number, growth: number) => void;
+  update: (time: number, seasonW: number[], wind: number, growth: number, daylight?: number) => void;
 }
 
 interface PadRec {
@@ -240,8 +240,9 @@ export function createLilies(detail = 1): LiliesApi {
 
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
+  let lastDaylight = 1;
 
-  function paint(seasonW: number[], growth: number, winter: number) {
+  function paint(seasonW: number[], growth: number, winter: number, daylight = 1) {
     const flowerAmt =
       (seasonW[0] * 1.0 + seasonW[1] * 0.95 + seasonW[2] * 0.45) *
       smoothstep(0.2, 0.85, growth);
@@ -270,12 +271,14 @@ export function createLilies(detail = 1): LiliesApi {
       if (f < 0.004) f = 0;
       gates[i] = f;
     }
+    // Night closing: petals draw inward and the cup narrows into a bud.
+    const close = 1 - smoothstep(0.03, 0.4, daylight);
     for (let k = 0; k < insts.length; k++) {
       const it = insts[k];
       const f = gates[it.fi];
       const l = lotuses[it.fi];
-      _pos.set(l.x + it.ox * f, it.yb + it.oy * f, l.z + it.oz * f);
-      _sc.set(it.sx * f, it.sy * f, it.sz * f);
+      _pos.set(l.x + it.ox * f * (1 - close * 0.7), it.yb + it.oy * f * (1 + close * 0.3), l.z + it.oz * f * (1 - close * 0.7));
+      _sc.set(it.sx * f * (1 - close * 0.4), it.sy * f * (1 + close * 0.15), it.sz * f * (1 - close * 0.4));
       _m4.compose(_pos, it.q, _sc);
       bloomMesh.setMatrixAt(k, _m4);
       if (winter > 0.01) {
@@ -292,14 +295,15 @@ export function createLilies(detail = 1): LiliesApi {
   const _tiltQ = new THREE.Quaternion();
   const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
   const _euler = new THREE.Euler();
-  function update(time: number, seasonW: number[], wind: number, growth: number) {
+  function update(time: number, seasonW: number[], wind: number, growth: number, daylight = 1) {
     const winter = seasonW[3];
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);
-    if (d > 0.002 || Math.abs(growth - lastGrowth) > 0.003) {
+    if (d > 0.002 || Math.abs(growth - lastGrowth) > 0.003 || Math.abs(daylight - lastDaylight) > 0.03) {
       lastW = seasonW.slice();
       lastGrowth = growth;
-      paint(seasonW, growth, winter);
+      lastDaylight = daylight;
+      paint(seasonW, growth, winter, daylight);
     }
     // Bob on the swell, lean and drift a little with the shared wind.
     // Compose fresh from base pad data every frame (pure f(time)): the old

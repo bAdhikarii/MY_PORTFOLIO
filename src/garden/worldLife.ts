@@ -56,7 +56,8 @@ export interface WorldLifeApi {
     wetness: number,
     daylight: number,
     cameraPos: THREE.Vector3,
-    skiffState?: THREE.Vector4
+    skiffState?: THREE.Vector4,
+    koiStates?: THREE.Vector4[]
   ) => void;
 }
 
@@ -275,7 +276,11 @@ function buildSwan() {
 
 export function createWorldLife(
   detail = 1,
-  opts?: { onWaterRipple?: (x: number, z: number, strength: number) => void }
+  opts?: {
+    onWaterRipple?: (x: number, z: number, strength: number) => void;
+    /** Fauna bait drop (keeper fishing attracts nearby koi). */
+    attractFish?: (x: number, z: number) => void;
+  }
 ): WorldLifeApi {
   const group = new THREE.Group();
   group.name = "world-life";
@@ -1159,7 +1164,8 @@ export function createWorldLife(
     wetness: number,
     daylight: number,
     cameraPos: THREE.Vector3,
-    skiffState?: THREE.Vector4
+    skiffState?: THREE.Vector4,
+    koiStates?: THREE.Vector4[]
   ) {
     reedTime.value = time;
     reedWind.value = wind;
@@ -1206,6 +1212,8 @@ export function createWorldLife(
       cameraPos,
       skiffState,
       swanStates: wakeStates,
+      koiStates,
+      attractFish: opts?.attractFish,
       onWaterRipple: opts?.onWaterRipple,
     });
     wakeStates[0].copy(keeper.sampanWakeState);
@@ -1233,10 +1241,11 @@ export function createWorldLife(
     const bxS = wakeStates[0].x;
     const bzS = wakeStates[0].y;
     const spook = clamp(spookT / 1.6, 0, 1);
+    // Unified night proxy: daylight (not the lantern level) drives resting/tucking.
     const calmRest =
-      clamp(smoothstep(0.3, 0.85, lantern) + smoothstep(0.25, 0.6, rain), 0, 1) * (1 - spook * 0.85);
+      clamp(smoothstep(0.3, 0.85, 1 - daylight) + smoothstep(0.25, 0.6, rain), 0, 1) * (1 - spook * 0.85);
     swanPhase += dt * (0.095 - calmRest * 0.065 + spook * 0.16);
-    const sleepTuck = smoothstep(0.72, 0.96, lantern) * (1 - spook);
+    const sleepTuck = smoothstep(0.75, 0.15, daylight) * (1 - spook);
     for (let i = 0; i < 2; i++) {
       const th = swanPhase - i * 0.62;
       let cx = lerp(14.5 + Math.cos(th) * 4.4 + Math.sin(th * 2.1) * 1.4, 10.6 + i * 1.05, calmRest);

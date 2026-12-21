@@ -56,6 +56,8 @@ export interface EstateApi {
   chimeWorld: THREE.Vector3;
   boatState: THREE.Vector4; // (worldX, worldZ, sinHeading, cosHeading)
   waterfallWorld: THREE.Vector3;
+  /** Current waterfall flow 0..~1.5 (drives the plunge-pool churn in water.ts). */
+  readonly waterfallFlow: number;
   pokeBoat: () => void;
   /** Pointer brush: bends nearby grass blades away from world (x,z), strength 0..1. */
   setBrush: (x: number, z: number, strength: number) => void;
@@ -73,7 +75,10 @@ export interface EstateApi {
     sampanPos?: THREE.Vector4,
     lanternBoost?: number,
     doorOpen?: number,
-    teaVisible?: number
+    teaVisible?: number,
+    koiStates?: THREE.Vector4[],
+    daylight?: number,
+    litter?: number
   ) => void;
 }
 
@@ -114,6 +119,7 @@ interface FlowerRec {
 const RX = ESTATE.rx;
 const RZ = ESTATE.rz;
 const SNOW = new THREE.Color("#e9eff5");
+const MULCH_E = new THREE.Color("#6b5136");
 const UP = new THREE.Vector3(0, 1, 0);
 
 const EST_STAIR = {
@@ -470,7 +476,14 @@ function curvedRoofSlope(width: number, run: number, rise: number, sign: 1 | -1,
   return g;
 }
 
-export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: number, strength: number) => void }): EstateApi {
+export function createEstate(
+  detail = 1,
+  opts?: {
+    onRipple?: (x: number, z: number, strength: number) => void;
+    /** Egret strike landed on a koi: startle it (fauna.scareAt). */
+    onKoiScare?: (x: number, z: number, strength: number) => void;
+  }
+): EstateApi {
   const root = new THREE.Group();
   root.name = "house-island";
   root.position.set(ESTATE.x, 0, ESTATE.z);
@@ -897,6 +910,10 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
 
   // Animated waterfall ribbon pouring down the south-west (camera-facing) side of the crag
   const wfTime = { value: 0 };
+  const wfFlowU = { value: 1 };
+  const wfFreezeU = { value: 0 };
+  let wfFlow = 1;
+  let wfFreeze = 0;
   const waterfallLocal = new THREE.Vector3(crag.x + 0.98, 0.05, crag.z + 1.32);
   const wfGeo = new THREE.PlaneGeometry(0.95, 2.75, 4, 18);
   const wfPos = wfGeo.attributes.position as THREE.BufferAttribute;
@@ -904,14 +921,18 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     const px = wfPos.getX(i);
     const py = wfPos.getY(i);
     const t = 1 - (py + 1.375) / 2.75; // 0 top, 1 bottom
-    const curveZ = Math.pow(t, 1.55) * 1.15;
-    const widthScale = lerp(0.55, 1.18, t);
+    // Ballistic sheet: stays close to the rock at the lip, then flings outward.
+    const curveZ = Math.pow(t, 2.0) * 1.35;
+    // Continuity: as the fall accelerates it THINS (was widening 0.55→1.18).
+    const widthScale = lerp(1.12, 0.62, t);
     wfPos.setXYZ(i, px * widthScale, py + 1.38, curveZ);
   }
   wfGeo.computeVertexNormals();
   const wfMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: wfTime,
+      uFlow: wfFlowU,
+      uFreeze: wfFreezeU,
       uColor: { value: new THREE.Color("#dcecf7") },
       uFoam: { value: new THREE.Color("#f4fbff") },
     },
@@ -925,6 +946,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform float uTime;
+      uniform float uFlow;
+      uniform float uFreeze;
       uniform vec3 uColor;
       uniform vec3 uFoam;
       varying vec2 vUv;
@@ -934,15 +957,23 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
         return mix(mix(hash(i), hash(i+vec2(1,0)), u.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), u.x), u.y);
       }
       void main() {
-        float yFlow = vUv.y + uTime * 1.45;
+        float fall = 1.0 - vUv.y; // 0 at the lip, 1 at the plunge pool
+        float flowT = uTime * (1.0 - uFreeze * 0.92); // frozen sheet barely creeps
+        // Accelerating sheet: pattern speed grows with fall distance (v ~ sqrt(2gh)).
+        float yFlow = vUv.y + flowT * uFlow * (1.15 + fall * 2.3);
+        float yFlow2 = vUv.y + flowT * uFlow * (1.7 + fall * 3.1);
         float streak1 = noise(vec2(vUv.x * 11.0, yFlow * 4.6));
-        float streak2 = noise(vec2(vUv.x * 22.0 + 3.1, (vUv.y + uTime * 2.15) * 7.8));
+        float streak2 = noise(vec2(vUv.x * 22.0 + 3.1, yFlow2 * 7.8));
         float edge = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
         float topFade = smoothstep(1.0, 0.88, vUv.y);
         float botSplash = smoothstep(0.28, 0.0, vUv.y);
         float foam = clamp(streak1 * 0.65 + streak2 * 0.45 + botSplash * 0.55, 0.0, 1.0);
         vec3 col = mix(uColor, uFoam, smoothstep(0.32, 0.82, foam));
-        float alpha = edge * topFade * (0.42 + foam * 0.5);
+        // Frozen: matte ice sheet carrying the same streaks, almost still.
+        vec3 iceCol = mix(uColor * vec3(0.9, 1.02, 1.12), uFoam, 0.35 + 0.4 * streak1);
+        col = mix(col, iceCol, uFreeze);
+        float alpha = edge * topFade * (0.42 + foam * 0.5) * (0.3 + 0.7 * clamp(uFlow, 0.0, 1.4));
+        alpha = mix(alpha, edge * topFade * 0.9, uFreeze);
         gl_FragColor = vec4(col, alpha);
       }
     `,
@@ -2228,7 +2259,7 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
   const willowSummer = new THREE.Color("#6e9c46");
   const willowAutumn = new THREE.Color("#c9a544");
   const willowWinter = new THREE.Color("#8a9486");
-  function paintSeason(seasonW: number[], growth: number) {
+  function paintSeason(seasonW: number[], growth: number, litter = 0) {
     let density = 0;
     let sizeF = 0;
     for (let s = 0; s < 4; s++) {
@@ -2255,6 +2286,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
 
     const cAttr = terrainGeo.attributes.color as THREE.BufferAttribute;
     const arr = cAttr.array as Float32Array;
+    // Landed leaf litter stains the grass toward mulch brown (under the snow).
+    const litterTint = clamp(litter, 0, 1) * 0.42;
     for (let k = 0; k < count; k++) {
       const m = mossMask[k];
       const sh = shade[k];
@@ -2262,6 +2295,10 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
       let g = lerp(baseCol[k * 3 + 1], lerp(gD.g, gL.g, sh), m);
       let b = lerp(baseCol[k * 3 + 2], lerp(gD.b, gL.b, sh), m);
       const sn = m * snowMask[k] * snowAmt;
+      const lt = m * litterTint * (1 - sn);
+      r = lerp(r, MULCH_E.r, lt);
+      g = lerp(g, MULCH_E.g, lt);
+      b = lerp(b, MULCH_E.b, lt);
       arr[k * 3] = lerp(r, SNOW.r, sn);
       arr[k * 3 + 1] = lerp(g, SNOW.g, sn);
       arr[k * 3 + 2] = lerp(b, SNOW.b, sn);
@@ -2274,9 +2311,10 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
         const kk = rm.t[k];
         const up = clamp((rm.ys[k] + 0.8) * 0.45, 0, 1);
         const sn = up * snowAmt * 0.85;
-        rArr[k * 3] = lerp(lerp(gD.r, gL.r, kk), SNOW.r, sn);
-        rArr[k * 3 + 1] = lerp(lerp(gD.g, gL.g, kk), SNOW.g, sn);
-        rArr[k * 3 + 2] = lerp(lerp(gD.b, gL.b, kk), SNOW.b, sn);
+        const ltR = litterTint * 0.8 * (1 - sn);
+        rArr[k * 3] = lerp(lerp(lerp(gD.r, gL.r, kk), MULCH_E.r, ltR), SNOW.r, sn);
+        rArr[k * 3 + 1] = lerp(lerp(lerp(gD.g, gL.g, kk), MULCH_E.g, ltR), SNOW.g, sn);
+        rArr[k * 3 + 2] = lerp(lerp(lerp(gD.b, gL.b, kk), MULCH_E.b, ltR), SNOW.b, sn);
       }
       rm.attr.needsUpdate = true;
     }
@@ -2364,6 +2402,8 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
 
   const boatState = new THREE.Vector4(0, 0, 0, 1);
   let egStrikePrev = 0;
+  let egNextStrikeT = 0;
+  let lastLitterE = 0;
   let lastT = 0;
   let lastRopeT = -1;
 
@@ -2378,8 +2418,12 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     sampanPos?: THREE.Vector4,
     lanternBoost = 0,
     doorOpen = 0,
-    teaVisible = 1
+    teaVisible = 1,
+    koiStates?: THREE.Vector4[],
+    daylight?: number,
+    litter = 0
   ) {
+    const dayF = daylight ?? 1;
     const dt = clamp(time - lastT, 0, 0.05);
     lastT = time;
     estateTime.value = time;
@@ -2391,11 +2435,22 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     estateWindZ.value = wdZ;
     estateBrushStr.value *= Math.exp(-dt * 3);
     wfTime.value = time;
+    // Waterfall flow follows wetness/season; deep winter freezes it to ice.
+    {
+      const wfWinter = seasonW[3];
+      const flowTarget = clamp(0.55 + wetness * 0.85 + (1 - wfWinter) * 0.25, 0.3, 1.5) * (1 - wfWinter * 0.55);
+      wfFlow += (flowTarget - wfFlow) * (1 - Math.exp(-dt * 1.2));
+      const freezeTarget = smoothstep(0.55, 0.85, wfWinter);
+      wfFreeze += (freezeTarget - wfFreeze) * (1 - Math.exp(-dt * 0.5));
+      wfFlowU.value = wfFlow;
+      wfFreezeU.value = wfFreeze;
+    }
 
-    if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002) {
-      paintSeason(seasonW, growth);
+    if (seasonDiff(seasonW, lastSeason) > 0.002 || Math.abs(seasonW[3] - lastWinter) > 0.003 || Math.abs(growth - lastGrowth) > 0.002 || Math.abs(litter - lastLitterE) > 0.03) {
+      paintSeason(seasonW, growth, litter);
       lastSeason = seasonW.slice();
       lastGrowth = growth;
+      lastLitterE = litter;
     }
 
     // Subtle organic hearth flicker on lamps & windows at dusk/night
@@ -2448,15 +2503,23 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     // Steam disappears when the tea drinker leaves the veranda.
     steamMat.opacity = clamp(0.18 + seasonW[3] * 0.18, 0.14, 0.36) * clamp(teaVisible, 0, 1);
 
-    // Waterfall plunge mist
+    // Waterfall plunge mist: ballistic ease-out rise, drift grows with flow,
+    // particle count gated by flow fraction (a trickle mists less than a flood).
     const mAttr = mistGeo.attributes.position as THREE.BufferAttribute;
+    const flowFrac = clamp(wfFlow, 0.08, 1);
+    mistMat.opacity = 0.28 * clamp(wfFlow, 0.15, 1.3) * (1 - wfFreeze * 0.85);
     for (let i = 0; i < mistCount; i++) {
+      if (mistPhase[i] > flowFrac + 0.15) {
+        mAttr.setXYZ(i, 0, -500, 0);
+        continue;
+      }
       const age = (time * 0.28 + mistPhase[i]) % 1;
+      const rise = 1 - Math.exp(-age * 3.2); // fast launch, buoyant settle
       mAttr.setXYZ(
         i,
-        crag.x + 0.75 + Math.sin(i * 2.3 + time * 0.6) * 0.75 * age,
-        0.06 + age * 1.05,
-        crag.z + 1.25 + Math.cos(i * 1.9 + time * 0.5) * 0.7 * age
+        crag.x + 0.75 + Math.sin(i * 2.3 + time * 0.6) * 0.75 * age + wdX * age * age * 0.9 * wind,
+        0.06 + rise * 0.62,
+        crag.z + 1.25 + Math.cos(i * 1.9 + time * 0.5) * 0.7 * age + wdZ * age * age * 0.9 * wind
       );
     }
     mAttr.needsUpdate = true;
@@ -2487,24 +2550,52 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
       lastRopeT = time;
     }
 
-    // Living perched egret: tracks passing sampan, occasional shallow water strike & dusk resting tuck!
+    // Living perched egret: tracks passing sampan, strikes at real koi in the
+    // shallows (with a brief satiation cooldown afterwards) & dusk resting tuck!
     const egWorldX = ESTATE.x - 2.8;
     const egWorldZ = ESTATE.z + 7.2;
+    const egStrikeX = ESTATE.x - 1.95;
+    const egStrikeZ = ESTATE.z + 8.05;
     const dBoatEg = sampanPos ? Math.hypot(sampanPos.x - egWorldX, sampanPos.y - egWorldZ) : 99;
     const alert = smoothstep(9.5, 4.2, dBoatEg);
+    // Nearest real koi to the strike point — the egret only strikes at actual prey.
+    let prey: THREE.Vector4 | null = null;
+    let preyDist = Infinity;
+    if (koiStates) {
+      for (const k of koiStates) {
+        const d = Math.hypot(k.x - egStrikeX, k.y - egStrikeZ);
+        if (d < preyDist) {
+          preyDist = d;
+          prey = k;
+        }
+      }
+    }
     const strikeCyc = (time * 0.14) % 1.0;
-    const strikeDip = strikeCyc > 0.86 && strikeCyc < 0.94 && lantern < 0.4 && alert < 0.3
+    const canStrike = prey !== null && preyDist < 2.2 && dayF > 0.25 && alert < 0.3 && time > egNextStrikeT;
+    const strikeDip = canStrike && strikeCyc > 0.86 && strikeCyc < 0.94
       ? Math.sin(((strikeCyc - 0.86) / 0.08) * Math.PI)
       : 0;
     if (strikeDip > 0.7 && egStrikePrev <= 0.7) {
-      // Ripple ring as the egret's bill hits the shallows.
-      opts?.onRipple?.(ESTATE.x - 1.95, ESTATE.z + 8.05, 0.34);
+      // Bill hits the water on the prey: ripple there, startle that koi, rest.
+      const tx = prey ? prey.x : egStrikeX;
+      const tz = prey ? prey.y : egStrikeZ;
+      opts?.onRipple?.(tx, tz, 0.34);
+      if (prey) {
+        opts?.onKoiScare?.(tx, tz, 1.35);
+        egNextStrikeT = time + 9;
+      }
     }
     egStrikePrev = strikeDip;
-    const tuck = smoothstep(0.35, 0.85, lantern) * (1 - alert);
+    const tuck = smoothstep(0.35, 0.12, dayF) * (1 - alert);
     const lookBoat = sampanPos ? Math.atan2(sampanPos.x - egWorldX, sampanPos.y - egWorldZ) - egret.rotation.y : 0;
     const scanYaw = Math.sin(time * 0.36) * 0.42 + Math.sin(time * 0.14) * 0.18;
-    egNeck.rotation.y = lerp(scanYaw, clamp(lookBoat, -1.0, 1.0), alert);
+    // Neck targets a nearby koi when one is in the shallows (track before striking).
+    let neckYaw = lerp(scanYaw, clamp(lookBoat, -1.0, 1.0), alert);
+    if (prey && preyDist < 4.5) {
+      const lookPrey = clamp(Math.atan2(prey.x - egWorldX, prey.y - egWorldZ) - egret.rotation.y, -1.0, 1.0);
+      neckYaw = lerp(neckYaw, lookPrey, 0.65 * (1 - alert));
+    }
+    egNeck.rotation.y = neckYaw;
     egNeck.rotation.x = lerp(Math.sin(time * 0.62) * 0.06, -0.35, tuck) + strikeDip * 0.85 - alert * 0.14;
     egBody.rotation.x = -0.25 + strikeDip * 0.42 - alert * 0.08;
     egBody.scale.y = 1.0 + Math.sin(time * 1.45) * 0.025 + alert * 0.03;
@@ -2604,6 +2695,9 @@ export function createEstate(detail = 1, opts?: { onRipple?: (x: number, z: numb
     chimeWorld,
     boatState,
     waterfallWorld,
+    get waterfallFlow() {
+      return wfFlow;
+    },
     pokeBoat,
     setBrush,
     toggleLanterns,

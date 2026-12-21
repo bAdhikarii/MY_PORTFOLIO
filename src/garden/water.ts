@@ -61,6 +61,8 @@ export interface WaterEnv {
   dockLanternPos?: THREE.Vector3;
   bridgeLanternPos?: THREE.Vector3;
   waterfallPos?: THREE.Vector3;
+  /** Waterfall flow 0..~1.5 (scales plunge-pool foam/churn; ~0 when frozen/dry). */
+  waterfallFlow?: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,6 +218,7 @@ uniform vec3 uHouseLanternPos;
 uniform vec3 uDockLanternPos;
 uniform vec3 uBridgeLanternPos;
 uniform vec3 uWaterfallPos;
+uniform float uWaterfallFlow;
 uniform vec4 uRipples[8];
 uniform vec4 uKoi[10];
 uniform vec4 uBoats[4];
@@ -723,8 +726,8 @@ void main() {
   // Waterfall plunge pool churning ring beneath east crag waterfall
   vec2 wfd = vWorld.xz - uWaterfallPos.xz;
   float wfDist = length(wfd);
-  float wfFoam = exp(-wfDist * wfDist * 0.38) * (0.55 + 0.45 * sin(wfDist * 9.0 - t * 5.5)) * 0.75;
-  vec2 wfg = (wfDist > 0.02 && wfDist < 5.0) ? (wfd / wfDist) * sin(wfDist * 8.0 - t * 6.0) * exp(-wfDist * 0.7) * 0.11 : vec2(0.0);
+  float wfFoam = exp(-wfDist * wfDist * 0.38) * (0.55 + 0.45 * sin(wfDist * 9.0 - t * 5.5)) * 0.75 * (0.12 + 0.88 * uWaterfallFlow);
+  vec2 wfg = (wfDist > 0.02 && wfDist < 5.0) ? (wfd / wfDist) * sin(wfDist * 8.0 - t * 6.0) * exp(-wfDist * 0.7) * 0.11 * clamp(uWaterfallFlow, 0.0, 1.5) : vec2(0.0);
 
   shoreFoam = clamp(shoreFoam + boatFoam + wfFoam, 0.0, 1.0);
 
@@ -925,6 +928,7 @@ export class Water {
         uDockLanternPos: { value: new THREE.Vector3(ESTATE.x - 9.2, 1.1, ESTATE.z + 12.1) },
         uBridgeLanternPos: { value: new THREE.Vector3(14.0, 3.2, -4.1) },
         uWaterfallPos: { value: new THREE.Vector3(ESTATE.x + 12.0, 0.0, ESTATE.z + 0.9) },
+        uWaterfallFlow: { value: 1 },
         uRipples: { value: this.ripples },
         uKoi: { value: this.koiStates },
         uBoats: { value: this.boatStates },
@@ -1014,6 +1018,7 @@ export class Water {
     if (env.dockLanternPos) u.uDockLanternPos.value.copy(env.dockLanternPos);
     if (env.bridgeLanternPos) u.uBridgeLanternPos.value.copy(env.bridgeLanternPos);
     if (env.waterfallPos) u.uWaterfallPos.value.copy(env.waterfallPos);
+    if (env.waterfallFlow !== undefined) u.uWaterfallFlow.value = env.waterfallFlow;
   }
 
   /** Renders the mirrored scene into the reflection target. */

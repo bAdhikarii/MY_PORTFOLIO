@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ESTATE, ISLAND, PAVILION, windDirection } from "./config";
 import { Rng, clamp, smoothstep, softCircleTexture, TAU } from "./utils";
+import { islandHeight } from "./terrain";
 
 /**
  * Multi-layered atmospheric rain system:
@@ -72,7 +73,10 @@ function createMistWispTexture() {
   return tex;
 }
 
-export function createRain(detail = 1): RainApi {
+export function createRain(
+  detail = 1,
+  opts?: { onRipple?: (x: number, z: number, strength: number) => void }
+): RainApi {
   const group = new THREE.Group();
   group.name = "rain-system";
   const rng = new Rng(54321);
@@ -445,6 +449,8 @@ export function createRain(detail = 1): RainApi {
     period: rng.range(0.55, 1.15),
     jitterX: rng.range(-0.14, 0.14),
     jitterZ: rng.range(-0.14, 0.14),
+    prevT: 0,
+    splashed: false,
   }));
   const _dummy = new THREE.Object3D();
 
@@ -545,12 +551,25 @@ export function createRain(detail = 1): RainApi {
         const d = dripState[i];
         const corner = env.eaveCorners[d.cornerIdx % env.eaveCorners.length];
         const t = ((time / d.period + d.phase) % 1 + 1) % 1;
-        // Gravity fall (y drops ~2.8m from eave down toward plinth/ground)
-        const fall = 0.5 * 9.8 * Math.pow(t * 0.72, 2);
-        const driftX = windX * 0.055 * t;
-        const driftZ = windZ * 0.055 * t;
+        const wx = corner.x + d.jitterX + windX * 0.055 * t;
+        const wz = corner.z + d.jitterZ + windZ * 0.055 * t;
+        // Gravity fall, clamped at the terrain/water surface below this eave:
+        // the drop lands (once per cycle) with a small ripple instead of
+        // vanishing mid-air at the end of its cycle.
+        const floorY = Math.max(islandHeight(wx, wz), 0.015);
+        const maxFall = Math.max(0.15, corner.y - 0.08 - floorY);
+        const fall = Math.min(0.5 * 9.8 * Math.pow(t * 0.72, 2), maxFall);
+        if (t < d.prevT) d.splashed = false;
+        d.prevT = t;
+        if (!d.splashed && fall >= maxFall - 1e-4) {
+          d.splashed = true;
+          // Only splash when the drop actually reaches the water surface —
+          // drips landing on the hill/plinth are silent (and must not spam the
+          // 8-slot ripple buffer).
+          if (floorY <= 0.05) opts?.onRipple?.(wx, wz, 0.22);
+        }
         const s = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.86, 1.0, t)) * (0.65 + 0.55 * rainAmt);
-        _dummy.position.set(corner.x + d.jitterX + driftX, corner.y - 0.08 - fall, corner.z + d.jitterZ + driftZ);
+        _dummy.position.set(wx, corner.y - 0.08 - fall, wz);
         _dummy.rotation.set(0, 0, -Math.atan2(windX * 0.08, 1.0));
         _dummy.scale.set(s, s * (0.7 + t * 1.15), s);
         _dummy.updateMatrix();

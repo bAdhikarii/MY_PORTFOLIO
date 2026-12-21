@@ -74,7 +74,7 @@ function lanceTexture() {
 
 export interface BloomsApi {
   group: THREE.Group;
-  update: (time: number, seasonW: number[], wind: number, growth: number) => void;
+  update: (time: number, seasonW: number[], wind: number, growth: number, daylight?: number) => void;
 }
 
 export function createBlooms(detail = 1): BloomsApi {
@@ -584,11 +584,12 @@ export function createBlooms(detail = 1): BloomsApi {
   let lastW = [0, 1, 0, 0];
   let lastGrowth = 1;
   let lastWinter = -1;
+  let lastDaylight = 1;
 
   const _qLeaf = new THREE.Quaternion();
   const AXIS_X = new THREE.Vector3(1, 0, 0);
 
-  function paint(seasonW: number[], growth: number, winter: number) {
+  function paint(seasonW: number[], growth: number, winter: number, daylight = 1) {
     let fernDensity = 0;
     let fernSize = 0;
     for (let k = 0; k < 5; k++) blendGrass[k].setRGB(0, 0, 0);
@@ -602,8 +603,10 @@ export function createBlooms(detail = 1): BloomsApi {
         blendGrass[k].b += GRASS_PALETTES[s][k].b * w;
       }
     }
+    // Night closing (nyctinasty): blooms fold to buds as daylight fades.
+    const nightOpen = 0.18 + 0.82 * smoothstep(0.03, 0.4, daylight);
     const flowerAmt =
-      (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth);
+      (seasonW[0] * 1.0 + seasonW[1] * 0.82 + seasonW[2] * 0.32) * smoothstep(0.25, 0.9, growth) * nightOpen;
 
     /* tulips */
     for (let i = 0; i < tulips.length; i++) {
@@ -702,7 +705,7 @@ export function createBlooms(detail = 1): BloomsApi {
   /*  Update                                                             */
   /* ------------------------------------------------------------------ */
 
-  function update(time: number, seasonW: number[], wind: number, growth: number) {
+  function update(time: number, seasonW: number[], wind: number, growth: number, daylight = 1) {
     uTime.value = time;
     uWind.value = wind;
     const wd = windDirection(time);
@@ -712,12 +715,16 @@ export function createBlooms(detail = 1): BloomsApi {
     let d = 0;
     for (let s = 0; s < 4; s++) d += Math.abs(seasonW[s] - lastW[s]);
     const changed =
-      d > 0.002 || Math.abs(growth - lastGrowth) > 0.0015 || Math.abs(winter - lastWinter) > 0.003;
+      d > 0.002 ||
+      Math.abs(growth - lastGrowth) > 0.0015 ||
+      Math.abs(winter - lastWinter) > 0.003 ||
+      Math.abs(daylight - lastDaylight) > 0.03;
     if (changed) {
       lastW = seasonW.slice();
       lastGrowth = growth;
       lastWinter = winter;
-      paint(seasonW, growth, winter);
+      lastDaylight = daylight;
+      paint(seasonW, growth, winter, daylight);
     }
   }
 

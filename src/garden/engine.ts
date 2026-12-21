@@ -180,6 +180,9 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   });
   const estate = createEstate(detail, {
     onRipple: (x, z, s) => spawnRipple(x, z, s),
+    // Deferred to fauna (created just below) — only fired from the egret's
+    // per-frame update, long after construction has finished.
+    onKoiScare: (x, z, s) => fauna.scareAt(x, z, s),
   });
   scene.add(estate.group);
   estate.house.traverse((o: any) => {
@@ -203,12 +206,15 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   scene.add(fauna.group);
   const birds = createBirds();
   scene.add(birds.group);
-  const rain = createRain(opts.quality === "ultra" ? 1.4 : opts.quality === "standard" ? 0.78 : 1.05);
+  const rain = createRain(opts.quality === "ultra" ? 1.4 : opts.quality === "standard" ? 0.78 : 1.05, {
+    onRipple: (x, z, s) => spawnRipple(x, z, s),
+  });
   scene.add(rain.group);
   const lilies = createLilies(detail);
   scene.add(lilies.group);
   const worldLife = createWorldLife(detail, {
     onWaterRipple: (x, z, s) => spawnRipple(x, z, s),
+    attractFish: (x, z) => fauna.attractAt(x, z),
   });
   scene.add(worldLife.group);
   const drift = createDrift(detail);
@@ -312,6 +318,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
   let nextBellChime = 8;
   const _camDir = new THREE.Vector3();
   let wetness = 0;
+  let litterLevel = 0; // composted leaf-litter amount 0..1 (autumn → spring)
   let rainAcc = 0;
   const rainRng = new Rng(9182);
   const foamColor = new THREE.Color();
@@ -965,6 +972,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       dockLanternPos: estate.dockLanternWorld,
       bridgeLanternPos: worldLife.bridgeLanternWorld,
       waterfallPos: estate.waterfallWorld,
+      waterfallFlow: estate.waterfallFlow,
     });
 
     const lightKey = `${atmo.lightDir.x.toFixed(4)},${atmo.lightDir.y.toFixed(4)},${atmo.lightDir.z.toFixed(4)}`;
@@ -1022,7 +1030,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
 
     if (regrowT >= 0) {
       regrowT += dt;
-      const dur = reducedMotion ? 2.5 : 9.5;
+      // Rich compost from autumn litter makes spring regrow noticeably quicker.
+      const dur = (reducedMotion ? 2.5 : 9.5) / (1 + litterLevel * 0.5);
       growth = smoothstep(0, 1, regrowT / dur);
       if (regrowT >= dur) {
         regrowT = -1;
@@ -1030,14 +1039,23 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       }
     }
 
+    // Leaf-litter loop: landed petals/leaves (fauna) compost slowly into a
+    // persistent soil tint, decay through spring, and feed spring growth.
+    {
+      const litterTarget = fauna.getLitterLevel();
+      litterLevel += (litterTarget - litterLevel) * (1 - Math.exp(-dt * 0.25));
+      if (seasonW[0] > 0.5) litterLevel *= Math.exp(-dt * 0.01);
+    }
+    const growthEff = clamp(growth + litterLevel * 0.22 * seasonW[0], 0, 1.12);
+
     updateCamera(dt);
 
     const lb = worldLife.getLanternBoost();
     pavilion.update(time, atmo.lantern, atmo.wind, lb.pavilion);
-    terrain.update(time, seasonW, seasonW[3]);
-    flora.update(time, seasonW, atmo.wind, growth);
-    blooms.update(time, seasonW, atmo.wind, growth);
-    lilies.update(time, seasonW, atmo.wind, growth);
+    terrain.update(time, seasonW, seasonW[3], litterLevel);
+    flora.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
+    blooms.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
+    lilies.update(time, seasonW, atmo.wind, growthEff, atmo.daylight);
     drift.update({ time, dt, seasonW, wind: atmo.wind, gust: weatherCur.gust });
 
     const winter = seasonW[3];
@@ -1087,8 +1105,8 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
     const effectiveWet = wetness * (1 - frozen);
     pavilion.setWetness(effectiveWet);
     terrain.setWetness(effectiveWet);
-    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growth, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis());
-    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState);
+    estate.update(time, seasonW, atmo.lantern, atmo.wind, effectiveWet, growthEff, worldLife.wakeStates[0], lb.estate, worldLife.getDoorOpen(), worldLife.getTeaVis(), fauna.koiStates, atmo.daylight, litterLevel);
+    worldLife.update(time, dt, seasonW, atmo.lantern, atmo.wind, rainAmt, effectiveWet, atmo.daylight, camera.position, estate.boatState, fauna.koiStates);
 
     // Move the dynamic pick proxies with their owners.
     const kp = worldLife.getKeeperPos();
@@ -1116,6 +1134,7 @@ export function createGarden(canvas: HTMLCanvasElement, opts: GardenOptions): Ga
       wind: atmo.wind,
       rain: rainAmt,
       night,
+      seasonW,
       lightDir: atmo.lightDir,
       lightColor: atmo.lightColor,
       lightIntensity: atmo.lightIntensity,

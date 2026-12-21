@@ -29,7 +29,7 @@ export interface FloraApi {
   sources: Pad[];
   /** Pointer brush: bends nearby grass blades away from (x,z), strength 0..1. */
   setBrush: (x: number, z: number, strength: number) => void;
-  update: (time: number, seasonW: number[], wind: number, growth: number) => void;
+  update: (time: number, seasonW: number[], wind: number, growth: number, daylight?: number) => void;
 }
 
 interface LeafRec {
@@ -432,14 +432,16 @@ export function createFlora(detail = 1): FloraApi {
   const uWindZ = { value: 0 };
   const uBrushPos = { value: new THREE.Vector3(0, 0, 0) };
   const uBrushStr = { value: 0 };
+  const uDaylight = { value: 1 };
   const leafMat = new THREE.MeshLambertMaterial({ map: leafTexture(), alphaTest: 0.42, side: THREE.DoubleSide });
   leafMat.onBeforeCompile = (shader) => {
     shader.uniforms.uTime = uTime;
     shader.uniforms.uWind = uWind;
     shader.uniforms.uWindX = uWindX;
     shader.uniforms.uWindZ = uWindZ;
+    shader.uniforms.uDaylight = uDaylight;
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\nuniform float uDaylight;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
@@ -447,6 +449,11 @@ export function createFlora(detail = 1): FloraApi {
         #ifdef USE_INSTANCING
           vec3 iOrigin = instanceMatrix[3].xyz;
           float ph = dot(iOrigin.xz, vec2(0.37, 0.21));
+          // Night droop (nyctinasty): leaf cards fold down toward their base at night.
+          float nightOpen = smoothstep(0.02, 0.4, uDaylight);
+          transformed.y *= mix(0.68, 1.0, nightOpen);
+          transformed.x *= mix(0.94, 1.0, nightOpen);
+          transformed.z *= mix(0.94, 1.0, nightOpen);
           // Gust front travels along the wind direction, so leaves sway in a wave.
           float gustPh = ph - dot(iOrigin.xz, vec2(uWindX, uWindZ)) * 0.12;
           float swayA = sin(uTime * 1.25 + gustPh) * 0.62 + sin(uTime * 2.35 + ph * 1.9 + position.y * 2.0) * 0.3;
@@ -457,7 +464,7 @@ export function createFlora(detail = 1): FloraApi {
         `
       );
   };
-  leafMat.customProgramCacheKey = () => "isle-leaf-v1";
+  leafMat.customProgramCacheKey = () => "isle-leaf-v2";
 
   const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, leaves.length));
   leafMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -540,8 +547,9 @@ export function createFlora(detail = 1): FloraApi {
     shader.uniforms.uWindZ = uWindZ;
     shader.uniforms.uBrushPos = uBrushPos;
     shader.uniforms.uBrushStr = uBrushStr;
+    shader.uniforms.uDaylight = uDaylight;
     shader.vertexShader =
-      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\nuniform vec3 uBrushPos;\nuniform float uBrushStr;\n" +
+      "uniform float uTime;\nuniform float uWind;\nuniform float uWindX;\nuniform float uWindZ;\nuniform vec3 uBrushPos;\nuniform float uBrushStr;\nuniform float uDaylight;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         /* glsl */ `
@@ -562,11 +570,14 @@ export function createFlora(detail = 1): FloraApi {
           vec2 bMove = (bDist > 0.001 ? bDir / bDist : vec2(1.0, 0.0)) * bFall * 0.35 * wgt;
           transformed.x += bMove.x;
           transformed.z += bMove.y;
+          // Night droop: blades slump slightly as light fades.
+          float nightOpenG = smoothstep(0.02, 0.4, uDaylight);
+          transformed.y *= mix(0.8, 1.0, nightOpenG);
         #endif
         `
       );
   };
-  grassMat.customProgramCacheKey = () => "isle-grass-v2";
+  grassMat.customProgramCacheKey = () => "isle-grass-v3";
   const grassMesh = new THREE.InstancedMesh(bladeGeo, grassMat, Math.max(1, blades.length));
   grassMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   grassMesh.frustumCulled = false;
@@ -759,9 +770,10 @@ export function createFlora(detail = 1): FloraApi {
     uBrushStr.value = clamp(strength, 0, 1);
   }
 
-  function update(time: number, seasonW: number[], wind: number, growth: number) {
+  function update(time: number, seasonW: number[], wind: number, growth: number, daylight = 1) {
     uTime.value = time;
     uWind.value = wind;
+    uDaylight.value = clamp(daylight, 0, 1);
     const wd = windDirection(time);
     uWindX.value = wd.x;
     uWindZ.value = wd.z;

@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { ESTATE, windDirection } from "./config";
+import { ESTATE, ISLAND, windDirection } from "./config";
+import { islandHeight } from "./terrain";
+import { estateHeight } from "./estate";
 import { Rng, clamp, lerp, smoothstep, TAU, fbm3 } from "./utils";
 import { petalTexture, leafFallTexture, snowTexture, softCircleTexture } from "./utils";
 import type { Pad } from "./flora";
@@ -34,6 +36,8 @@ export interface FaunaApi {
   attractAt: (x: number, z: number) => void;
   /** Shakes a tree canopy: a puff of petals / leaves / snow bursts and flutters down. */
   shakeAt: (x: number, y: number, z: number, strength?: number) => void;
+  /** Fraction (0..1) of petal/leaf particles currently resting as landed litter. */
+  getLitterLevel: () => number;
   update: (a: FaunaArgs) => void;
 }
 
@@ -288,7 +292,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
   const petalGeo = new THREE.BufferGeometry();
   const petalPos = new Float32Array(petalCount * 3);
   const petalCol = new Float32Array(petalCount * 3);
-  const petalSeed: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; spin: number; col: number }[] = [];
+  const petalSeed: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; spin: number; col: number; landed: boolean }[] = [];
   const petalColors = [new THREE.Color("#ffd7e2"), new THREE.Color("#fff1f4"), new THREE.Color("#f7b6c9"), new THREE.Color("#ffe9e2")];
   function spawnPetal(i: number, fresh: boolean) {
     const pad = emitPads[Math.floor(rng.next() * emitPads.length)];
@@ -305,6 +309,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     d.life = rng.range(7, 14);
     d.t = fresh ? rng.range(0, d.life) : 0;
     d.spin = rng.range(0.3, 1.0);
+    d.landed = false;
     d.col = Math.floor(rng.next() * petalColors.length);
     const c = petalColors[d.col];
     petalCol[i * 3] = c.r;
@@ -315,7 +320,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     petalPos[i * 3 + 2] = d.pz;
   }
   for (let i = 0; i < petalCount; i++) {
-    petalSeed.push({ px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 10, t: 0, spin: 0.5, col: 0 });
+    petalSeed.push({ px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 10, t: 0, spin: 0.5, col: 0, landed: false });
     spawnPetal(i, true);
   }
   petalGeo.setAttribute("position", new THREE.BufferAttribute(petalPos, 3));
@@ -342,7 +347,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
   const fallGeo = new THREE.BufferGeometry();
   const fallPos = new Float32Array(leafCount * 3);
   const fallCol = new Float32Array(leafCount * 3);
-  const fallData: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; col: number }[] = [];
+  const fallData: { px: number; py: number; pz: number; vx: number; vy: number; vz: number; ph: number; life: number; t: number; col: number; landed: boolean }[] = [];
   const leafColors = [new THREE.Color("#e08b34"), new THREE.Color("#c95a25"), new THREE.Color("#f0b352"), new THREE.Color("#d97a2c"), new THREE.Color("#a95026")];
   function spawnFall(i: number, fresh: boolean) {
     const pad = emitPads[Math.floor(rng.next() * emitPads.length)];
@@ -350,7 +355,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     const rr = Math.sqrt(rng.next()) * Math.min(pad.rx, pad.rz) * 0.95;
     let d = fallData[i];
     if (!d) {
-      d = { px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 9, t: 0, col: 0 };
+      d = { px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, ph: 0, life: 9, t: 0, col: 0, landed: false };
       fallData[i] = d;
     }
     d.px = pad.x + Math.cos(a) * rr;
@@ -361,6 +366,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     d.vz = rng.range(-0.12, 0.28);
     d.ph = rng.range(0, TAU);
     d.life = rng.range(5.5, 10.5);
+    d.landed = false;
     d.t = fresh ? rng.range(0, d.life) : 0;
     d.col = Math.floor(rng.next() * leafColors.length);
     const c = leafColors[d.col];
@@ -395,12 +401,12 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
   const snowCount = 1850;
   const snowGeo = new THREE.BufferGeometry();
   const snowPos = new Float32Array(snowCount * 3);
-  const snowSeed: { x: number; y: number; z: number; vy: number; ph: number }[] = [];
+  const snowSeed: { x: number; y: number; z: number; vy: number; ph: number; rest: number }[] = [];
   for (let i = 0; i < snowCount; i++) {
     const x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
     const y = rng.range(0, 18);
     const z = rng.range(-22, 13);
-    snowSeed.push({ x, y, z, vy: rng.range(0.9, 2.2), ph: rng.range(0, TAU) });
+    snowSeed.push({ x, y, z, vy: rng.range(0.9, 2.2), ph: rng.range(0, TAU), rest: 0 });
     snowPos[i * 3] = x;
     snowPos[i * 3 + 1] = y;
     snowPos[i * 3 + 2] = z;
@@ -485,6 +491,17 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     feed.t = 0;
     scares.length = 0; // food overrides recent startles at the same spot
   }
+
+  // Floor height for falling litter: island terrain / estate terrain, or the
+  // water surface (0.015) when the particle drifts out over the lake.
+  function groundFloorY(x: number, z: number): number {
+    if (Math.hypot(x / ISLAND.rx, z / ISLAND.rz) < 1.3) return Math.max(islandHeight(x, z), 0.015);
+    if (Math.hypot((x - ESTATE.x) / ESTATE.rx, (z - ESTATE.z) / ESTATE.rz) < 1.3) {
+      return Math.max(estateHeight(x, z), 0.015);
+    }
+    return 0.015;
+  }
+  let litterFrac = 0;
 
   function update(a: FaunaArgs) {
     const { time, dt, seasonW } = a;
@@ -576,7 +593,7 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       // Smoothed startle level (drives dive depth, tail speed, swim beat).
       const scareSm = clamp(Math.hypot(f.fx, f.fz) * 0.72, 0, 1);
       // Rescaled koi swim just under the surface (half-height ≈ 6 cm at KOI_SCALE).
-      let y = -0.095 + Math.sin(time * 0.95 + f.ph) * 0.03 - scareSm * 0.12;
+      let y = -0.095 + Math.sin(time * 0.95 + f.ph) * 0.03 - scareSm * 0.12 - a.night * 0.05;
       if (feedPull > 0) y += feedPull * (0.075 + Math.sin(time * 3.1 + i * 1.7) * 0.02);
       let pitch = 0;
       if (i === leapIdx && leapProgress >= 0) {
@@ -638,7 +655,8 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     const wdx = wd.x;
     const wdz = wd.z;
 
-    // petals
+    // petals — fall, LAND on terrain/water, rest a while, then respawn.
+    let landedNow = 0;
     const petalAmt = clamp(seasonW[0] * 1.0 + seasonW[1] * 0.42 + seasonW[2] * 0.22, 0, 1);
     petalMat.opacity = petalAmt * 0.95;
     if (petalAmt > 0.01) {
@@ -646,17 +664,40 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       for (let i = 0; i < petalCount; i++) {
         const d = petalSeed[i];
         d.t += dt;
-        const pw = 0.7 + a.wind * 0.4;
-        d.px += (d.vx * 0.5 + wdx * 0.55 * a.wind + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.36) * dt * pw;
-        d.py += d.vy * dt;
-        d.pz += (d.vz * 0.5 + wdz * 0.55 * a.wind + Math.cos(d.t * 1.2 * d.spin + d.ph) * 0.24) * dt * pw;
-        if (d.t > d.life || d.py < 0.04) spawnPetal(i, false);
+        if (!d.landed) {
+          // Drag integration: velocity relaxes toward the wind drift (horizontal)
+          // and the petal terminal fall speed (vertical) — gusts ease in/out
+          // instead of snapping the constant-velocity path.
+          const dragK = 1 - Math.exp(-dt * 1.8);
+          d.vx += (wdx * (0.18 + a.wind * 0.5) - d.vx) * dragK;
+          d.vz += (wdz * (0.18 + a.wind * 0.5) - d.vz) * dragK;
+          const termY = -0.3 + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.09;
+          d.vy += (termY - d.vy) * (1 - Math.exp(-dt * 2.2));
+          d.px += (d.vx + Math.sin(d.t * 1.6 * d.spin + d.ph) * 0.2) * dt;
+          d.py += d.vy * dt;
+          d.pz += (d.vz + Math.cos(d.t * 1.2 * d.spin + d.ph) * 0.14) * dt;
+          const fy = groundFloorY(d.px, d.pz);
+          if (d.py <= fy) {
+            d.py = fy;
+            d.landed = true;
+            d.vy = 0;
+            d.life = Math.max(d.life, d.t + 14); // rests as litter a while
+          }
+        } else {
+          // Resting litter: only a slow wind creep across ground / water.
+          const fy = groundFloorY(d.px, d.pz);
+          d.py = fy;
+          d.px += wdx * 0.04 * a.wind * dt;
+          d.pz += wdz * 0.04 * a.wind * dt;
+        }
+        if (d.landed) landedNow++;
+        if (d.t > d.life) spawnPetal(i, false);
         pPos.setXYZ(i, d.px, d.py, d.pz);
       }
       pPos.needsUpdate = true;
     }
 
-    // autumn leaves
+    // autumn leaves — same landing behaviour, longer rest (real litter layer).
     const fallAmt = clamp(seasonW[2] * 1.0 + seasonW[0] * 0.1, 0, 1);
     fallMat.opacity = fallAmt * 0.95;
     if (fallAmt > 0.01) {
@@ -664,15 +705,36 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       for (let i = 0; i < leafCount; i++) {
         const d = fallData[i];
         d.t += dt;
-        const fw = 0.7 + a.wind * 0.5;
-        d.px += (d.vx * 0.55 + wdx * 0.7 * a.wind + Math.sin(d.t * 1.9 + d.ph) * 0.48) * dt * fw;
-        d.py += d.vy * dt;
-        d.pz += (d.vz * 0.55 + wdz * 0.7 * a.wind + Math.cos(d.t * 1.4 + d.ph) * 0.3) * dt * fw;
-        if (d.t > d.life || d.py < 0.05) spawnFall(i, false);
+        if (!d.landed) {
+          // Heavier leaves: slower drag relaxation, deeper terminal fall speed.
+          const dragK = 1 - Math.exp(-dt * 1.15);
+          d.vx += (wdx * (0.22 + a.wind * 0.65) - d.vx) * dragK;
+          d.vz += (wdz * (0.22 + a.wind * 0.65) - d.vz) * dragK;
+          const termYL = -0.52 + Math.sin(d.t * 1.9 + d.ph) * 0.14;
+          d.vy += (termYL - d.vy) * (1 - Math.exp(-dt * 1.6));
+          d.px += (d.vx + Math.sin(d.t * 1.9 + d.ph) * 0.3) * dt;
+          d.py += d.vy * dt;
+          d.pz += (d.vz + Math.cos(d.t * 1.4 + d.ph) * 0.2) * dt;
+          const fy = groundFloorY(d.px, d.pz);
+          if (d.py <= fy) {
+            d.py = fy;
+            d.landed = true;
+            d.vy = 0;
+            d.life = Math.max(d.life, d.t + 18);
+          }
+        } else {
+          const fy = groundFloorY(d.px, d.pz);
+          d.py = fy;
+          d.px += wdx * 0.04 * a.wind * dt;
+          d.pz += wdz * 0.04 * a.wind * dt;
+        }
+        if (d.landed) landedNow++;
+        if (d.t > d.life) spawnFall(i, false);
         fPos.setXYZ(i, d.px, d.py, d.pz);
       }
       fPos.needsUpdate = true;
     }
+    litterFrac = landedNow / (petalCount + leafCount);
 
     // Shake bursts: petals (spring/summer), leaves (autumn) or snow puffs
     // (winter) burst out of a tapped canopy with an upward kick, then
@@ -742,14 +804,25 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
       const sPos = snowGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < snowCount; i++) {
         const d = snowSeed[i];
-        d.y -= d.vy * dt * (0.8 + a.wind * 0.2);
-        const sw = dt * (0.8 + a.wind * 0.2);
-        d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind * wdx) * sw;
-        d.z += (Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 + 0.35 * a.wind * wdz) * sw;
-        if (d.y < 0.02) {
-          d.y = rng.range(15, 18.0);
-          d.x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
-          d.z = rng.range(-22, 13);
+        if (d.rest > 0) {
+          // Landed flake: rests on terrain/water a moment, then recycles to the sky.
+          d.rest -= dt;
+          d.y = groundFloorY(d.x, d.z);
+          if (d.rest <= 0) {
+            d.y = rng.range(15, 18.0);
+            d.x = rng.range(-18, ESTATE.x + ESTATE.rx + 4);
+            d.z = rng.range(-22, 13);
+          }
+        } else {
+          d.y -= d.vy * dt * (0.8 + a.wind * 0.2);
+          const sw = dt * (0.8 + a.wind * 0.2);
+          d.x += (Math.sin(time * 0.7 + d.ph) * 0.55 + 0.35 * a.wind * wdx) * sw;
+          d.z += (Math.cos(time * 0.5 + d.ph * 1.3) * 0.3 + 0.35 * a.wind * wdz) * sw;
+          const fy = groundFloorY(d.x, d.z);
+          if (d.y <= fy) {
+            d.y = fy;
+            d.rest = 1.2 + (d.ph % 1) * 1.8;
+          }
         }
         sPos.setXYZ(i, d.x, d.y, d.z);
       }
@@ -757,5 +830,5 @@ export function createFauna(opts: { sources: Pad[]; onKoiSplash?: (x: number, z:
     }
   }
 
-  return { group, motes, koiStates, scareAt, attractAt, shakeAt, update };
+  return { group, motes, koiStates, scareAt, attractAt, shakeAt, getLitterLevel: () => litterFrac, update };
 }

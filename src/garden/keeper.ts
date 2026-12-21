@@ -41,6 +41,10 @@ export interface KeeperEnv {
   skiffState?: THREE.Vector4;
   /** Swan wake states [sampan, swanA, swanB] (x, z, …) for hull collision. */
   swanStates?: THREE.Vector4[];
+  /** Live koi states (x, z, sinH, cosH) so fishing bites follow real fish. */
+  koiStates?: THREE.Vector4[];
+  /** Drop bait at a water point: nearby koi converge (fauna.attractAt). */
+  attractFish?: (x: number, z: number) => void;
   onWaterRipple?: (x: number, z: number, strength: number) => void;
 }
 
@@ -1113,6 +1117,32 @@ export function createKeeper(): KeeperApi {
     lp.needsUpdate = true;
   };
 
+  // Live koi from this frame's env (set in update): prey-aware fishing.
+  let envKoiStates: THREE.Vector4[] | undefined;
+  let envAttractFish: ((x: number, z: number) => void) | undefined;
+  let nextBaitT = 0;
+  /**
+   * Scales a timetable bite by how close the nearest real koi actually is to
+   * the bobber, and periodically drops bait so nearby koi come investigate.
+   * Without koi data (standalone use) the timetable runs unscaled.
+   */
+  function applyPreyBite(bite: { dip: number; tension: number; rodBend: number }, bx: number, bz: number, time: number) {
+    if (!envKoiStates || envKoiStates.length === 0) return;
+    let nd = Infinity;
+    for (const k of envKoiStates) {
+      const d = Math.hypot(k.x - bx, k.y - bz);
+      if (d < nd) nd = d;
+    }
+    const scale = clamp(1.15 - nd * 0.55, 0.06, 1);
+    bite.dip *= scale;
+    bite.tension *= scale;
+    bite.rodBend *= scale;
+    if (time > nextBaitT && nd < 12) {
+      nextBaitT = time + 5;
+      envAttractFish?.(bx, bz);
+    }
+  }
+
   /** Organic multi-phase bite cycle: calm drifting -> light nibbles -> strong fish pull! */
   const fishingBiteAt = (time: number, phaseOffset: number): { dip: number; tension: number; rodBend: number } => {
     const cycle = (time + phaseOffset) % 16.5;
@@ -2016,6 +2046,8 @@ export function createKeeper(): KeeperApi {
     envWind = wind;
     envSkiff = env.skiffState;
     envSwans = env.swanStates;
+    envKoiStates = env.koiStates;
+    envAttractFish = env.attractFish;
     syncRigMetrics();
     stateT += dt;
     const breath = Math.sin(time * 1.45);
@@ -2307,8 +2339,9 @@ export function createKeeper(): KeeperApi {
         tHeadY = clamp(shortestAngleDiff(kYaw, Math.atan2(cameraPos.x - kPos.x, cameraPos.z - kPos.z)), -1.1, 1.1);
         tHeadX = -skyUp;
       }
-      const bite = fishingBiteAt(time, 3.2);
       const bobW = new THREE.Vector3(0, 0, -4.8).applyMatrix4(sampan.matrix);
+      const bite = fishingBiteAt(time, 3.2);
+      applyPreyBite(bite, bobW.x, bobW.z, time);
       bobber.position.set(bobW.x, 0.02 + waveHeightAt(bobW.x, bobW.z) * 1.2 + bite.dip, bobW.z);
       bobber.rotation.set(Math.sin(time * 1.9) * 0.08 + bite.tension * 0.32, 0, Math.cos(time * 1.5) * 0.06);
       rodTipPivot.rotation.x = damp(rodTipPivot.rotation.x, 0.06 + bite.rodBend, 10.0, dt);
@@ -2667,6 +2700,7 @@ export function createKeeper(): KeeperApi {
         const bobPt = dockToWorld(-1.9, 0, 8.2);
         kYaw = dampAngle(kYaw, Math.atan2(bobPt.x - kPos.x, bobPt.z - kPos.z), 6.0, dt);
         const bite = fishingBiteAt(time, 0.0);
+        applyPreyBite(bite, bobPt.x, bobPt.z, time);
         const rodPull = bite.rodBend * 0.65;
         tTorsoX = 0.05 + rodPull * 0.45;
         tArmRShX = -0.82 - rodPull * 0.55;
@@ -2760,6 +2794,7 @@ export function createKeeper(): KeeperApi {
         tLegLKneeX = 1.28;
         tLegRKneeX = 1.28;
         const bite = fishingBiteAt(time, 5.7);
+        applyPreyBite(bite, bobPt.x, bobPt.z, time);
         const rodPull = bite.rodBend * 0.65;
         tTorsoX = 0.06 + rodPull * 0.45;
         tArmRShX = -0.82 - rodPull * 0.55;

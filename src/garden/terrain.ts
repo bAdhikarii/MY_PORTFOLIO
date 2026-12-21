@@ -68,6 +68,7 @@ const ROCK_WARM = new THREE.Color("#91897d");
 const MOSS_DARK = new THREE.Color("#3f5a22");
 const MOSS_LIGHT = new THREE.Color("#82a041");
 const SNOW_COLOR = new THREE.Color("#e9eff5");
+const MULCH_COLOR = new THREE.Color("#6b5136");
 const _c = new THREE.Color();
 const _c2 = new THREE.Color();
 
@@ -219,7 +220,7 @@ export interface TerrainApi {
   mesh: THREE.Mesh;
   rocks: THREE.Mesh[];
   heightAt: (x: number, z: number) => number;
-  update: (time: number, seasonW: number[], winter: number) => void;
+  update: (time: number, seasonW: number[], winter: number, litter?: number) => void;
   setWetness: (wetness: number) => void;
 }
 
@@ -318,7 +319,7 @@ export function createTerrain(): TerrainApi {
   const wCur = [0, 1, 0, 0];
   // Filled in further below (the rim planting), repainted with every season.
   const rimMounds: { attr: THREE.BufferAttribute; t: Float32Array; ys: Float32Array }[] = [];
-  function paint(seasonW: number[], winter: number) {
+  function paint(seasonW: number[], winter: number, litter = 0) {
     const cAttr = geo.attributes.color as THREE.BufferAttribute;
     const arr = cAttr.array as Float32Array;
     // seasonal grass blend
@@ -334,6 +335,8 @@ export function createTerrain(): TerrainApi {
       gL[2] += GRASS_PALETTES[s][3].b * w;
     }
     const snowAmt = smoothstep(0.03, 0.7, winter) * 0.92;
+    // Landed leaf litter stains the grass toward mulch brown (under the snow).
+    const litterTint = clamp(litter, 0, 1) * 0.42;
     for (let k = 0; k < count; k++) {
       const m = mask[k];
       const sh = shade[k];
@@ -341,6 +344,10 @@ export function createTerrain(): TerrainApi {
       let g = lerp(baseCol[k * 3 + 1], lerp(gD[1], gL[1], sh), m);
       let b = lerp(baseCol[k * 3 + 2], lerp(gD[2], gL[2], sh), m);
       const sn = m * snowMask[k] * snowAmt;
+      const lt = m * litterTint * (1 - sn);
+      r = lerp(r, MULCH_COLOR.r, lt);
+      g = lerp(g, MULCH_COLOR.g, lt);
+      b = lerp(b, MULCH_COLOR.b, lt);
       r = lerp(r, SNOW_COLOR.r, sn);
       g = lerp(g, SNOW_COLOR.g, sn);
       b = lerp(b, SNOW_COLOR.b, sn);
@@ -360,9 +367,10 @@ export function createTerrain(): TerrainApi {
         const r0 = lerp(gD[0], gL[0], kk);
         const g0 = lerp(gD[1], gL[1], kk);
         const b0 = lerp(gD[2], gL[2], kk);
-        arr[k * 3] = lerp(r0, SNOW_COLOR.r, sn);
-        arr[k * 3 + 1] = lerp(g0, SNOW_COLOR.g, sn);
-        arr[k * 3 + 2] = lerp(b0, SNOW_COLOR.b, sn);
+        const ltR = litterTint * 0.8 * (1 - sn);
+        arr[k * 3] = lerp(lerp(r0, MULCH_COLOR.r, ltR), SNOW_COLOR.r, sn);
+        arr[k * 3 + 1] = lerp(lerp(g0, MULCH_COLOR.g, ltR), SNOW_COLOR.g, sn);
+        arr[k * 3 + 2] = lerp(lerp(b0, MULCH_COLOR.b, ltR), SNOW_COLOR.b, sn);
       }
       rm.attr.needsUpdate = true;
     }
@@ -579,11 +587,13 @@ export function createTerrain(): TerrainApi {
 
   /* ---------- update ---------- */
   const _padBuoy: FloatSlopeSample = { heave: 0, slopeX: 0, slopeZ: 0 };
-  function update(time: number, seasonW: number[], winter: number) {
+  let lastLitter = 0;
+  function update(time: number, seasonW: number[], winter: number, litter = 0) {
     let changed = Math.abs(seasonW[0] - wCur[0]) + Math.abs(seasonW[1] - wCur[1]) + Math.abs(seasonW[2] - wCur[2]) + Math.abs(seasonW[3] - wCur[3]);
-    if (changed > 0.002) {
+    if (changed > 0.002 || Math.abs(litter - lastLitter) > 0.03) {
       for (let s = 0; s < 4; s++) wCur[s] = seasonW[s];
-      paint(seasonW, winter);
+      lastLitter = litter;
+      paint(seasonW, winter, litter);
     }
     paintSnow(winter);
 

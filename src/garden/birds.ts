@@ -23,6 +23,8 @@ export interface BirdsEnv {
   wind: number;
   rain: number;
   night: number;
+  /** Seasonal weights [spring, summer, autumn, winter 0..1] (winter behavior). */
+  seasonW: number[];
   lightDir: THREE.Vector3;
   lightColor: THREE.Color;
   lightIntensity: number;
@@ -766,11 +768,15 @@ export function createBirds(): BirdsApi {
       for (const d of distantBirds) d.root.visible = false;
       return;
     }
-    for (const d of distantBirds) d.root.visible = true;
+    // Winter: fewer distant birds (the far pair has migrated/wintered away).
+    const winter = env.seasonW ? env.seasonW[3] : 0;
+    for (let di = 0; di < distantBirds.length; di++) {
+      distantBirds[di].root.visible = di < 3 || winter < 0.65;
+    }
 
     // Flock advances smoothly along soaring curve; slightly brisker in wind/rain
-    // (and when called toward the player).
-    const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35 + callEnv * 0.4);
+    // (and when called toward the player); in winter they fly lower and a bit faster.
+    const speed = 0.072 * (1.0 + (wind - 1.0) * 0.22 + rain * 0.35 + callEnv * 0.4 + winter * 0.12);
     flockS += dt * speed;
 
     // Offset of the soaring circuit toward the caller's side of the garden.
@@ -819,9 +825,11 @@ export function createBirds(): BirdsApi {
 
       // --- Path position + loose formation drift ---
       const s = flockS + c.leadLag;
-      leaderPosAt(s, rain, _p0);
-      leaderPosAt(s + 0.06, rain, _p1);
-      leaderPosAt(s - 0.06, rain, _p2);
+      // Winter: fly lower (altitude scale via the rain parameter) like a cold snap.
+      const altRain = clamp(rain + winter * 0.45, 0, 1);
+      leaderPosAt(s, altRain, _p0);
+      leaderPosAt(s + 0.06, altRain, _p1);
+      leaderPosAt(s - 0.06, altRain, _p2);
       _fwd.subVectors(_p1, _p2).normalize();
       _lat.crossVectors(_fwd, _up).normalize();
 
