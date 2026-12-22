@@ -581,3 +581,147 @@ frame inside `Im.update` (latency ≤1 frame; speed still derived
 from event timestamps). G22: `el.leaf` uses per-builder scratch
 vectors (`this._lsc`) instead of per-leaf clones. G23–G25 remain
 observations/deferred per above.
+
+---
+
+## 10. Round 3 — shader op accounting, budgets, gaps G26–G33
+
+### 10.1 Shader cost accounting (read from source, 2026-12-22)
+
+Common chunk `cc`: `field()` = 1 detail-texture fetch;
+`multi()` = 5 `field` fetches (weighted octaves 1×–17×);
+`shadowAt()` = 9 fetches (3×3 PCF) with an early-out returning 1.0
+outside the shadow frustum.
+
+**Vertex `uc` (per vertex, main/reflection passes):** sway (2 sin),
+wind (2 sin), showers (1 sin), gust `exp` are computed for *every*
+vertex under `#ifndef SUN_PASS` — including kind 0 (house stone/
+timber/slate), kind 1 (lakebed), kind 2 (rocks) and kind 3 (trunks),
+which then discard all of them. Only kinds 4/5/6 and kind-0
+chime/cloth (`traits.z` 5/6) consume sway/wind/breeze. Roughly half
+of submitted vertices pay ~5 sin + 1 exp for nothing (see G26).
+
+**Fragment `B1` (per fragment, by kind):**
+
+| Fragments | Fetches before kind branches | Extra in branch |
+|---|---|---|
+| all kinds | shape 1 + speckle 1 + grain 5 | — |
+| k=2 rocks | (uses all) | h, strata, ridge, detailRock×2 multis ≈ 25 fetches + 12-iter moss loop (mostly `continue`) |
+| k=0 finish 2 (tile) | shape/speckle used in normal perturb | kiln multi 5 + glaze 1 |
+| k=0 finish 3 (stone) | all used | lime 3 multis (15) + grains 1 + occlusion math (~10 smoothstep/length) |
+| k=0 finish 4/5 (slate/metal) | shape **unused**, speckle **unused** | grain only |
+| k=0 finish 6 (atlas) | shape/speckle **unused** | grain only |
+| k=0 timber (else) | speckle **unused** | timber multi 5 + varnish 1 |
+| k=3 trunk | shape **unused** | furrow multi 5 |
+| k=4 canopy | speckle unused unless snow | snow: 4 textureLod replacing field/multi |
+| k=5 grass / k=6 flowers / k=8 fans | shape+speckle unused unless snow | — |
+| all kinds | `shadowAt` 9 fetches (early-out outside shadow box) | `spec` pow wasted for k=0; `back` pow wasted for non-veg |
+
+**Water `im` (per water fragment, ~40% of main-pass pixels in
+typical framings):** waves 6 fetches, `cumulus()` 6 fetches ×2
+calls (cloud + cirrus) = 12, `shadowAt` 9 (early-out off-island),
+reflection + pool samples, 3 pow lobes, `mirrorLight` ×2 (early-out
+when `amount<.0002`). ≈29 fetches/water fragment at supersampled
+resolution — water is plausibly the single most expensive fragment
+surface in lake views. The 8-slot ripple loop is uniform-gated
+(skipped when no ripple is fresh).
+
+**Composite `$1` (per canvas pixel):** `resolveScene` 4 taps when
+supersampled (`sourceRatio>1`), scatter + depth + nearBank reads,
+and when mist coverage > 0 (fog, dawn, dusk — i.e. most non-midday
+hours): `mistSteps` (5 desktop / 3 standard) × 3 `hazeNoise`
+fetches + exp/smoothsteps. Clear-midday early-out exists.
+
+**Bank RT mipmaps:** three r180 calls `updateRenderTargetMipmap`
+after *every* render into a target, so the bank chain
+(`generateMipmaps=true`, sampled via `textureLod(…, bankLod)`) is
+regenerated each frame: ≈1.33× bank texels of extra traffic
+(≈7.7 MB/frame at 1080p high). Real but small (G29).
+
+### 10.2 Memory and bandwidth budgets (computed from `O1` tiers)
+
+Corrects §1.3/§9: the shadow RT also allocates a *color* attachment
+(4096² RGBA, 67 MB at high) that the depth-only override material
+never writes — three always allocates it. Post-Batch-B factors
+(MSAA 2, mirror .65) used.
+
+| Budget | Phone standard (390×844, DPR3→2) | Laptop high (1920×1080, DPR1) | Retina high (DPR2, pixel-capped) |
+|---|---:|---:|---:|
+| Canvas framebuffer | 10.5 MB | 16.6 MB | 66 MB |
+| Scene RT `f` (MSAA2 + resolved + depthTex) | 31.6 MB | 100 MB | 199 MB |
+| Shadow RT `o` (color+depth, 2048²/4096²) | 33.6 MB | 134 MB | 134 MB |
+| Reflection `u` | 1.1 MB | 14.1 MB | 28 MB |
+| Pool `m` (half) | 2.6 MB | 8.4 MB | 16.6 MB |
+| Bank `h` (+mips) | 2.5 MB | 7.7 MB | 30.8 MB |
+| DOF `z` ×2 | 2.1 MB | 4.1 MB | 8.2 MB |
+| **RT total** | **~84 MB** | **~285 MB** | **~483 MB** |
+| Geometry attributes | ~352 MB (grass ×0.6) | ~400 MB | ~400 MB |
+| **GPU total** | **~0.44 GB** | **~0.69 GB** | **~0.88 GB** |
+
+Bandwidth (laptop high, island-1 view, ~2.2M verts submitted):
+vertex-attribute reads ≈132 MB/frame main pass (working set
+≫ vertex cache, so mostly DRAM) + reflection amortised ≈1.1 GB/s
+at 60 fps; RT writes/reads (MSAA scene + resolve + post reads)
+≈170 MB/frame. Total ≈18 GB/s at 60 fps — trivial for discrete
+GPUs, ~30% of a typical integrated/mobile shared-memory budget.
+
+### 10.3 New gaps G26–G33
+
+- **G26 — Gate `uc` wind computation by kind (lossless).** Compute
+  sway/wind/breeze/showers only for kinds 4/5/6 and kind-0
+  chime/cloth (`traits.z` 5/6); other kinds discard them today.
+  Saves ~5 sin + 1 exp ≈ 6 SFU ops on roughly half of submitted
+  vertices. Identical outputs (values are unused where gated).
+- **G27 — Gate `B1` `shape`/`speckle` fetches by kind/finish
+  (lossless).** `shape` unused for k=1/3/5/6/8 (non-snow) and
+  k=0 finishes 4/5/6; `speckle` unused for k=4/5/6/8 (non-snow)
+  and k=0 finishes 4/5/6/timber-else. Gate the two `field()`
+  fetches behind those conditions (snow-inclusive), moving the
+  pure `finish=floor(vData.z+.5)` computation up. Saves 1–2
+  detail fetches/fragment over grass, canopy, slate, timber and
+  trunk pixels. Needs the usual shader-diff care (no GPU here to
+  eyeball), but expressions are unchanged where used.
+- **G28 — Gate `B1` `spec`/`back` pows (lossless).** `spec` (pow)
+  is computed for all fragments but k=0 uses its own polish pow;
+  `back` (pow3) is only consumed by the veg branch. Ternary-gate
+  both. Saves 1–2 pow/fragment for house/terrain/monument pixels.
+- **G29 — Bank mipmaps regenerated per frame (minor,
+  near-lossless).** ≈1.33× bank texels/frame of generateMipmap
+  traffic. Options: drop to linear minification (sampling uses a
+  resize-static `bankLod`, usually <1, for blurred foreground
+  branches — screenshot-gate), or leave as-is. Quantified small.
+- **G30 — Uncapped rAF on 120 Hz panels (power).** Touch adaptive
+  resolution lowers DPR but the loop still renders at panel rate
+  when the GPU allows (fps cap exists only in preview mode).
+  A 60 fps cap on handhelds would save battery/thermals at the
+  cost of 120 Hz smoothness — owner decision, not a silent change.
+- **G31 — Shadow RT color attachment (memory observation).**
+  67 MB at high tier allocated and cleared but never written
+  (depth-only override). three r180 always allocates the color
+  texture for a render target; removing it needs custom FBO
+  plumbing in minified `hm()` for a memory-only win on a rarely
+  rendered pass. Documented, deferred.
+- **G32 — Water fragment cost is structural (observation).**
+  ~29 fetches/water-fragment at supersampled res (§10.1). The
+  lossless levers (early-outs) already exist; further cuts
+  (cumulus octaves, mirrorLight lobes) are visual-change
+  territory requiring screenshot gates.
+- **G33 — Grass hash SFU on all tiers (micro).** Batch B extended
+  distance-collapse to high/ultra, so `distance()` (sqrt) +
+  `fract(sin(dot))` now run per grass vertex everywhere
+  (~1.7M island-2 grass verts when submitted). Cheaper hashes
+  change *which* blades collapse — statistically identical
+  thinning, different pattern: screenshot-gate if pursued.
+
+### 10.4 Checked in round 3 and already fine
+
+- Fish steering: scratch vectors, no per-frame allocations
+  (22×21 separation loop is trivial CPU).
+- `second-island.js` clone sites exhausted (only the necessary
+  tree-copy clone remains).
+- Water ripple loop uniform-gated; `$1` mist early-out at clear
+  midday; `shadowAt` outside-frustum early-out; B1 underwater
+  `discard` precedes all noise work.
+- `Y2/O2` sun/climate per frame: trig + one object spread — fine.
+- Chunk-boundary duplication (G25) and mixed-kind divergence
+  (G24) remain measure-first/deferred as recorded in §9.
