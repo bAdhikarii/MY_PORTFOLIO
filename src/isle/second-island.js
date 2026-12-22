@@ -14,14 +14,36 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const X = 20.8, scale = .82, islandSize = 1.16;
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
+  // Direct typed-array XYZ mapping (interleaved-aware). Writing the
+  // backing arrays directly is much faster than per-vertex
+  // getX/setXYZ calls over ~1M-vertex geometries; the arithmetic and
+  // resulting floats are identical.
+  const _xyz = [0, 0, 0];
+  function mapXYZ(attr, fn) {
+    if (attr.isInterleavedBufferAttribute) {
+      const arr = attr.data.array, st = attr.data.stride, off = attr.offset;
+      for (let i = 0; i < attr.count; i++) {
+        const o = off + i * st;
+        fn(arr[o], arr[o + 1], arr[o + 2], _xyz);
+        arr[o] = _xyz[0]; arr[o + 1] = _xyz[1]; arr[o + 2] = _xyz[2];
+      }
+    } else {
+      const arr = attr.array, is = attr.itemSize;
+      for (let i = 0; i < attr.count; i++) {
+        const o = i * is;
+        fn(arr[o], arr[o + 1], arr[o + 2], _xyz);
+        arr[o] = _xyz[0]; arr[o + 1] = _xyz[1]; arr[o + 2] = _xyz[2];
+      }
+    }
+    attr.needsUpdate = true;
+  }
   function enlargeIsland(geometry) {
     for (const name of ['position', 'origin']) {
-      const attr = geometry.getAttribute(name);
-      for (let i = 0; i < attr.count; i++) {
-        attr.setXYZ(i, X + (attr.getX(i) - X) * islandSize,
-          attr.getY(i) * islandSize, attr.getZ(i) * islandSize);
-      }
-      attr.needsUpdate = true;
+      mapXYZ(geometry.getAttribute(name), (x, y, z, o) => {
+        o[0] = X + (x - X) * islandSize;
+        o[1] = y * islandSize;
+        o[2] = z * islandSize;
+      });
     }
     geometry.computeBoundingSphere();
     if (geometry.boundingSphere) geometry.boundingSphere.radius += 2;
@@ -33,14 +55,19 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   function addChunked(mesh, cell) {
     const geometry = mesh.geometry;
     const index = geometry && geometry.index;
-    if (!index || index.count < 24000) { scene.add(mesh); return mesh; }
+    if (!index || !index.array || geometry.isInstancedBufferGeometry || index.count < 24000) { scene.add(mesh); return mesh; }
+    const srcIndex = index.array;
     const pos = geometry.getAttribute('position');
+    const pInter = pos.isInterleavedBufferAttribute;
+    const pArr = pInter ? pos.data.array : pos.array;
+    const pOff = pInter ? pos.offset : 0;
+    const pStride = pInter ? pos.data.stride : pos.itemSize;
     const buckets = new Map();
     const triCount = index.count / 3;
     for (let t = 0; t < triCount; t++) {
-      const a = index.getX(t * 3), b = index.getX(t * 3 + 1), c = index.getX(t * 3 + 2);
-      const cx = (pos.getX(a) + pos.getX(b) + pos.getX(c)) / 3;
-      const cz = (pos.getZ(a) + pos.getZ(b) + pos.getZ(c)) / 3;
+      const a = srcIndex[t * 3], b = srcIndex[t * 3 + 1], c = srcIndex[t * 3 + 2];
+      const cx = (pArr[pOff + a * pStride] + pArr[pOff + b * pStride] + pArr[pOff + c * pStride]) / 3;
+      const cz = (pArr[pOff + a * pStride + 2] + pArr[pOff + b * pStride + 2] + pArr[pOff + c * pStride + 2]) / 3;
       const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell);
       let bucket = buckets.get(key);
       if (!bucket) buckets.set(key, bucket = []);
@@ -48,26 +75,42 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     if (buckets.size <= 1) { scene.add(mesh); return mesh; }
     const BA = index.constructor;
-    const attrNames = Object.keys(geometry.attributes);
+    const attrInfo = Object.keys(geometry.attributes).map(name => {
+      const attr = geometry.getAttribute(name);
+      const inter = !!attr.isInterleavedBufferAttribute;
+      return {
+        name, itemSize: attr.itemSize, normalized: attr.normalized, inter,
+        src: inter ? attr.data.array : attr.array,
+        off: inter ? attr.offset : 0,
+        stride: inter ? attr.data.stride : attr.itemSize
+      };
+    });
     for (const bucket of buckets.values()) {
       const remap = new Map();
       const order = [];
       for (const old of bucket) {
         if (!remap.has(old)) { remap.set(old, order.length); order.push(old); }
       }
-      const cg = geometry.clone();
-      for (const name of Object.keys(cg.attributes)) cg.deleteAttribute(name);
-      cg.groups.length = 0;
-      for (const name of attrNames) {
-        const attr = geometry.getAttribute(name);
-        const Arr = (attr.array || attr.data.array).constructor;
-        const arr = new Arr(order.length * attr.itemSize);
-        for (let i = 0; i < order.length; i++)
-          for (let k = 0; k < attr.itemSize; k++)
-            arr[i * attr.itemSize + k] = attr.getComponent(order[i], k);
-        const na = new BA(arr, attr.itemSize);
-        na.normalized = attr.normalized;
-        cg.setAttribute(name, na);
+      // Fresh geometry instead of geometry.clone(): clone() copied every
+      // attribute and the index of the whole source mesh for every bucket,
+      // then all of it was deleted and rewritten anyway.
+      const cg = new geometry.constructor();
+      for (const info of attrInfo) {
+        const Arr = info.src.constructor;
+        const arr = new Arr(order.length * info.itemSize);
+        const src = info.src, is = info.itemSize;
+        if (info.inter) {
+          for (let i = 0; i < order.length; i++) {
+            const so = info.off + order[i] * info.stride, d0 = i * is;
+            for (let k = 0; k < is; k++) arr[d0 + k] = src[so + k];
+          }
+        } else {
+          for (let i = 0; i < order.length; i++)
+            arr.set(src.subarray(order[i] * is, order[i] * is + is), i * is);
+        }
+        const na = new BA(arr, is);
+        na.normalized = info.normalized;
+        cg.setAttribute(info.name, na);
       }
       const idxArr = new Uint32Array(bucket.length);
       for (let i = 0; i < bucket.length; i++) idxArr[i] = remap.get(bucket[i]);
@@ -421,18 +464,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   function copyGardenMesh(source, factor, height, shift) {
     const copy = source.clone();
     copy.geometry = source.geometry.clone();
-    const position = copy.geometry.getAttribute('position');
-    const origin = copy.geometry.getAttribute('origin');
-    for (const attr of [position, origin]) {
-      for (let i = 0; i < attr.count; i++) {
-        attr.setXYZ(i, X - attr.getX(i) * factor + shift[0],
-          attr.getY(i) * factor + height, attr.getZ(i) * factor + shift[1]);
-      }
-      attr.needsUpdate = true;
-    }
-    const normal = copy.geometry.getAttribute('normal');
-    for (let i = 0; i < normal.count; i++) normal.setXYZ(i, -normal.getX(i), normal.getY(i), normal.getZ(i));
-    normal.needsUpdate = true;
+    for (const attr of [copy.geometry.getAttribute('position'), copy.geometry.getAttribute('origin')])
+      mapXYZ(attr, (x, y, z, o) => {
+        o[0] = X - x * factor + shift[0];
+        o[1] = y * factor + height;
+        o[2] = z * factor + shift[1];
+      });
+    mapXYZ(copy.geometry.getAttribute('normal'), (x, y, z, o) => { o[0] = -x; o[1] = y; o[2] = z; });
     enlargeIsland(copy.geometry);
     addChunked(copy, 6);
     return copy;
