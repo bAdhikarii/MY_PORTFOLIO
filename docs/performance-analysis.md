@@ -575,6 +575,12 @@ Consequences (why this matters for optimization):
   now shares source attribute buffers across chunks with
   partitioned indices (boundary verts stored once, startup copies
   gone); screenshot gate clean, probe totals unchanged.
+  **Island-1 render chunking landed 2026-12-22 (PC smoothness
+  pass):** P0/D0/U0/I0 render as shared-attribute index-partitioned
+  chunks (registration keeps whole-mesh data refs, so pick slots
+  and `flex` semantics are untouched), with kind-5 grass split into
+  distance-culled chunks. Measured on Intel iGPU: 9.4 → 47.2 fps
+  avg in the default view across the whole PC pass.
 
 ### 9.3 Checked in round 2 and already fine
 

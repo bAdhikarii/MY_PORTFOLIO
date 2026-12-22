@@ -750,6 +750,33 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   Desktop adaptive DPR (R5-4) covers sustained overload below these
   fixed costs.
 
+- **PC smoothness pass (owner-reported <60 fps on desktop,
+  2026-12-22):** measured first on the real GPU (Intel iGPU via
+  ANGLE/D3D11, `?perf=1` probe): started at 9.4 fps avg (median
+  83 ms) in the default view — vertex-bound (~7M tris/frame
+  accumulated across passes). Fixes: (a) island-1 meshes P0/D0/U0/I0
+  render-chunked with shared attributes + partitioned indices
+  (registration untouched — `Im` keeps whole-mesh data refs, `flex`
+  is the shared attribute), with kind-5 grass triangles split into
+  distance-culled chunk meshes (hidden beyond 40 m shader-collapse
+  band territory on standard, 125 m on high/ultra, hysteresis ×1.2);
+  island-2 `addChunked` gained the same grass split + registry.
+  (b) Weak-GPU auto-standard: `WEBGL_debug_renderer_info` vendor
+  match (Intel/Apple/Mali/Adreno/PowerVR/Immortalis) defaults to
+  standard tier when no explicit quality was chosen — this machine
+  measured high→standard as 9.4→11.5 fps alone. (c) Standard tier
+  now also feeds the 0.6× grass-generation scale. (d) Adaptive
+  floor 0.6 → 0.5 (new quantised level). (e) Desktop reflection
+  cadence 150 → 250 ms on standard tier. Result on the same Intel
+  iGPU at 1600×900, default view: **9.4 → 47.2 fps avg** (median
+  20.8 ms, p95 37 ms, canvas recovered to 1338×686 as adaptive
+  relaxed); pavilion close view ~49 fps. Remaining ceiling is
+  vertex submission (~3.8M tris/frame accumulated): a wide-view 60
+  on this iGPU needs the G18 attribute/geometry diet (source
+  recovery first), not more pipeline tuning — recorded honestly
+  rather than claimed. G15 is thereby partially superseded:
+  render-side chunking landed without touching pick slots.
+
 *End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
 harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, the

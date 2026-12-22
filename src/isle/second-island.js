@@ -12,6 +12,7 @@
 // corresponding monument part.
 function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower, grassScale = 1 }) {
   const X = 20.8, scale = .82, islandSize = 1.16;
+  const grassChunks = []; // kind-5 (grass) chunks, distance-culled per frame in Wt
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
   // Direct typed-array XYZ mapping (interleaved-aware). Writing the
@@ -66,13 +67,19 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const pArr = pInter ? pos.data.array : pos.array;
     const pOff = pInter ? pos.offset : 0;
     const pStride = pInter ? pos.data.stride : pos.itemSize;
+    const trA = geometry.getAttribute('traits');
+    const tInter = !!(trA && trA.isInterleavedBufferAttribute);
+    const tArr = trA ? (tInter ? trA.data.array : trA.array) : null;
+    const tOff = tInter ? trA.offset : 0;
+    const tStride = trA ? (tInter ? trA.data.stride : trA.itemSize) : 0;
     const buckets = new Map();
     const triCount = index.count / 3;
     for (let t = 0; t < triCount; t++) {
       const a = srcIndex[t * 3], b = srcIndex[t * 3 + 1], c = srcIndex[t * 3 + 2];
       const cx = (pArr[pOff + a * pStride] + pArr[pOff + b * pStride] + pArr[pOff + c * pStride]) / 3;
       const cz = (pArr[pOff + a * pStride + 2] + pArr[pOff + b * pStride + 2] + pArr[pOff + c * pStride + 2]) / 3;
-      const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell);
+      const gr = (tArr && tArr[tOff + a * tStride] === 5 && tArr[tOff + b * tStride] === 5 && tArr[tOff + c * tStride] === 5) ? 1 : 0;
+      const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell) + ',' + gr;
       let bucket = buckets.get(key);
       if (!bucket) buckets.set(key, bucket = []);
       bucket.push(a, b, c);
@@ -80,7 +87,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (buckets.size <= 1) { scene.add(mesh); return mesh; }
     if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const BA = index.constructor;
-    for (const bucket of buckets.values()) {
+    for (const [key, bucket] of buckets) {
       const cg = new geometry.constructor();
       for (const name of Object.keys(geometry.attributes)) cg.setAttribute(name, geometry.getAttribute(name));
       cg.setIndex(new BA(Uint32Array.from(bucket), 1));
@@ -101,6 +108,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       chunk.castShadow = mesh.castShadow;
       chunk.receiveShadow = mesh.receiveShadow;
       chunk.frustumCulled = true;
+      if (key.endsWith(',1')) {
+        chunk.userData.gc = [(mnx + mxx) / 2, (mny + mxy) / 2, (mnz + mxz) / 2];
+        grassChunks.push(chunk);
+      }
       scene.add(chunk);
     }
     return mesh;
@@ -2567,5 +2578,5 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const extra=b.mesh(material);
   enlargeIsland(extra.geometry);
   addChunked(extra, 5);
-  return extra;
+  return { extra, grassChunks };
 }
