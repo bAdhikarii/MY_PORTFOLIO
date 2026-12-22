@@ -9,7 +9,10 @@
  * samples rAF frame deltas and accumulates renderer.info across ALL
  * passes (shadow/reflection/main/post) via info.autoReset = false.
  *
- * Usage:  node scripts/perf-probe.mjs [--seconds=8]
+ * Usage:  node scripts/perf-probe.mjs [--seconds=8] [--mobile]
+ *         --mobile emulates a coarse-pointer phone (390×844 @2x, touch):
+ *         verifies the handheld path (standard tier default, 60 fps cap,
+ *         adaptive DPR) loads and reports the canvas buffer size.
  * Env:    EDGE_PATH (browser binary), PERF_PORT (http.server port, 8734)
  * No dependencies beyond node itself. Headless software-GL fps is
  * indicative only — triangle/call counts are exact; run on a real
@@ -23,6 +26,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = process.env.PERF_PORT || "8734";
 const SECONDS = Number((process.argv.find((a) => a.startsWith("--seconds=")) || "").split("=")[1]) || 8;
+const MOBILE = process.argv.includes("--mobile");
 const PAGE = `http://127.0.0.1:${PORT}/?perf=1`;
 const EDGE =
   process.env.EDGE_PATH ||
@@ -107,6 +111,10 @@ try {
   await connect();
   await send("Runtime.enable");
   await send("Page.enable");
+  if (MOBILE) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+    await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  }
   await send("Page.navigate", { url: PAGE });
   const t0 = Date.now();
   let readyMs = -1;
@@ -121,7 +129,7 @@ try {
   }
   if (readyMs < 0) throw new Error("window.__isle never appeared — did ?perf=1 reach the app?");
   const mem = await evalJS(
-    `JSON.stringify({ geometries: window.__isle.renderer.info.memory.geometries, textures: window.__isle.renderer.info.memory.textures, programs: window.__isle.renderer.info.programs.length })`
+    `JSON.stringify({ geometries: window.__isle.renderer.info.memory.geometries, textures: window.__isle.renderer.info.memory.textures, programs: window.__isle.renderer.info.programs.length, canvas: [window.__isle.renderer.domElement.width, window.__isle.renderer.domElement.height], coarse: matchMedia("(pointer:coarse) and (hover:none)").matches })`
   );
   const memory = JSON.parse(mem);
   // Accumulate renderer.info across every pass (autoReset off), sample frames.

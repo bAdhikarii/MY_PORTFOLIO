@@ -243,6 +243,11 @@ gate must approve. Effort/risk are honest guesses.
   hitches while adapting. Allocate RTs at the maximum (scale 1.0) size
   once and render with a scaled viewport/pattern, or quantise steps so
   reallocations are rare. *Visuals unchanged at any given scale.*
+  **Mitigated 2026-12-22 (Round 5):** steps quantised to
+  {1.0, 0.85, 0.7, 0.6} with 240-frame holds (was ±0.1 steps every
+  90–150 frames) — at most three reallocation bursts per descent
+  instead of up to four every ~1.5 s. The viewport-scissor variant
+  remains open (needs `$1`/`j1` ratio handling surgery).
 - **G8 — `I1` field evaluation pruning (startup).** `fi()` evaluates all
   ~19 ellipsoid terms for all 146,880 grid points. Cheap bounding
   rejection per term could skip most `sqrt`/noise work — but the `Ui`
@@ -285,6 +290,12 @@ gate must approve. Effort/risk are honest guesses.
   class that needs it and currently get fixed high tier. Resolution
   shifts are visible when they happen — needs owner approval; hysteresis
   already exists in the touch controller.
+  **Implemented 2026-12-22 (Round 5, owner-approved mobile pass):**
+  the `U` (coarse-pointer) gate in `Wt` was removed — `adp` now runs
+  on all pointers with the same thresholds/cooldowns; 60/120 Hz
+  desktops at target are untouched, only sustained >18.2 ms averages
+  step DPR down (floor 0.6). See G30 note for the handheld fps cap
+  shipped alongside.
 
 ### Structural (bigger wins, more surgery)
 
@@ -546,6 +557,14 @@ Consequences (why this matters for optimization):
   builders' emitted verts by an unmeasured factor (welding across
   chunks is impossible by construction). Only worth quantifying if
   G15 (chunking island 1) is ever attempted.
+  **Measured + fixed 2026-12-22 (Round 5):** in-page FNV position
+  census over island-2 chunk geometries: 2.87M stored verts vs
+  2.53M within-mesh uniques (11.9% position duplicates incl.
+  boundary copies; full-tuple weldable ≈0.18% per G14 — welding
+  remains a dead end, but the copies were the waste). `addChunked`
+  now shares source attribute buffers across chunks with
+  partitioned indices (boundary verts stored once, startup copies
+  gone); screenshot gate clean, probe totals unchanged.
 
 ### 9.3 Checked in round 2 and already fine
 
@@ -714,6 +733,11 @@ GPUs, ~30% of a typical integrated/mobile shared-memory budget.
   when the GPU allows (fps cap exists only in preview mode).
   A 60 fps cap on handhelds would save battery/thermals at the
   cost of 120 Hz smoothness — owner decision, not a silent change.
+  **Implemented 2026-12-22 (Round 5, owner-approved):** handhelds now
+  default to the existing `Zr` leaky-bucket cap at 60 fps (explicit
+  `__isleOptions.fps` / `isleConfigure({fps})` still overrides);
+  desktop remains uncapped. First-visit handhelds also default to
+  `standard` quality and a 2.4Mpx budget (`optimize.md` §12.4).
 - **G31 — Shadow RT color attachment (memory observation).**
   Allocated and cleared but never written (depth-only override).
   **Corrected 2026-12-22:** the colour texture is RED8 (the app sets
@@ -729,7 +753,13 @@ GPUs, ~30% of a typical integrated/mobile shared-memory budget.
   ~29 fetches/water-fragment at supersampled res (§10.1). The
   lossless levers (early-outs) already exist; further cuts
   (cumulus octaves, mirrorLight lobes) are visual-change
-  territory requiring screenshot gates.
+  territory requiring screenshot gates. **Round-5 audit
+  (2026-12-22):** sky-dome-into-reflection shortcut checked and
+  rejected — no dome renders into the reflection RT (mirror far
+  1200; sky is synthesized procedurally in `im` before the reflection
+  sample, and open-water refl.a≈0 makes it load-bearing);
+  `cumulus()` has no exact-zero gate. No further lossless lever;
+  remains visual-gated.
 - **G33 — Grass hash SFU on all tiers (micro).** Batch B extended
   distance-collapse to high/ultra, so `distance()` (sqrt) +
   `fract(sin(dot))` now run per grass vertex everywhere

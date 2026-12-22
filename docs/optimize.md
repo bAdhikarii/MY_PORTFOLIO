@@ -441,28 +441,53 @@ at current HEAD:
    (~66 MB saved, culling granularity preserved). **G15 remains
    deferred** (`flex` ranges + pick identity coupling on island-1
    meshes).
-4. **R5-4 = G13 + G30, no desktop adaptive resolution, no fps cap.**
+4. **R5-4 = G13 + G30, no desktop adaptive resolution, no fps cap — DONE
+   2026-12-22 (see §12.4).**
    Integrated-GPU laptops are forced to high tier; 120 Hz panels render
    uncapped when the GPU allows (battery/thermal). One controller
    (target ~55–60 fps, DPR floor 0.6, existing touch hysteresis)
    covers both. Owner decision on visible resolution shifts.
-5. **R5-5 = G7, adaptive-resize RT reallocation.** Each DPR step
-   reallocates six targets (MSAA scene buffers are the expensive
-   part). Max-size allocation + viewport scissor removes the hitches.
-6. **R5-6 = G32, water fragment structure.** ~29 fetches/water-fragment
-   at supersampled res, including a full procedural `skyColor()`
-   evaluation (cloud FBM) per water pixel on top of the sky dome's own.
-   *Audit first:* confirm whether the sky dome renders into the
-   reflection RT — if so, sampling it (already blurred by water
-   normals) replaces the per-pixel procedural sky and roughly halves
-   sky cost over the lake. Visual-gated.
-7. **R5-7 = G18, attribute diet.** ~400 MB geometry at 60 B/vert
-   (island 2) / 48 B interleaved (island 1). Packing `traits`/
-   `pigment` to half/byte could save ~100–150 MB; precision risk,
-   screenshot gate mandatory.
-8. **R5-8 = G25, chunk-boundary duplication — measure it.** The VM
-   harness can count unique tuples per chunk in minutes; until
-   measured, island-1 chunking (G15) sizing is guesswork.
+5. **R5-5 = G7, adaptive-resize RT reallocation — MITIGATED
+   2026-12-22.** Each DPR step reallocates six targets (MSAA scene
+   buffers are the expensive part). Steps quantised to
+   {1.0, 0.85, 0.7, 0.6} with 240-frame holds (see §12.4); the
+   max-size-allocation + viewport-scissor variant remains open.
+6. **R5-6 = G32, water fragment structure — AUDITED 2026-12-22, no
+   safe lossless cut found.** The sky-dome shortcut does not apply:
+   there is no dome geometry in the reflection path (mirror camera
+   far=1200; sky is synthesized procedurally in the water shader's
+   `sky` term *before* the reflection sample, and open-water pixels
+   have refl.a≈0 so the procedural sky is load-bearing there).
+   `cumulus()` (2 calls/pixel) has no exact-zero gate (cloudCover is
+   rarely 0). Remaining cuts are visual-change territory (G32) —
+   revisit only with screenshot gates on a real GPU.
+   *Owner-reported sakura bareness fixed alongside:* sakura blossom
+   sprays shared kind 5 (grass), so the summer tint
+   `(0.57, 0.936, 1.24)` turned their pinks dark mauve-brown and the
+   grass distance-cull thinned them — branches only at default views.
+   Blossom sprays are now kind 9 (sway/growth like kind 5, excluded
+   from the seasonal tint block and the grass cull), with ~1.6×
+   larger leaves; screenshot-verified full pink canopy in summer
+   and spring (§12.4).
+7. **R5-7 = G18, attribute diet — censused 2026-12-22, deferred.**
+   ~400 MB geometry at 60 B/vert (island 2) / 48 B interleaved
+   (island 1). Packing `traits`/`pigment` to half/byte could save
+   ~100–150 MB; precision risk, screenshot gate mandatory. Census:
+   trait writes live inside the minified `wn` builder family
+   (tube/leaf/ball/face) with hardcoded interleaved strides, plus
+   interaction-system reads (`traits.getZ` plant timing) — packing
+   rewrites stride layouts across all of them. Not safe to attempt
+   by regex surgery without source recovery (F1); revisit after.
+8. **R5-8 = G25, chunk-boundary duplication — MEASURED + FIXED
+   2026-12-22.** In-page census (FNV position hashes over island-2
+   chunk geometries): 2.87M stored verts vs 2.53M within-mesh uniques
+   (11.9% position duplicates incl. boundary copies; full-tuple
+   weldable ≈0.18% per G14, so welding is still a dead end — but the
+   copies themselves were the waste). `addChunked` now shares source
+   attribute buffers across chunk geometries with partitioned
+   indices (same pattern as the G16 tree), eliminating per-chunk
+   copies entirely. Screenshot gate clean; probe totals unchanged
+   (23,299,764 tris accumulated in both runs).
 9. **R5-9 = G6, `Im` pick-hash retained memory.** The per-cell `Map`
    of arrays over 1.66M island-1 tris lives for the app's lifetime;
    CSR layout deferred in round 2 for dynamic register/unregister
@@ -517,6 +542,50 @@ at current HEAD:
   island 2 while brushing island 1. Screenshot gate (noon/dusk):
   tree identical in placement/shadow; probe clean. G15 (chunking
   island 1) remains deferred per §12.2 item 3.
+- **R5-4 implemented (mobile pass, owner-requested):** (a) desktop
+  adaptive resolution enabled — the `adp` controller in `Wt` now runs
+  on all pointers (`if(U&&!P)` → `if(!P)`); same proven thresholds
+  (avg >18.2 ms over ≥45 frames → −0.1 DPR, floor 0.6; <17.5 ms →
+  recover, ceil 1.0; cooldowns 90/150 frames), so 60/120 Hz desktops
+  at target stay untouched and only genuinely struggling GPUs step
+  down. (b) Handheld fps cap: `Zr` (existing leaky-bucket cap in
+  `eg`) now defaults to 60 on coarse pointers when no explicit
+  `__isleOptions.fps` is set — 120 Hz phones no longer render
+  uncapped (battery/thermal); desktop remains uncapped by design.
+  (c) Handheld first-visit defaults to `standard` quality (no saved
+  or URL quality) — shadow 2048², 12 DOF taps, grass-collapse band,
+  bank 0.42; saved prefs and `?quality=` still win. (d) Handheld
+  pixel budget 3.2M → 2.4M px (binds on tablets/large phones).
+  Verified: desktop noon screenshot byte-stable in framing/resolution
+  (adaptive stays 1.0 under virtual time); mobile-emulation probe
+  (390×844 @2x, touch): coarse detected, canvas 780×1688, clean load,
+  no exceptions. Known residual: each adaptive step reallocates RTs
+  via `$()` (G7/R5-5, since mitigated by quantised steps — see below); fps cap effect itself is
+  code-verified (SwiftShader can't reach 60 fps to observe it).
+- **R5-5 mitigated:** adaptive-DPR steps quantised to
+  {1.0, 0.85, 0.7, 0.6} with 240-frame cooldowns (was ±0.1 every
+  90–150 frames) — reallocation bursts go from up to four every
+  ~1.5 s to at most three, ≥4 s apart, per descent. Desktop noon
+  screenshot unchanged (adaptive stays at 1.0 at target fps); probe
+  clean. True viewport-scissor elimination remains open (needs
+  `$1`/`j1` ratio surgery).
+- **Sakura blossom fix (owner-reported):** blossom sprays moved from
+  kind 5 (grass) to new kind 9 — excluded from the summer tint
+  multiply and the grass distance cull, larger leaves (~1.6×) — full
+  pink/white canopy now reads at default viewing distances in
+  summer and spring (screenshot-verified). Kind 9 hooks: vertex
+  sway/growth-start/sun-pass-collapse branches in `uc`, `veg` in `B1`;
+  seasonal tint block intentionally excludes kind 9 (pinks year-round).
+- **R5-6 audit:** no safe lossless water-sky cut (see item 6).
+- **R5-8 implemented:** `addChunked` (second-island.js) shares source
+  attribute buffers across chunk geometries (partitioned indices,
+  per-chunk manual bounding spheres) instead of de-interleaving and
+  copying attributes per chunk — boundary vertices now stored once,
+  startup copies eliminated. Verified: screenshot identical, probe
+  accumulated totals unchanged, `check:isle` green.
+- **R5-7 censused/deferred:** traits packing sites enumerated
+  (minified `wn` builders with hardcoded strides + `Im` reads);
+  unsafe by regex surgery — revisit after source recovery (F1).
 - **F4 implemented:** `?perf=1` hook — `window.__isle = {renderer, scene,
   camera, mirrorCamera}` set inside `hm()` in `src/isle/app.txt` (the
   editable source; propagated by the assembler). Committed probe

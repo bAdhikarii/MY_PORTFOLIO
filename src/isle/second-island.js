@@ -50,8 +50,12 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   // Split a baked builder mesh into spatial chunks (XZ cells) so frustum
   // culling skips off-screen parts instead of drawing whole meshes.
-  // Triangles/attributes are copied verbatim (de-interleaved), so the
-  // rendered result is identical; only draw submission changes.
+  // Round 5: chunk geometries SHARE the source attribute buffers (one GPU
+  // upload; three caches by attribute object) with partitioned indices, so
+  // boundary vertices are stored once instead of per-chunk copies — the old
+  // path de-interleaved and copied every attribute per chunk (measured
+  // ~1.3–1.6× vertex storage duplication, optimize.md §12 R5-8). Rendered
+  // result is identical; only submission/storage changes.
   function addChunked(mesh, cell) {
     const geometry = mesh.geometry;
     const index = geometry && geometry.index;
@@ -74,49 +78,25 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       bucket.push(a, b, c);
     }
     if (buckets.size <= 1) { scene.add(mesh); return mesh; }
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
     const BA = index.constructor;
-    const attrInfo = Object.keys(geometry.attributes).map(name => {
-      const attr = geometry.getAttribute(name);
-      const inter = !!attr.isInterleavedBufferAttribute;
-      return {
-        name, itemSize: attr.itemSize, normalized: attr.normalized, inter,
-        src: inter ? attr.data.array : attr.array,
-        off: inter ? attr.offset : 0,
-        stride: inter ? attr.data.stride : attr.itemSize
-      };
-    });
     for (const bucket of buckets.values()) {
-      const remap = new Map();
-      const order = [];
-      for (const old of bucket) {
-        if (!remap.has(old)) { remap.set(old, order.length); order.push(old); }
-      }
-      // Fresh geometry instead of geometry.clone(): clone() copied every
-      // attribute and the index of the whole source mesh for every bucket,
-      // then all of it was deleted and rewritten anyway.
       const cg = new geometry.constructor();
-      for (const info of attrInfo) {
-        const Arr = info.src.constructor;
-        const arr = new Arr(order.length * info.itemSize);
-        const src = info.src, is = info.itemSize;
-        if (info.inter) {
-          for (let i = 0; i < order.length; i++) {
-            const so = info.off + order[i] * info.stride, d0 = i * is;
-            for (let k = 0; k < is; k++) arr[d0 + k] = src[so + k];
-          }
-        } else {
-          for (let i = 0; i < order.length; i++)
-            arr.set(src.subarray(order[i] * is, order[i] * is + is), i * is);
-        }
-        const na = new BA(arr, is);
-        na.normalized = info.normalized;
-        cg.setAttribute(info.name, na);
+      for (const name of Object.keys(geometry.attributes)) cg.setAttribute(name, geometry.getAttribute(name));
+      cg.setIndex(new BA(Uint32Array.from(bucket), 1));
+      // Per-chunk bounds from its own vertices (+2.5 margin, as before).
+      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
+      for (const vi of new Set(bucket)) {
+        const o = pOff + vi * pStride;
+        const vx = pArr[o], vy = pArr[o + 1], vz = pArr[o + 2];
+        if (vx < mnx) mnx = vx; if (vx > mxx) mxx = vx;
+        if (vy < mny) mny = vy; if (vy > mxy) mxy = vy;
+        if (vz < mnz) mnz = vz; if (vz > mxz) mxz = vz;
       }
-      const idxArr = new Uint32Array(bucket.length);
-      for (let i = 0; i < bucket.length; i++) idxArr[i] = remap.get(bucket[i]);
-      cg.setIndex(new BA(idxArr, 1));
-      cg.computeBoundingSphere();
-      if (cg.boundingSphere) cg.boundingSphere.radius += 2.5;
+      cg.boundingSphere = geometry.boundingSphere.clone();
+      cg.boundingSphere.center.set((mnx + mxx) / 2, (mny + mxy) / 2, (mnz + mxz) / 2);
+      const ddx = (mxx - mnx) / 2, ddy = (mxy - mny) / 2, ddz = (mxz - mnz) / 2;
+      cg.boundingSphere.radius = Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) + 2.5;
       const chunk = new mesh.constructor(cg, mesh.material);
       chunk.castShadow = mesh.castShadow;
       chunk.receiveShadow = mesh.receiveShadow;
@@ -1791,7 +1771,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
             for (let m = 0; m < nL; m++) {
               const along = .05 + R() * .95;
               const px = I[0] + F[0] * along, py = I[1] + F[1] * along, pz = I[2] + F[2] * along;
-              const len = MM * s * (.57 + R() * .67);
+              const len = MM * s * (.9 + R() * 1.05);
               const xa = R() * Math.PI * 2, hr = (R() * 1.13 - .36) * len;
               const dir = [Math.cos(xa) * hr + F[0] * .12, len + F[1] * .12, Math.sin(xa) * hr + F[2] * .12];
               const hw2 = (R() * .42 - .21) * len;
@@ -1815,7 +1795,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           let bright = deep ? sc(deepTones[toneIdx % 4], .95 + R() * .2) : sc(tone, .92 + R() * .3);
           if (oy > 0) bright = mixCol(bright, pale, Math.min(.3, oy * 1.4));
           const baseCol = sc(deep ? deepTones[toneIdx % 4] : dark, .9 + R() * .2);
-          hb.kind = 5;
+          hb.kind = 9;
           spray(I, M, bright, baseCol, 6, 6);
           if (R() < .65) {
             const ba = R() * Math.PI * 2, bl = M * s * (2.1 + R() * 1.1);
@@ -1824,7 +1804,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                         mid[2] + (I2[2] - mid[2]) * .55];
             hb.kind = 0;
             curveTube([mid, m2, I2], [M * .055, M * .04, M * .012], sc(bark, 1.2), 4, .02, 4);
-            hb.kind = 5;
+            hb.kind = 9;
             spray(I2, M * .82, bright, baseCol, 3, 5);
           }
           if (R() < .08) {
