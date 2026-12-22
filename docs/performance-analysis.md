@@ -566,3 +566,18 @@ Consequences (why this matters for optimization):
 - The reflection cadence (109 ms) could stay as-is now that Batch B
   cut its resolution; further cadence changes trade visible water
   judder for the spikes already removed.
+
+**Round-2 implementation (2026-12-22, G19–G22):** implemented and
+validated (geometry checksums identical to baseline for all 117
+meshes; Node shim desktop + touch paths clean; served page
+verified). G20: `renderer.compile()` warmup for main/pool/bank/
+post scenes at the end of `hm()` (rain materials still visible at
+that point, so first-rain compiles; cost moved into startup).
+G19: external `resize()` debounced 90 ms (internal `\$()` calls
+from quality/adaptive paths unchanged; canvas CSS-stretches
+briefly during a drag, then settles at full size). G21: brush
+records latest pointer position and processes one segment per
+frame inside `Im.update` (latency ≤1 frame; speed still derived
+from event timestamps). G22: `el.leaf` uses per-builder scratch
+vectors (`this._lsc`) instead of per-leaf clones. G23–G25 remain
+observations/deferred per above.
