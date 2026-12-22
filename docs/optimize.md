@@ -317,10 +317,19 @@ Implemented, with measured/honest deviations noted:
 7. **Adaptive resolution** — done: a frame-time controller inside the
    renderer rescales devicePixelRatio (0.6–1.0 of native) on touch
    devices, targeting ~55 fps with hysteresis and cooldowns.
-8. **Progressive startup** — done in part: island 1 renders first;
-   island 2 + bridge build after the first frames. The `clone()`
-   churn inside the minified `wn.tube` was left alone (high risk, low
-   reward next to deferring the whole island build).
+8. **Progressive startup** — superseded by owner request (island 2
+   popping in seconds after island 1 was reported as wrong): island 2
+   + bridge now build synchronously in the same top-level startup
+   sequence as island 1 (`createSecondIsland(...)` and
+   `j2.add(createIslandBridge(...))` immediately after
+   `j2.add(P0, D0, U0, I0)`, before the render loop starts), so both
+   islands are present in the first rendered frame. Trade-off: the
+   first frame waits for island 2's generation (plain blue
+   background meanwhile) instead of showing island 1 first and then
+   stalling while island 2 built. The `clone()` churn inside the
+   minified `wn.tube` was left alone. All other optimizations
+   (chunked culling inside the island-2 build, low-end `grassScale`)
+   are retained.
 9. **Fish instancing** — done: the 22 fish are one instanced draw
    (per-instance matrix + phase/pattern/beat attributes); the CPU
    steering code is unchanged and now drives un-rendered state-holder
