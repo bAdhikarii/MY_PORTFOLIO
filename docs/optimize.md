@@ -576,6 +576,10 @@ at current HEAD:
   summer and spring (screenshot-verified). Kind 9 hooks: vertex
   sway/growth-start/sun-pass-collapse branches in `uc`, `veg` in `B1`;
   seasonal tint block intentionally excludes kind 9 (pinks year-round).
+  The two courtyard maples west of the house shared the same kind-5
+  bug (bare at standard tier: grass-cull band 24–40u deleted every
+  leaf at default viewing distances; orange-pixel census in the maple
+  crop: 22 → 331 after moving maple sprays to kind 9 as well).
 - **R5-6 audit:** no safe lossless water-sky cut (see item 6).
 - **R5-8 implemented:** `addChunked` (second-island.js) shares source
   attribute buffers across chunk geometries (partitioned indices,
@@ -685,7 +689,39 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   device/GPU: run it there (120 s thermal soak), DevTools GPU panel
   per §7, and screenshot diffs for any future visual-gated item.
 
-*End of analysis. Runtime changes this round: G17 shell removal
-(build-isle.py/vite.config/package.json + deleted shell files) and the
+- **Low-RAM / low-end pass (owner-requested, 2026-12-22):** (a)
+  reflection cadence on handhelds 109 ms → 220 ms (whole-scene mirror
+  re-render halved in frequency; desktop unchanged); (b) standard-tier
+  shadow map 2048² → 1536² (−44% shadow RT memory); (c) standard-tier
+  scene target MSAA 2 → 0 samples (resolve bandwidth + ~2× scene-RT
+  storage saved; post taps already soften edges); (d) grass generation
+  scale 0.6 now also triggers on ≤6 cores or ≤4 GB `deviceMemory`
+  (was ≤4 cores only). Screenshot gate: standard-tier noon before/
+  after visually identical (shadow softness and edges unchanged at
+  viewing distance); mobile-emulation probe clean (coarse detected,
+  canvas 780×1688, per-frame accumulated triangles down from ~10.8M
+  to ~7.0M in the SwiftShader sample, reflection cadence effect).
+  Explicitly *not* done (unsafe/unmeasurable here): dropping CPU-side
+  attribute arrays after upload (breaks context-restore re-upload and
+  island-1 `flex` updates), pigment/traits packing (G18, needs source
+  recovery), audio buffer sample-rate reduction (~5 MB, negligible).
+
+- **Low-end adaptive timing fix (owner-reported mobile slowness,
+  verified against live badhikari.com.np):** the `adp` controller
+  counted frames (≥45 samples, 90–240-frame cooldowns) — at 5 fps a
+  first step-down took ~9 s and full descent ~1 min, so weak phones
+  sat at full DPR far too long. Steps are now wall-clock gated
+  (evaluate every ≥2.5 s with ≥12 samples; each frame's contribution
+  capped at 100 ms so <10 fps devices still register). Live-site
+  audit: Cloudflare KTM edge, TTFB 0.14 s, gzip 258 KB — network is
+  not a factor; perceived load latency is the synchronous builders
+  (2.3 s ready on this machine, several× on phones) plus first-tap
+  audio buffer generation, whose pow-loop was replaced with a
+  recurrence (~3–5× faster IR generation). Deployed build at audit
+  time predated the low-RAM pass (reflection cadence/shadow size);
+  redeploy of root `index.html` required (≤5 min CF propagation).
+
+*End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
-harness).*
+harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, and the
+low-RAM pass above.*

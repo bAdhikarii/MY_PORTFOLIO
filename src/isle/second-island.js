@@ -1586,7 +1586,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       // leaves clustered at twig ends in spiralled sprays (Am's c() recipe),
       // same orange/yellow palette, finer and far denser than before
-      hb.kind=5;
+      hb.kind=9;
       hb.root=P(X+x,baseY,z);
       for(const tw of twigs) {
         const ang0=R()*Math.PI*2;

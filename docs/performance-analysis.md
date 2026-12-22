@@ -246,8 +246,12 @@ gate must approve. Effort/risk are honest guesses.
   **Mitigated 2026-12-22 (Round 5):** steps quantised to
   {1.0, 0.85, 0.7, 0.6} with 240-frame holds (was ±0.1 steps every
   90–150 frames) — at most three reallocation bursts per descent
-  instead of up to four every ~1.5 s. The viewport-scissor variant
-  remains open (needs `$1`/`j1` ratio handling surgery).
+  instead of up to four every ~1.5 s. **Timing fix (2026-12-22):**
+  frame-count cooldowns assumed ~60 fps — at 5 fps the first step
+  took ~9 s. Steps are now wall-clock gated (≥2.5 s and ≥12 samples
+  between evaluations, per-frame contribution capped at 100 ms).
+  The viewport-scissor variant remains open (needs `$1`/`j1` ratio
+  handling surgery).
 - **G8 — `I1` field evaluation pruning (startup).** `fi()` evaluates all
   ~19 ellipsoid terms for all 146,880 grid points. Cheap bounding
   rejection per term could skip most `sqrt`/noise work — but the `Ui`
