@@ -88,8 +88,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   const dockTopY = Math.min(gradedGroundY(-1.1, 6.45) + .39, .36);
 
-  // Terrain grid like N1: sandy-to-grey vertex colour by height + noise,
-  // quads only where the lakebed is above -.28 so the edge breaks naturally.
+  // Terrain grid like N1: sandy-to-grey vertex colour by height + noise.
+  // The full sheet is emitted and its perimeter is skirted below the
+  // waterline, so the lakebed edge never opens a see-through gap.
   // Path corridors (local coords), the island-2 counterpart of N1's `go`
   // point list: every stepping-stone route is registered here so the
   // grass/flower/fern scatter rejects seeds on the path (N1's io() rule),
@@ -122,7 +123,30 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .268);
       const colr = scaleCol(mixCol(sand, rockGrey, ct), .92 + .25 * noise2(lx * 2, lz * 2, 0));
       const f = tb.vert(point(X + lx, h, lz), nrm, colr);
-      if (cI > 0 && rI > 0 && h > -.28) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
+      if (cI > 0 && rI > 0) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
+    }
+    // Perimeter skirt: the sheet edge drops well below the waterline so no
+    // see-through gap opens between the lakebed edge and the shore at
+    // grazing camera angles (the old -.28 contour cut left an open edge).
+    {
+      const skirtCol = scaleCol(color(0x5a6058), .88);
+      const strip = idxs => {
+        let prev = null;
+        for (const vi of idxs) {
+          const lx = x0 + (x1 - x0) * (vi % (cols + 1)) / cols;
+          const lz = z0 + (z1 - z0) * Math.floor(vi / (cols + 1)) / rows;
+          const h = heights[vi];
+          const nrm = point(lx + .4, .08, lz + .3).normalize();
+          const top = tb.vert(point(X + lx, h, lz), nrm, skirtCol);
+          const bot = tb.vert(point(X + lx, Math.min(h, -1.05), lz), nrm, skirtCol);
+          if (prev) tb.quad(prev[0], prev[1], bot, top);
+          prev = [top, bot];
+        }
+      };
+      const topRow = [], botRow = [], leftCol = [], rightCol = [];
+      for (let cI = 0; cI <= cols; cI++) { topRow.push(cI); botRow.push(rows * (cols + 1) + cI); }
+      for (let rI = 0; rI <= rows; rI++) { leftCol.push(rI * (cols + 1)); rightCol.push(rI * (cols + 1) + cols); }
+      strip(topRow); strip(rightCol); strip(botRow.reverse()); strip(leftCol.reverse());
     }
     // Rocks ported from the first island's real qn/N1 construction in app.txt:
     // unit icosphere triangle soups (F1 = IcosahedronGeometry(1,[0,1,2,4,8,12])),
@@ -380,7 +404,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
   garden.kind = 5;
-  for (let i = 0; i < 52000; i++) {
+  for (let i = 0; i < 102000; i++) {
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
@@ -388,7 +412,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
-    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
+    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
     const f0 = gardenRandom() * Math.PI * 2;
     for (let j = 0; j < 6; j++) {
       const m = j * 2.39 + f0;
@@ -396,10 +420,29 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         bh * grange(.41, 1.32), m, scaleCol(tint, grange(.73, 1.13)));
     }
   }
+  // curated dense tufts along garden edges (island-1 density, kept
+  // natural): taller blades in loose patches at path borders, terrace
+  // corners and under the trees, kept off paths and stone
+  {
+    const tuftSpots = [[5.2,3.4],[7.8,4.4],[6.3,5.3],[-5.2,3.5],[-6.0,-2.0],[-5.9,-3.0],[4.4,-4.5],[-4.9,-4.2],[2.7,-5.3],[-3.4,4.5],[1.6,4.4],[-4.5,5.6],[3.2,3.9],[-1.8,-4.6],[5.6,-1.8]];
+    for (const [tx, tz] of tuftSpots) for (let i = 0; i < 30; i++) {
+      const lx = tx + grange(-.85, .85), lz = tz + grange(-.85, .85);
+      const y = gradedGroundY(lx, lz);
+      if (y < .006 || y > 1.78 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .34) continue;
+      const bh = grange(.16, .34) + noise2(lx * 2.6, lz * 2.6, 0) * .06;
+      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
+      const f0 = gardenRandom() * Math.PI * 2;
+      for (let j = 0; j < 8; j++) {
+        const m = j * 2.39 + f0;
+        grassBlade(garden, point(X + lx + Math.cos(m) * grange(.006, .07), y - .021, lz + Math.sin(m) * grange(.006, .07)),
+          bh * grange(.45, 1.3), m, scaleCol(tint, grange(.7, 1.18)));
+      }
+    }
+  }
   // flower clusters: curated along the paths and banks, plus random drifts
   const gc = [16734085, 16751535, 16767592, 16775398, 16775935, 15418755, 16757556, 15392767];
-  const flowerCentres = [[-4.9, 1.9], [-4.4, 2.7], [-3.2, 3.1], [-1.8, 3.3], [3.9, 2.9], [4.3, -1.2], [4.0, -3.4], [-5.4, -2.2], [-5.2, 3.2], [2.2, 5.2], [-1.9, 4.9], [5.6, .6], [-6.3, -.6], [1.5, -4.6], [3.9, 4.3], [-5.0, -3.6]];
-  for (let i = 0; i < 64; i++) flowerCentres.push([grange(-8.5, 8.5), grange(-5.2, 5.2)]);
+  const flowerCentres = [[-4.9, 1.9], [-4.4, 2.7], [-3.2, 3.1], [-1.8, 3.3], [3.9, 2.9], [4.3, -1.2], [4.0, -3.4], [-5.4, -2.2], [-5.2, 3.2], [2.2, 5.2], [-1.9, 4.9], [5.6, .6], [-6.3, -.6], [1.5, -4.6], [3.9, 4.3], [-5.0, -3.6], [5.5, 2.2], [6.8, 3.4], [-6.0, 3.0], [4.6, 4.6], [-2.6, 6.3], [0.8, 6.6], [3.4, -5.3], [-5.8, -4.4], [6.2, -.8], [-3.8, -4.9]];
+  for (let i = 0; i < 84; i++) flowerCentres.push([grange(-8.5, 8.5), grange(-5.2, 5.2)]);
   for (const [fx, fz] of flowerCentres) {
     const n = Math.floor(grange(8, 22));
     for (let o = 0; o < n; o++) {
@@ -419,15 +462,40 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .9) return;   // under the bridge span
     const root = point(X + lx, y - .014, lz);
     garden.kind = 5; garden.root = root;
-    const lcol = color([7709490, 9808168, 8495402, 6525493][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
+    const lcol = color([9480503, 5472040, 4878117, 9808168][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
     for (let c = 0; c < 11; c++) {
       const u = c * 2.4, w = grange(.029, .066);
       garden.leaf(root, point(Math.sin(u) * grange(.12, .39), grange(.11, .3), Math.cos(u) * grange(.12, .39)),
         point(Math.cos(u) * w, grange(.029, .066), -Math.sin(u) * w), scaleCol(lcol, .46), lcol, grange(.073, .128));
     }
   }
-  for (const [fx, fz] of [[-4.75, -1.2], [-4.75, 2.2], [3.6, -2.0], [3.8, 1.35], [-1.3, 5.3], [1.3, 5.4], [-4.95, 2.5], [3.9, 2.6], [-5.9, -3.4]]) fernFan(fx, fz);
-  for (let i = 0; i < 380; i++) fernFan(grange(-9.2, 9.2), grange(-5.9, 5.9));
+  for (const [fx, fz] of [[-4.75, -1.2], [-4.75, 2.2], [3.6, -2.0], [3.8, 1.35], [-1.3, 5.3], [1.3, 5.4], [-4.95, 2.5], [3.9, 2.6], [-5.9, -3.4], [5.3, 4.6], [6.9, 5.2], [-5.3, -3.8], [2.8, -5.0], [-6.2, 1.2]]) fernFan(fx, fz);
+  for (let i = 0; i < 470; i++) fernFan(grange(-9.2, 9.2), grange(-5.9, 5.9));
+  // mushrooms in the damp shade, like Cm's o0 fans near the waterline:
+  // pale fan caps clustered at tree bases and the north bank
+  function mushroom(lx, lz, s) {
+    const y = gradedGroundY(lx, lz);
+    if (y < -.03 || y > 1.6 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .4) return;
+    const base = point(X + lx, y - .012, lz);
+    garden.root = base; garden.kind = 8;
+    const up = point(grange(-.11, .11), 1, grange(-.1, .1)).normalize();
+    const a0 = gardenRandom() * Math.PI * 2;
+    const mcol = scaleCol(color([8232511, 9087288, 5802819, 8361780, 9743438][Math.floor(gardenRandom() * 5)]), grange(.83, 1.23));
+    const centre = garden.vert(base, up, scaleCol(mcol, .76));
+    let prev = -1;
+    for (let o = 0; o <= 18; o++) {
+      const ang = a0 + o / 18 * Math.PI * 2, rr = s * grange(.94, 1.065);
+      const px = base.x + Math.cos(ang) * rr, pz = base.z + Math.sin(ang) * rr;
+      const py = base.y + s * grange(.024, .139) - ((px - base.x) * up.x + (pz - base.z) * up.z) * up.y;
+      const c = garden.vert(point(px, py, pz), up, scaleCol(mcol, grange(.92, 1.12)), 1);
+      if (prev >= 0) garden.tri(centre, prev, c);
+      prev = c;
+    }
+    garden.kind = 5;
+  }
+  for (const [mx, mz] of [[5.9,3.3],[6.8,4.3],[5.7,4.7],[-5.3,3.2],[-5.8,-2.8],[-3.6,-4.3],[1.2,-4.9],[4.2,-4.4],[-4.6,-3.5],[2.2,5.9]])
+    for (let i = 0; i < 4; i++) mushroom(mx + grange(-.5, .5), mz + grange(-.5, .5), grange(.05, .16));
+  for (let i = 0; i < 46; i++) mushroom(grange(-8.6, 8.6), grange(-5.6, 5.6), grange(.04, .15));
   // lily pads in the shallows, like Cm's o0 fans at the waterline points
   function lilyPad(base, r) {
     garden.root = base; garden.kind = 8;
@@ -460,34 +528,22 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       flower(garden, point(X + px, .02, pz), grange(.04, .147), grange(.073, .133),
         [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
   }
-  // Curated lotus in the front shallows (sparse, like the first island):
-  // pads reused from lilyPad, two open flowers and two buds on stems.
-  {
-    const petalA = color(0xf6b8c6), petalB = color(0xef8fb4), petalC = color(0xfde3ea);
-    function lotusFlower(lx, lz, open) {
-      const base = point(X + lx, .02, lz);
-      garden.root = base; garden.kind = 5;
-      garden.tube([point(X + lx, -.3, lz), base], [.022, .028], color(0x5d7d4a), 5);
-      const nP = open ? 7 : 5;
-      for (let k = 0; k < nP; k++) {
-        const a = k * Math.PI * 2 / nP + grange(-.2, .2);
-        const tilt = open ? grange(.42, .62) : grange(.1, .22);
-        const plen = open ? grange(.2, .27) : grange(.16, .21);
-        garden.leaf(point(base.x, base.y + .1, base.z),
-          point(Math.cos(a) * plen * Math.sin(tilt), plen * Math.cos(tilt), Math.sin(a) * plen * Math.sin(tilt)),
-          point(-Math.sin(a) * plen * .34, plen * .16, Math.cos(a) * plen * .34),
-          scaleCol(petalB, .9), k % 2 ? petalA : petalC, plen * .3);
-      }
-      if (open) garden.ball(point(base.x, base.y + .16, base.z), point(.075, .06, .075), color(0xd9c24a), 8, 5);
+  // Curated lotus clusters in the front shallows, placed exactly as
+  // Cm places island 1's: at waterline points, 17 pad attempts each
+  // (o0 pads of radius .042-.178 at y .012-.031, skipped where the
+  // ground is above water), with oa's 21-petal lotus bud at the same
+  // 10.5% rate, the same stem/head ranges and the same palette.
+  // Clusters sit in open water clear of the boat yard's sightlines.
+  for (const [cx3, cz3] of [[7.4, 8.9], [8.2, 9.7], [6.9, 9.9], [8.8, 8.6], [-5.6, 8.8], [-6.2, 9.5]])
+    for (let a3 = 0; a3 < 17; a3++) {
+      const lx = cx3 + grange(-.93, .93), lz = cz3 + grange(-.53, .53);
+      if (gradedGroundY(lx, lz) > .008) continue;
+      const base = point(X + lx, grange(.012, .031), lz);
+      lilyPad(base, grange(.042, .178));
+      if (gardenRandom() < .105)
+        flower(garden, base, grange(.04, .147), grange(.073, .133),
+          [16745643, 16757454, 16774382][Math.floor(gardenRandom() * 3)], true);
     }
-    for (const [lx, lz, r] of [[6.2, 7.6, .34], [6.9, 8.1, .28], [5.7, 8.4, .24], [7.6, 7.2, .3], [6.55, 8.9, .22]])
-      lilyPad(point(X + lx, .025, lz), r);
-    for (const [lx, lz, r] of [[-4.7, 8.0, .3], [-5.3, 8.6, .24]])
-      lilyPad(point(X + lx, .025, lz), r);
-    lotusFlower(6.2, 7.6, true);
-    lotusFlower(6.9, 8.1, false);
-    lotusFlower(-4.7, 8.0, false);
-  }
   const gardenMesh = garden.mesh(material);
   enlargeIsland(gardenMesh.geometry);
   scene.add(gardenMesh);
@@ -1447,7 +1503,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // roots crawling to the base rocks, seven primary limbs leaving the
     // trunk at different heights, seven secondary limbs, and 29 blossom
     // clusters. Each cluster is Am's u() recipe: a drooping mid-twig, then
-    // 24-54 individual twigs arcing out to their own tips, each carrying
+    // 40-84 individual twigs arcing out to their own tips, each carrying
     // six 6-leaf sprays only at its far end -- no ellipsoid leaf blob, so
     // the branch structure stays visible through and under the blossom.
     // Reference pinks, deep-pink flower foci, vivid pink base tufts.
@@ -1512,30 +1568,61 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       // Primary limbs from five different trunk heights, then secondaries
       // diverging from the outer half of each primary.
+      // Five-point spines spread around the full circle (south, south-east,
+      // south-west, west-north-west, north, north-north-east, east leader)
+      // instead of radiating left/right in one plane: steep rise from the
+      // trunk, an elbowed arc with a sideways kink, then a tip that droops
+      // under the blossom load (lowest limbs droop most).
       const prims = [
-        [Pt(.15, 1.6, .02), Pt(-.7, 2.1, .4), Pt(-2.0, 2.7, .95)],
-        [Pt(-.03, 2.2, -.07), Pt(-.95, 2.8, -.55), Pt(-2.25, 3.4, -1.05)],
-        [Pt(.14, 2.45, .05), Pt(1.2, 2.9, .9), Pt(2.15, 3.2, 1.9)],
-        [Pt(.09, 2.8, -.17), Pt(1.45, 3.25, .08), Pt(2.75, 3.5, .42)],
-        [Pt(-.11, 3.3, -.3), Pt(.02, 3.9, -1.15), Pt(.5, 4.4, -1.95)],
-        [Pt(-.11, 3.3, -.3), Pt(-1.05, 3.8, -.95), Pt(-1.9, 4.3, -1.45)],
-        [Pt(-.26, 3.75, -.43), Pt(-.5, 4.05, -.7), Pt(-.15, 4.5, -.95)],
+        [Pt(0.15, 1.60, 0.02), Pt(0.17, 1.98, 0.53), Pt(0.01, 2.38, 1.22), Pt(0.11, 2.46, 1.82), Pt(0.23, 2.28, 2.32)],
+        [Pt(-0.03, 2.20, -0.07), Pt(-0.53, 2.65, -0.30), Pt(-1.30, 3.12, -0.42), Pt(-1.85, 3.20, -0.79), Pt(-2.30, 3.02, -1.13)],
+        [Pt(0.14, 2.45, 0.05), Pt(0.57, 2.85, 0.35), Pt(1.02, 3.25, 0.97), Pt(1.63, 3.33, 1.19), Pt(2.11, 3.19, 1.43)],
+        [Pt(0.09, 2.80, -0.17), Pt(-0.42, 3.22, 0.10), Pt(-1.02, 3.65, 0.62), Pt(-1.77, 3.72, 0.66), Pt(-2.21, 3.58, 1.05)],
+        [Pt(-0.11, 3.30, -0.30), Pt(0.06, 3.75, -0.73), Pt(0.48, 4.15, -1.24), Pt(0.45, 4.25, -1.84), Pt(0.68, 4.15, -2.25)],
+        [Pt(-0.11, 3.30, -0.30), Pt(-0.24, 3.70, -0.77), Pt(-0.64, 4.10, -1.34), Pt(-0.51, 4.20, -1.97), Pt(-0.68, 4.10, -2.43)],
+        [Pt(-0.26, 3.75, -0.43), Pt(0.01, 4.05, -0.54), Pt(0.42, 4.33, -0.55), Pt(0.76, 4.43, -0.62), Pt(0.95, 4.37, -0.92)],
       ];
-      const primR = [[.11, .072, .03], [.105, .068, .028], [.10, .064, .026], [.115, .07, .028],
-                     [.09, .055, .022], [.085, .052, .02], [.07, .042, .018]];
+      const primR = [[.11, .09, .068, .045, .028], [.105, .086, .064, .042, .026], [.10, .082, .06, .04, .024],
+                     [.115, .094, .07, .046, .028], [.09, .074, .055, .036, .022], [.085, .07, .052, .034, .02],
+                     [.07, .058, .044, .03, .018]];
       for (let i = 0; i < prims.length; i++)
-        curveTube(prims[i], primR[i], bark, 12, .09, 24);
+        curveTube(prims[i], primR[i], bark, 12, .13, 36);
       const secs = [
-        [[-1.35, 2.42, .66], [-1.8, 2.85, 1.05], [-2.35, 3.12, 1.48]],
-        [[-1.6, 3.15, -.8], [-2.05, 3.52, -1.05], [-2.55, 3.8, -1.38]],
-        [[1.65, 3.08, 1.38], [2.08, 3.28, 1.8], [2.32, 3.48, 2.22]],
-        [[2.05, 3.42, .28], [2.5, 3.68, .58], [2.92, 3.88, .88]],
-        [[.28, 4.2, -1.55], [.72, 4.52, -1.88], [1.15, 4.72, -2.2]],
-        [[-1.45, 4.08, -1.25], [-1.85, 4.42, -1.58], [-2.25, 4.66, -1.95]],
-        [[-.35, 4.24, -.8], [-.72, 4.52, -1.12], [-1.02, 4.72, -1.55]],
+        [[0.03, 2.40, 1.34], [-0.22, 2.62, 1.66], [-0.53, 2.72, 1.92], [-0.68, 2.66, 2.25]],
+        [[-1.30, 3.12, -0.42], [-1.71, 3.34, -0.33], [-2.14, 3.44, -0.32], [-2.47, 3.38, -0.15]],
+        [[1.14, 3.27, 1.01], [1.21, 3.49, 1.39], [1.19, 3.59, 1.79], [1.33, 3.53, 2.10]],
+        [[-1.02, 3.65, 0.62], [-1.17, 3.87, 1.03], [-1.40, 3.97, 1.42], [-1.45, 3.91, 1.80]],
+        [[0.48, 4.17, -1.36], [0.80, 4.39, -1.53], [1.17, 4.49, -1.62], [1.40, 4.43, -1.85]],
+        [[-0.64, 4.10, -1.34], [-0.97, 4.32, -1.54], [-1.26, 4.42, -1.81], [-1.59, 4.36, -1.89]],
+        [[0.55, 4.37, -0.58], [0.82, 4.59, -0.44], [1.04, 4.69, -0.22], [1.30, 4.63, -0.18]],
       ];
       for (const sp of secs)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .03, .012], bark, 10, .07, 18);
+        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .038, .024, .011], bark, 10, .1, 26);
+      // Second tier of sub-branches: another secondary off each primary,
+      // rotated to the opposite side from the first, plus a smaller third
+      // tier off the first secondaries — filling the gaps between limbs.
+      const secs2 = [
+        [[0.06, 2.42, 1.51], [0.29, 2.62, 1.75], [0.46, 2.71, 2.04], [0.72, 2.65, 2.19]],
+        [[-1.70, 3.18, -0.69], [-1.85, 3.38, -1.02], [-1.93, 3.47, -1.39], [-2.14, 3.41, -1.64]],
+        [[1.22, 3.28, 1.04], [1.52, 3.48, 0.97], [1.85, 3.57, 0.98], [2.09, 3.51, 0.84]],
+        [[-1.50, 3.69, 0.65], [-1.87, 3.89, 0.54], [-2.22, 3.98, 0.36], [-2.56, 3.92, 0.34]],
+        [[0.47, 4.19, -1.48], [0.37, 4.39, -1.80], [0.34, 4.48, -2.14], [0.18, 4.42, -2.38]],
+        [[-0.57, 4.16, -1.69], [-0.39, 4.36, -1.99], [-0.14, 4.45, -2.25], [-0.05, 4.39, -2.55]],
+        [[0.69, 4.41, -0.61], [0.77, 4.61, -0.88], [0.92, 4.70, -1.12], [0.91, 4.64, -1.38]],
+      ];
+      for (const sp of secs2)
+        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.042, .032, .02, .009], bark, 10, .1, 24);
+      const ters = [
+        [[-0.42, 2.69, 1.83], [-0.72, 2.85, 1.92], [-1.00, 2.81, 2.06]],
+        [[-1.93, 3.39, -0.33], [-2.17, 3.55, -0.09], [-2.38, 3.51, 0.18]],
+        [[1.19, 3.57, 1.71], [1.03, 3.73, 1.96], [0.91, 3.69, 2.24]],
+        [[-1.30, 3.93, 1.25], [-1.25, 4.09, 1.60], [-1.15, 4.05, 1.93]],
+        [[1.07, 4.46, -1.60], [1.38, 4.62, -1.53], [1.69, 4.58, -1.51]],
+        [[-1.11, 4.37, -1.68], [-1.45, 4.53, -1.65], [-1.77, 4.49, -1.58]],
+        [[1.01, 4.68, -0.25], [1.09, 4.84, 0.01], [1.21, 4.80, 0.26]],
+      ];
+      for (const sp of ters)
+        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.03, .019, .008], bark, 8, .09, 18);
       // Blossom palettes: reference pinks with deep-pink foci.
       const tones = [C(0xf9c3d4), C(0xf6a8c1), C(0xfde0e9), C(0xf293b5)];
       const darks = [C(0xef8fb4), C(0xe573a4), C(0xf6b1c9), C(0xec6fa0)];
@@ -1588,7 +1675,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           const baseCol = sc(deep ? deepTones[toneIdx % 4] : dark, .9 + R() * .2);
           hb.kind = 5;
           spray(I, M, bright, baseCol, 6, 6);
-          if (R() < .5) {
+          if (R() < .65) {
             const ba = R() * Math.PI * 2, bl = M * s * (2.1 + R() * 1.1);
             const I2 = [I[0] + Math.cos(ba) * bl * .55, I[1] + (R() * .3 - .08) * s, I[2] + Math.sin(ba) * bl * .55];
             const m2 = [mid[0] + (I2[0] - mid[0]) * .55, mid[1] + (I2[1] - mid[1]) * .55 + .03 * s,
@@ -1612,17 +1699,25 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       for (let i = 0; i < prims.length; i++) {
         const p = prims[i];
-        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 54, .15, i);
+        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 84, .15, i);
         const mt = crP(p, .66);
-        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 30, .12, i + 2);
+        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 48, .12, i + 2);
         const mt2 = crP(p, .8);
-        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 24, .11, i + 1);
+        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 40, .11, i + 1);
       }
       for (let i = 0; i < secs.length; i++) {
         const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 38, .13, i + 1);
+        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 60, .13, i + 1);
       }
-      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 44, .135, 1);
+      for (let i = 0; i < secs2.length; i++) {
+        const sp = secs2[i].map(p => Pt(p[0], p[1], p[2]));
+        cluster(crP(sp, .7), extTip(sp, .3), .6, .36, .58, 46, .12, i + 3);
+      }
+      for (let i = 0; i < ters.length; i++) {
+        const sp = ters[i].map(p => Pt(p[0], p[1], p[2]));
+        cluster(crP(sp, .65), extTip(sp, .3), .48, .33, .5, 30, .105, i + 2);
+      }
+      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 70, .135, 1);
       // Vivid pink grass tufts among the base rocks, as in the reference.
       hb.kind = 0;
       const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
@@ -1759,12 +1854,16 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     ball(1.62,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
     ball(1.70,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
     tube([[1.34,1.29,-1.66],[1.36,1.27,-1.42],[1.52,1.27,-1.40]],[.026,.02,.012],C(0x8a5c34),8);
-    // futon aired over the pavilion deck rail
+    // futon aired over the pavilion deck rail (tagged cloth, finish 6:
+    // the hanging panels breathe gently in the wind, pinned at the rail)
     box(1.05,1.765,3.62,.56,.06,.20,C(0xd9d2bd));
+    const futonRoot = hb.root;
+    delay(6); hb.root = V(1.05, 1.80, 3.62);
     box(1.05,1.50,3.745,.56,.46,.045,C(0xd9d2bd));
     box(1.05,1.50,3.495,.56,.46,.045,C(0xcabfa5));
-    box(1.05,1.82,3.62,.56,.05,.15,C(0xcabfa5));
     box(1.05,1.60,3.77,.56,.07,.014,C(0x51617e));
+    delay(0); hb.root = futonRoot;
+    box(1.05,1.82,3.62,.56,.05,.15,C(0xcabfa5));
     // bamboo blind lowered over the west wing south window
     box(-3.225,2.02,2.375,.92,.84,.015,C(0xbfa77e));
     for(let sy=1.66;sy<2.42;sy+=.11) box(-3.225,sy,2.39,.92,.016,.02,C(0x8a7a52));
@@ -1878,6 +1977,17 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const a = hullPt(1, 0, j), b2 = hullPt(-1, 0, j), c2 = hullPt(-1, 0, j + 1), d2 = hullPt(1, 0, j + 1);
       face([b2, a, d2, c2], scaleCol(strakeCols[j], .95));
     }
+    // clinker seams: a dark shadow line along every strake boundary,
+    // following the stations just proud of the hull surface
+    for (const side of [-1, 1]) for (const sj of [1, 2, 3]) {
+      const pts = [];
+      for (let si = 0; si < stat.length; si++) {
+        const q = hullPt(side, si, sj);
+        pts.push(V(RX + (q[0] - RX) * 1.012, q[1] + .004, q[2]));
+      }
+      tube(pts, pts.map(() => .009), C(0x4a3b2c), 5);
+    }
+    for (const ty of [.22, .36]) tube([V(RX - .4, ty, RZ - L / 2 - .005), V(RX + .4, ty, RZ - L / 2 - .005)], [.008, .008], C(0x4a3b2c), 4);
     // cap rail along both sheers + bow/stern joins, bow stem post
     for (const side of [-1, 1]) {
       tube(stat.map(s2 => V(RX + side * s2[1] * 1.02, s2[2], syz(s2[0]))), stat.map(() => .042), C(0x8a4a30), 8);
@@ -1897,6 +2007,32 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const rz2 of [-1.0, -.4, .25, .85])
       tube([V(RX - .44, .17, RZ + rz2), V(RX - .3, .05, RZ + rz2), V(RX, .02, RZ + rz2), V(RX + .3, .05, RZ + rz2), V(RX + .44, .17, RZ + rz2)],
         [.018, .018, .018, .018, .018], timberDark, 6);
+    // thwart knees down to the floorboards, stern sheets bench, two
+    // more bent ribs toward the bow, oarlocks on the gunwale and a
+    // shipped oar resting inside along the starboard side
+    for (const [kz, ky] of [[RZ - .55, .34], [RZ + .5, .36]]) for (const sx of [-1, 1])
+      box(RX + sx * .42, ky - .14, kz, .06, .26, .09, timberDark);
+    box(RX, .4, RZ - 1.12, .82, .05, .3, timberLight);
+    for (const sx of [-1, 1]) box(RX + sx * .36, .24, RZ - 1.12, .06, .3, .08, timberDark);
+    for (const rz2 of [-.72, .58])
+      tube([V(RX - .46, .2, RZ + rz2), V(RX - .31, .07, RZ + rz2), V(RX, .04, RZ + rz2), V(RX + .31, .07, RZ + rz2), V(RX + .46, .2, RZ + rz2)],
+        [.016, .016, .016, .016, .016], timberDark, 6);
+    for (const sx of [-1, 1]) box(RX + sx * .56, .56, RZ + .5, .05, .12, .05, C(0x3a3f42));
+    tube([V(RX + .3, .14, RZ - .8), V(RX + .38, .18, RZ + .9)], [.02, .016], timberLight, 6);
+    box(RX + .4, .2, RZ + 1.1, .09, .025, .42, timberLight, .1);
+    // little foredeck triangle at the bow with a cleat, rope fender
+    // loops on both quarters, and a painter coil by the stern thwart
+    face([[RX - .26, .66, RZ + 1.05], [RX + .26, .66, RZ + 1.05], [RX + .02, .76, RZ + 1.36], [RX - .02, .76, RZ + 1.36]], timber);
+    box(RX, .7, RZ + 1.18, .16, .04, .05, timberDark);
+    for (const sx of [-1, 1]) {
+      tube([V(RX + sx * .55, .5, RZ - .9), V(RX + sx * .62, .22, RZ - .78), V(RX + sx * .55, .5, RZ - .66)], [.02, .02, .02], rope, 6);
+      tube([V(RX + sx * .48, .55, RZ + 1.1), V(RX + sx * .54, .28, RZ + 1.22), V(RX + sx * .48, .55, RZ + 1.34)], [.02, .02, .02], rope, 6);
+    }
+    for (let i = 0; i < 2; i++) {
+      const pts = [];
+      for (let k = 0; k <= 10; k++) { const a = k / 10 * Math.PI * 2, rr = .13 - i * .04; pts.push(V(RX - .2 + Math.cos(a) * rr, .4 + i * .025, RZ - .62 + Math.sin(a) * rr)); }
+      tube(pts, pts.map(() => .016), rope, 6);
+    }
     tube([V(RX - .18, .1, RZ - .85), V(RX + .08, .13, RZ + .2), V(RX + .22, .16, RZ + 1.05)], [.02, .017, .014], timberLight, 6);
     box(RX + .24, .17, RZ + 1.18, .1, .02, .3, timberLight, .3);
     tube([V(RX - .12, .07, RZ + .95), V(RX - .12, .24, RZ + .95)], [.085, .1], timberDark, 10);
@@ -1941,9 +2077,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         for (let j = 0; j < 3; j++)
           face([hPt(side, si, j), hPt(side, si + 1, j), hPt(side, si + 1, j + 1), hPt(side, si, j + 1)],
             scaleCol(hCols[j], .92 + ((si * 5 + j * 3) % 4) * .045));
-        // dark seam line along each strake
-        const jp = hPt(side, si, 2), jp1 = hPt(side, si + 1, 2);
-        tube([V(...jp), V(...jp1)], [.016, .016], wdark, 5);
+        // seam lines along every strake boundary, plus a proud rubbing
+        // strake at the turn of the bilge, all following the hull surface
+        for (const sj of [1, 2, 3]) {
+          const jp = hPt(side, si, sj), jp1 = hPt(side, si + 1, sj), off = sj === 1 ? 1.02 : 1.008;
+          tube([V(HX + (jp[0] - HX) * off, jp[1] + .004, jp[2]), V(HX + (jp1[0] - HX) * off, jp1[1] + .004, jp1[2])],
+            [sj === 1 ? .022 : .011, sj === 1 ? .022 : .011], sj === 1 ? C(0x54402c) : wdark, 5);
+        }
       }
       face([[HX - hstat[si][1] * .5, hstat[si][3], hz2(hstat[si][0])], [HX + hstat[si][1] * .5, hstat[si][3], hz2(hstat[si][0])],
             [HX + hstat[si + 1][1] * .5, hstat[si + 1][3], hz2(hstat[si + 1][0])], [HX - hstat[si + 1][1] * .5, hstat[si + 1][3], hz2(hstat[si + 1][0])]],
@@ -1951,60 +2091,128 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     for (const side of [-1, 1]) {
       tube(hstat.map(s2 => V(HX + side * s2[1], s2[2], hz2(s2[0]))), hstat.map(() => .05), C(0x7a5233), 8); // gunwale rail
-      for (const fz3 of [-1.5, .2, 1.8]) // rope fenders hanging on the east hull side
-        if (side > 0) tube([V(HX + .93, .8, HZ + fz3), V(HX + 1.06, .34, HZ + fz3 + .12), V(HX + .93, .8, HZ + fz3 + .26)], [.028, .028, .028], rope, 6);
+      tube(hstat.map(s2 => V(HX + side * s2[1] * .93, s2[2] - .07, hz2(s2[0]))), hstat.map(() => .028), C(0x5d4630), 7); // inner cap rail
+      for (const fz3 of [-1.5, .2, 1.8]) // rope fenders hanging along both hull sides
+        tube([V(HX + side * .93, .8, HZ + fz3), V(HX + side * 1.06, .34, HZ + fz3 + .12), V(HX + side * .93, .8, HZ + fz3 + .26)], [.028, .028, .028], rope, 6);
     }
     // fore deck (south of cabin) and stern deck planks
     const foreW = [1.7, 1.64, 1.52, 1.34, 1.1, .78];
     for (let i = 0; i < 6; i++) box(HX, .84 + i * .035, HZ + 1.32 + i * .34, foreW[i], .05, .32, i % 2 ? timber : timberLight);
     const aftW = [1.05, 1.4, 1.62];
     for (let i = 0; i < 3; i++) box(HX, .88 + i * .02, HZ - 2.12 - i * .33, aftW[i], .05, .31, i % 2 ? timberLight : timber);
+    // low deck rails on the fore and stern decks: tapered posts and a
+    // handrail following the deck edge, with a gap at the cabin front
+    for (const sx of [-1, 1]) {
+      for (const [rz5, ox5] of [[1.45, .8], [2.1, .7], [2.75, .52]])
+        tube([[HX + sx * ox5, .86, HZ + rz5], [HX + sx * ox5, 1.22, HZ + rz5]], [.024, .022], wdark, 6);
+      tube([V(HX + sx * .8, 1.23, HZ + 1.3), V(HX + sx * .7, 1.24, HZ + 2.05), V(HX + sx * .5, 1.26, HZ + 2.8)], [.02, .02, .018], timber, 6);
+      for (const rz5 of [-2.3, -2.85])
+        tube([[HX + sx * .45, .9, HZ + rz5], [HX + sx * .45, 1.24, HZ + rz5]], [.024, .022], wdark, 6);
+      tube([V(HX + sx * .45, 1.25, HZ - 2.15), V(HX + sx * .45, 1.25, HZ - 2.95)], [.02, .02], timber, 6);
+    }
+    // fore-deck hatch: framed coaming with its lid propped ajar
+    box(HX - .28, .95, HZ + 2.05, .52, .1, .52, timberDark);
+    box(HX - .28, 1.03, HZ + 1.86, .46, .04, .3, timberLight, .5);
+    // stern bench and water jar on the after deck
+    box(HX + .25, 1.02, HZ - 2.5, .6, .06, .3, timberLight);
+    for (const sx of [-1, 1]) box(HX + .25 + sx * .24, .9, HZ - 2.5, .07, .2, .24, timberDark);
+    tube([V(HX - .45, .92, HZ - 2.3), V(HX - .45, 1.08, HZ - 2.3), V(HX - .45, 1.2, HZ - 2.3)], [.11, .13, .07], C(0x8a6a4a), 8);
+    // rudder blade hung at the stern with its tiller shipped over the deck
+    box(HX, .30, HZ - 3.52, .07, .74, .3, wdark, .1);
+    box(HX, .52, HZ - 3.44, .1, .05, .22, C(0x2e2a26));
+    box(HX, .24, HZ - 3.44, .1, .05, .22, C(0x2e2a26));
+    tube([V(HX, .62, HZ - 3.45), V(HX, .95, HZ - 2.7)], [.03, .024], timberDark, 6);
     // cabin: corner posts, glowing paper walls with lattice, open front
     const CZ0 = HZ - 1.95, CZ1 = HZ + 1.15, CM = (CZ0 + CZ1) / 2;
-    box(HX, .58, CM, 1.5, .07, 3.0, C(0x3d2c1e)); // cabin floor, visible through the front opening
-    for (const sx of [-1, 1]) for (const sz of [CZ0, CZ1])
-      tube([[HX + sx * .78, .85, sz], [HX + sx * .78, 2.18, sz]], [.055, .05], wdark, 8);
+    box(HX, .58, CM, 1.2, .07, 3.0, C(0x3d2c1e)); // cabin floor, visible through the front opening
+    for (const sx of [-1, 1]) for (const sz of [CZ0, CZ1]) {
+      tube([[HX + sx * .56, .85, sz], [HX + sx * .56, 1.95, sz]], [.055, .05], wdark, 8);
+      box(HX + sx * .56, .88, sz, .17, .09, .17, timberDark);   // post foot block
+      box(HX + sx * .56, 1.97, sz, .15, .08, .15, timberDark);   // post cap block
+    }
     const paperH = C(0xf2e3ba);
     for (const sx of [-1, 1]) {
-      box(HX + sx * .78, 1.52, CM, .035, 1.28, 2.95, paperH);
-      for (let i = 0; i < 6; i++) box(HX + sx * .805, 1.52, CZ0 + .25 + i * .52, .03, 1.28, .055, wdark);
-      for (const ly of [1.02, 1.52, 2.02]) box(HX + sx * .805, ly, CM, .03, .055, 2.95, wdark);
+      box(HX + sx * .56, 1.40, CM, .035, 1.04, 2.95, paperH);
+      for (let i = 0; i < 9; i++) box(HX + sx * .585, 1.40, CZ0 + .18 + i * .335, .03, 1.04, .04, wdark);
+      for (const ly of [1.02, 1.40, 1.78]) box(HX + sx * .585, ly, CM, .03, .055, 2.95, wdark);
+      box(HX + sx * .58, 1.90, CM, .05, .09, 3.05, timberDark);   // heavy top/bottom frame rails
+      box(HX + sx * .58, .90, CM, .05, .09, 3.05, timberDark);
     }
-    box(HX, 1.52, CZ0, 1.52, 1.28, .035, paperH); // back wall
-    for (let i = 0; i < 4; i++) box(HX - .58 + i * .39, 1.52, CZ0 - .025, .055, 1.28, .03, wdark);
-    for (const ly of [1.02, 1.52, 2.02]) box(HX, ly, CZ0 - .025, 1.52, .055, .03, wdark);
-    box(HX, 1.55, CZ0 + .18, 1.44, 1.3, .03, paperH); // interior glow panel seen through curtains
-    box(HX, 2.14, CZ1, 1.62, .09, .07, wdark);     // front top rail the curtains hang from
-    box(HX, .9, CZ1, 1.62, .1, .07, wdark);        // front sill
+    box(HX, 1.40, CZ0, 1.12, 1.04, .035, paperH); // back wall
+    for (let i = 0; i < 4; i++) box(HX - .42 + i * .28, 1.40, CZ0 - .025, .05, 1.04, .03, wdark);
+    for (const ly of [1.02, 1.40, 1.78]) box(HX, ly, CZ0 - .025, 1.12, .055, .03, wdark);
+    box(HX, 1.40, CZ0 - .045, .5, 1.0, .03, C(0x6b4a33));      // cabin door on the back wall
+    box(HX, 1.40, CZ0 - .065, .4, .9, .015, C(0x7d5f3f));
+    ball(HX + .17, 1.40, CZ0 - .09, .03, .03, .03, C(0xd8b36a), 7); // brass door knob
+    box(HX, 1.98, CZ0 - .04, .56, .12, .03, wdark);                // gilt name board over the door
+    for (let i = 0; i < 3; i++) ball(HX - .14 + i * .14, 1.98, CZ0 - .06, .026, .026, .012, C(0xd8b36a), 7);
+    box(HX, 1.42, CZ0 + .18, 1.04, 1.02, .03, paperH); // interior glow panel seen through curtains
+    // lived-in interior glimpsed through the curtain gap: a low table
+    // with iron teapot, zabuton cushions either side
+    box(HX, 1.12, CM + .3, .7, .07, .6, timberDark);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) box(HX + sx * .26, .94, CM + .3 + sz * .22, .08, .18, .08, timberDark);
+    box(HX - .36, .93, CM + .3, .3, .06, .3, C(0x7a4a3a));
+    box(HX + .36, .93, CM + .3, .3, .06, .3, C(0x51617e));
+    ball(HX, 1.2, CM + .3, .07, .055, .07, C(0x3a3f42), 8);
+    tube([V(HX, 1.24, CM + .3), V(HX + .02, 1.3, CM + .26)], [.014, .008], C(0x3a3f42), 5);
+    // andon lamp standing on the cabin floor, lighting the home room
+    box(HX - .38, .70, CM - .7, .15, .16, .15, paperH);
+    box(HX - .38, .80, CM - .7, .19, .03, .19, timberDark);
+    box(HX - .38, .845, CM - .7, .06, .03, .06, timberDark);
+    box(HX, 1.90, CZ1, 1.18, .09, .07, wdark);     // front top rail the curtains hang from
+    box(HX, .9, CZ1, 1.18, .1, .07, wdark);        // front sill
+    // front-left shoji sliding door, closed: paper panel, lattice and
+    // a wooden pull, so the cabin reads as an enclosed home room
+    box(HX - .29, 1.40, CZ1 + .01, .54, 1.04, .03, paperH);
+    for (let i = 0; i < 3; i++) box(HX - .5 + i * .21, 1.40, CZ1 + .035, .045, 1.04, .025, wdark);
+    for (const ly of [1.02, 1.40, 1.78]) box(HX - .29, ly, CZ1 + .035, .54, .05, .025, wdark);
+    box(HX - .07, 1.40, CZ1 + .06, .05, .16, .03, timberDark);
     // swan-neck brackets from the front corner posts down to the gunwale
     for (const sx of [-1, 1]) {
-      tube([V(HX + sx * .78, 2.02, CZ1 + .02), V(HX + sx * .97, 1.52, CZ1 + .55), V(HX + sx * .9, 1.02, CZ1 + .95)], [.05, .045, .035], wdark, 7);
-      tube([V(HX + sx * .78, 1.7, CZ1 + .02), V(HX + sx * .88, 1.32, CZ1 + .4), V(HX + sx * .84, 1.05, CZ1 + .62)], [.032, .028, .02], wdark, 6);
+      tube([V(HX + sx * .56, 1.84, CZ1 + .02), V(HX + sx * .97, 1.52, CZ1 + .55), V(HX + sx * .9, 1.02, CZ1 + .95)], [.05, .045, .035], wdark, 7);
+      tube([V(HX + sx * .56, 1.58, CZ1 + .02), V(HX + sx * .88, 1.32, CZ1 + .4), V(HX + sx * .84, 1.05, CZ1 + .62)], [.032, .028, .02], wdark, 6);
     }
-    // cloth curtains: pleated panels pinned at the top rail, billowing
-    // outward and flaring at the hem like hanging cloth in a light breeze
+    // cloth curtains: pleated panels on a rod under the front rail,
+    // tagged as cloth (finish 6) with their origin at the rail, so the
+    // wind shader breathes through them -- pinned at the top, free at
+    // the hem, gentle rather than wild. The baked billow is kept small
+    // now that the shader does the moving.
     const clothA = C(0xdde3d6), clothB = C(0xcdd5c6);
-    for (const side of [-1, 1]) {
-      const x0c = HX + (side < 0 ? -.78 : .02), nu = 8, nv = 5, ph = side * 1.7;
+    tube([V(HX - .60, 1.94, CZ1 + .1), V(HX, 1.96, CZ1 + .12), V(HX + .60, 1.94, CZ1 + .1)], [.016, .016, .016], wdark, 6); // curtain rod
+    for (const sx of [-1, 1]) ball(HX + sx * .62, 1.94, CZ1 + .1, .035, .035, .035, C(0xd8b36a), 7); // rod finials
+    const prevRoot = b.root;
+    for (const side of [1]) {
+      const x0c = HX + .02, nu = 10, nv = 7, ph = side * 1.7;
       const cPt = (u, v) => {
-        const hemWave = .028 * Math.sin(u * 7 + ph) * Math.pow(v, 3);
-        return [x0c + u * .76,
-                2.1 - v * .96 + hemWave,
-                CZ1 + .07 + v * (.1 * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * .9 + .08)) + .035 * Math.sin(u * 18 + ph) * v + .05 * v * v * v * Math.sin(u * Math.PI))];
+        const hemWave = .02 * Math.sin(u * 7 + ph) * Math.pow(v, 3);
+        return [x0c + u * .54,
+                1.92 - v * .78 + hemWave,
+                CZ1 + .07 + v * (.07 * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * .9 + .08)) + .028 * Math.sin(u * 18 + ph) * v + .04 * v * v * v * Math.sin(u * Math.PI))];
       };
+      b.delay = 6; b.root = V(x0c + .27, 1.94, CZ1 + .07);
       for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
         const shade = .97 + .05 * (0.5 + 0.5 * Math.sin(iu / nu * Math.PI * 6 + ph));
         face([cPt(iu / nu, iv / nv), cPt((iu + 1) / nu, iv / nv), cPt((iu + 1) / nu, (iv + 1) / nv), cPt(iu / nu, (iv + 1) / nv)],
           scaleCol(iu % 2 ? clothA : clothB, shade));
       }
+      for (let iu = 0; iu < nu; iu++) // darker header tape along the rod
+        face([cPt(iu / nu, 0), cPt((iu + 1) / nu, 0), cPt((iu + 1) / nu, .09), cPt(iu / nu, .09)], C(0xb9c2ae));
+      for (const ru of [.12, .5, .88]) { // brass rings tying panel to rod
+        const rp = cPt(ru, .02);
+        tube([V(rp[0], rp[1] + .05, rp[2]), V(rp[0], rp[1] + .11, rp[2])], [.012, .012], C(0xd8b36a), 5);
+      }
       const hem = [];
       for (let iu = 0; iu <= nu; iu++) hem.push(V(...cPt(iu / nu, 1)));
       tube(hem, hem.map(() => .012), clothB, 5);
+      b.delay = 0;
+      const tc = cPt(1, .82); // tie-back cord to the corner post
+      tube([V(...tc), V(HX + .58, 1.30, CZ1 + .04)], [.011, .011], rope, 5);
     }
+    b.root = prevRoot;
     // thatched hip roof: straw strips over a flare, rolled eave edge,
     // upturned corners, ridge finials at both ends
     {
-      const eY = 2.32, rY = 2.94, eX = 1.04, eZ0 = CZ0 - .3, eZ1 = CZ1 + .3, rX = .34, rZ0 = CZ0 + .4, rZ1 = CZ1 - .4;
+      const eY = 2.02, rY = 2.46, eX = .74, eZ0 = CZ0 - .15, eZ1 = CZ1 + .3, rX = .24, rZ0 = CZ0 + .45, rZ1 = CZ1 - .45;
       const straw = [C(0xa8925f), C(0x97855a), C(0xb09a68)];
       function roofStrip(pa, pb, pc, pd, tone) { // quad corners a-b (top), d-c (bottom)
         for (let i = 0; i < 3; i++) {
@@ -2023,12 +2231,30 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       tube(eave, eave.map(() => .045), C(0x77683f), 7);
       for (const sx of [-1, 1]) for (const ez2 of [eZ0, eZ1])
         tube([V(HX + sx * eX, eY, ez2), V(HX + sx * (eX + .1), eY + .09, ez2 + (ez2 > CM ? .1 : -.1))], [.042, .02], C(0x77683f), 6);
-      box(HX, rY + .02, (rZ0 + rZ1) / 2, .78, .1, rZ1 - rZ0 + .3, C(0x8a7648)); // ridge cap roll
-      box(HX, rY + .09, (rZ0 + rZ1) / 2, .5, .07, rZ1 - rZ0 + .16, C(0x77683f));
+      box(HX, rY + .02, (rZ0 + rZ1) / 2, .56, .1, rZ1 - rZ0 + .3, C(0x8a7648)); // ridge cap roll
+      box(HX, rY + .09, (rZ0 + rZ1) / 2, .36, .07, rZ1 - rZ0 + .16, C(0x77683f));
       for (const rz3 of [rZ1, rZ0]) {
         ball(HX, rY + .1, rz3, .09, .1, .09, wdark, 8);
         tube([V(HX, rY + .14, rz3), V(HX, rY + .3, rz3 + (rz3 > CM ? .05 : -.05))], [.035, .008], wdark, 6);
       }
+  
+      // rafter tails under the eaves, dark soffit strips front and back,
+      // straw bundle lines running down both long slopes, cord bands
+      // over the ridge, and tassels at the four eave corners
+      for (const sx of [-1, 1]) for (let i = 0; i < 7; i++) {
+        const rz6 = eZ0 + .25 + i * ((eZ1 - eZ0 - .5) / 6);
+        box(HX + sx * (eX - .02), eY - .05, rz6, .16, .045, .07, timberDark);
+      }
+      box(HX, eY - .03, eZ1 - .02, 2 * eX, .05, .1, C(0x5d4a33));
+      box(HX, eY - .03, eZ0 + .02, 2 * eX, .05, .1, C(0x5d4a33));
+      for (const lx6 of [-.6, -.3, 0, .3, .6]) {
+        tube([V(HX + lx6 * .6, rY + .01, rZ1), V(HX + lx6, eY + .02, eZ1 - .04)], [.011, .011], C(0x8a7648), 4);
+        tube([V(HX + lx6 * .6, rY + .01, rZ0), V(HX + lx6, eY + .02, eZ0 + .04)], [.011, .011], C(0x8a7648), 4);
+      }
+      for (const rz6 of [rZ0 + .3, (rZ0 + rZ1) / 2, rZ1 - .3])
+        box(HX, rY + .06, rz6, .84, .13, .07, C(0x6b5732));
+      for (const sx of [-1, 1]) for (const ez2 of [eZ0, eZ1])
+        tube([V(HX + sx * eX, eY - .02, ez2), V(HX + sx * eX, eY - .16, ez2)], [.016, .005], C(0xa33b23), 5);
     }
     // hanging lanterns: paper body, caps, ribs, cord and tassel
     function hangLantern(x, y, z, topY) {
@@ -2042,14 +2268,18 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       tube([[x, y - .16, z], [x, y - .3, z]], [.014, .006], C(0xa33b23), 5);
     }
-    hangLantern(HX - 1.0, 2.02, CZ1 + .3, 2.34);
-    hangLantern(HX + 1.0, 2.02, CZ1 + .3, 2.34);
-    hangLantern(HX - 1.0, 2.02, CZ0 - .3, 2.34);
-    hangLantern(HX + 1.0, 2.02, CZ0 - .3, 2.34);
+    hangLantern(HX - .74, 1.84, CZ1 + .22, 2.10);
+    hangLantern(HX + .74, 1.84, CZ1 + .22, 2.10);
+    hangLantern(HX - .74, 1.84, CZ0 - .22, 2.10);
+    hangLantern(HX + .74, 1.84, CZ0 - .22, 2.10);
     // carved dragon prow (south bow) with its own hanging lantern arm:
     // upswept stem neck, defined head and snout, swept-back horns, small
     // crest spikes down the neck, whisker curls at the jaw
     tube([V(HX, .5, HZ + 3.22), V(HX, .92, HZ + 3.52), V(HX, 1.28, HZ + 3.64), V(HX, 1.44, HZ + 3.6)], [.075, .06, .05, .04], wdark, 8);
+    for (const [sy, sz5] of [[.78, 3.42], [1.05, 3.55], [1.3, 3.62]]) // iron straps binding the neck
+      box(HX, sy, HZ + sz5, .15, .05, .12, C(0x2e2a26));
+    for (const [sy2, sz6] of [[.92, 3.56], [1.16, 3.62], [1.38, 3.66]]) // scale plates down the throat
+      box(HX, sy2, HZ + sz6 + .03, .11, .09, .05, C(0x6b4a33));
     ball(HX, 1.5, HZ + 3.66, .155, .125, .24, wdark, 9);
     box(HX, 1.44, HZ + 3.88, .12, .09, .2, C(0x5d4630));
     box(HX, 1.34, HZ + 3.84, .1, .045, .16, C(0x6b4a33));
@@ -2067,6 +2297,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // cormorant perched at the stern tip, rope coil and bucket on foredeck
     {
       const bx4 = HX - .12, bz4 = HZ - 3.3;
+      tube([[bx4, .95, bz4], [bx4, 1.12, bz4]], [.03, .026], timberDark, 6); // perch post under the cormorant
       ball(bx4, 1.16, bz4, .13, .11, .3, C(0x2e2a26), 9);
       ball(bx4, 1.12, bz4 + .05, .1, .07, .2, C(0x3a352e), 8);
       tube([V(bx4, 1.2, bz4 + .18), V(bx4, 1.38, bz4 + .26), V(bx4, 1.5, bz4 + .3)], [.035, .028, .024], C(0x2e2a26), 7);
@@ -2084,6 +2315,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // mooring ropes from the finger pier bollards, sagging over the water
     tube([V(2.45, .5, 8.3), V(2.7, .34, 8.55), V(HX - .88, .84, HZ - 1.8)], [.016, .014, .016], rope, 6);
     tube([V(2.45, .5, 12.2), V(2.72, .36, 12.5), V(HX - .82, .9, HZ + 2.2)], [.016, .014, .016], rope, 6);
+    tube([V(2.45, .5, 10.9), V(2.62, .38, 11.1), V(HX - .85, .82, HZ - .4)], [.015, .013, .015], rope, 6);
+    for (const bz2 of [8.3, 10.9, 12.2]) // rope wraps wound on the bollards
+      tube([V(2.45, .48, bz2), V(2.45, .56, bz2)], [.085, .07], rope, 8);
   }
 
   // boat-yard stores on the west shore: crates and a barrel
