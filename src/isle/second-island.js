@@ -461,19 +461,66 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // The flowering tree: the first island's tree mirrored to the house's
   // east bank, re-seated so its trunk base sits .08 under the new ground.
+  // G16 (Round 5): share the island-1 tree GEOMETRY instead of baking a
+  // ~66 MB clone — the whole baked chain (mirror+scale+shift, then
+  // enlargeIsland) collapses to one mesh transform:
+  //   world = T(X + shift[0]*S, height*S, shift[1]*S) ∘ Scale(-s, s, s),
+  //   s = factor * islandSize.
+  // Chunked like addChunked (world XZ cells) but chunk geometries SHARE the
+  // source attribute buffers (one GPU upload) with partitioned indices, so
+  // culling granularity is preserved. Known artifact: the shared `flex`
+  // attribute means island-1 stem bending mirrors on island 2 (optimize.md
+  // §12, R5-3). Sway offsets are object-space in the garden shader, so the
+  // mirror reproduces the baked clone's motion exactly.
   function copyGardenMesh(source, factor, height, shift) {
-    const copy = source.clone();
-    copy.geometry = source.geometry.clone();
-    for (const attr of [copy.geometry.getAttribute('position'), copy.geometry.getAttribute('origin')])
-      mapXYZ(attr, (x, y, z, o) => {
-        o[0] = X - x * factor + shift[0];
-        o[1] = y * factor + height;
-        o[2] = z * factor + shift[1];
-      });
-    mapXYZ(copy.geometry.getAttribute('normal'), (x, y, z, o) => { o[0] = -x; o[1] = y; o[2] = z; });
-    enlargeIsland(copy.geometry);
-    addChunked(copy, 6);
-    return copy;
+    const s = factor * islandSize;
+    const px = X + shift[0] * islandSize, py = height * islandSize, pz = shift[1] * islandSize;
+    const srcGeo = source.geometry;
+    const srcPos = srcGeo.getAttribute('position');
+    const pInter = srcPos.isInterleavedBufferAttribute;
+    const pArr = pInter ? srcPos.data.array : srcPos.array;
+    const pOff = pInter ? srcPos.offset : 0;
+    const pStride = pInter ? srcPos.data.stride : srcPos.itemSize;
+    const srcIndex = srcGeo.index.array;
+    const cell = 6;
+    const buckets = new Map();
+    const triCount = srcIndex.length / 3;
+    for (let t = 0; t < triCount; t++) {
+      const a = srcIndex[t * 3], b = srcIndex[t * 3 + 1], c = srcIndex[t * 3 + 2];
+      const cx = px - ((pArr[pOff + a * pStride] + pArr[pOff + b * pStride] + pArr[pOff + c * pStride]) / 3) * s;
+      const cz = pz + ((pArr[pOff + a * pStride + 2] + pArr[pOff + b * pStride + 2] + pArr[pOff + c * pStride + 2]) / 3) * s;
+      const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell);
+      let bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, bucket = []);
+      bucket.push(a, b, c);
+    }
+    if (!srcGeo.boundingSphere) srcGeo.computeBoundingSphere();
+    const ChunkGeo = srcGeo.constructor;
+    for (const tris of buckets.values()) {
+      const g = new ChunkGeo();
+      for (const name of Object.keys(srcGeo.attributes)) g.setAttribute(name, srcGeo.getAttribute(name));
+      g.setIndex(tris);
+      // Local-space bounds from this chunk's vertices (mesh transform does the rest).
+      let mnx = 1e9, mny = 1e9, mnz = 1e9, mxx = -1e9, mxy = -1e9, mxz = -1e9;
+      for (const vi of new Set(tris)) {
+        const o = pOff + vi * pStride;
+        const vx = pArr[o], vy = pArr[o + 1], vz = pArr[o + 2];
+        if (vx < mnx) mnx = vx; if (vx > mxx) mxx = vx;
+        if (vy < mny) mny = vy; if (vy > mxy) mxy = vy;
+        if (vz < mnz) mnz = vz; if (vz > mxz) mxz = vz;
+      }
+      g.boundingSphere = srcGeo.boundingSphere.clone();
+      g.boundingSphere.center.set((mnx + mxx) / 2, (mny + mxy) / 2, (mnz + mxz) / 2);
+      const ddx = (mxx - mnx) / 2, ddy = (mxy - mny) / 2, ddz = (mxz - mnz) / 2;
+      g.boundingSphere.radius = Math.sqrt(ddx * ddx + ddy * ddy + ddz * ddz) + 2;
+      const mesh = new source.constructor(g, source.material);
+      mesh.scale.set(-s, s, s);
+      mesh.position.set(px, py, pz);
+      mesh.castShadow = source.castShadow;
+      mesh.receiveShadow = source.receiveShadow;
+      scene.add(mesh);
+    }
+    return source;
   }
   copyGardenMesh(tree, scale, gradedGroundY(6.7, -2.9) - .08 - 1.22 * scale, [5.55, -1.57]);
 

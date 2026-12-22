@@ -346,4 +346,193 @@ Implemented, with measured/honest deviations noted:
     self-contained `index.html` (root file + `viteSingleFile`) is the
     deployment model. Revisit only if hosting changes.
 
-*End of analysis. No code was changed for this document.*
+---
+
+## 12. Round 5 — current-codebase audit (2026-12-22, HEAD `41568f3`)
+
+Scope note: rounds 2–4 (G19–G38) landed via `performance-analysis.md`
+§8/§10/§11 and merged in PR #21 (`41568f3`). This round re-audits the
+**current** tree — modular assembly (`src/isle/*` → `scripts/build-isle.py`
+→ root `index.html`, Vite + singlefile for `dist/`) — and records what is
+stale, what is still open, and the new structural flaws. Measured today:
+`dist/index.html` **1,051,266 B** (Vite gzip 318.11 kB), root `index.html`
+**858,032 B**; inline script in `index.html` verified byte-identical to
+`src/isle/bundle.js` (modulo the `<script>` tag).
+
+### 12.1 Structural flaws found this round (new)
+
+- **F1 — Triple-copy assembly hazard.** The app exists three times:
+  `src/isle/app.txt` (824 KB, vendored three + app template),
+  `src/isle/bundle.js` (853 KB, generated bootstrap), and the inline
+  script in root `index.html` (858 KB total file). `scripts/build-isle.py`
+  regenerates the latter two (and rewrites `app.txt` in place) but is
+  **not wired into `package.json`** (scripts are only dev/build/preview)
+  and there is **no README**. Copies are in sync today (verified), but
+  nothing enforces it: editing `src/isle/*` without running the assembler
+  does nothing (Vite never imports them), and editing `index.html`
+  directly is silently overwritten by the next assembly. Only
+  `second-island.js` is readable source; the main app exists **only
+  minified** (app.txt tail + bundle.js) — every optimisation round since
+  has been regex surgery on minified code with an external VM harness
+  that is not in the repo. *Fix: npm `build:isle` script + a sync check
+  (`build-isle.py` then `git diff --exit-code` on the three files), and
+  treat source recovery (de-minified app module) as the enabling
+  investment for F3 items below.*
+- **F2 — Zero in-repo verification.** No CI (`.github/` absent), no
+  typecheck/lint/test scripts, no committed geometry/bundle budget
+  checks. Round 2–4 shader gates were validated by an uncommitted VM
+  harness (§8/§10/§11). A triangle-count or bundle-size regression today
+  is undetectable from the repo alone. *Fix: commit the checksum harness
+  under `scripts/`, add `npm run check` (build + checksum compare +
+  assembler idempotence).*
+- **F3 — Fresh-clone friction.** No `.gitignore` existed (`node_modules/`
+  and `dist/` unignored — after `npm install`, `git status` floods with
+  untracked files; fixed this round). `node_modules` is absent in a fresh
+  checkout and `npm install` here leaves esbuild's postinstall blocked
+  by allowScripts policy (Vite build still completed, but `optimizeDeps`
+  paths are at risk). No README documents any of this.
+- **F4 — Measurement debt persists.** The §7 `?perf=1` hook was never
+  implemented (bundle exposes only `window.__isleOptions` for options;
+  no renderer/scene access). Every FPS figure across rounds 1–4 remains
+  an estimate; there is still no real-device frame-time data. This is
+  now the cheapest high-value item on the list: a few lines behind a
+  query flag (in the app source once F1's recovery happens) unlocks
+  `renderer.info` per pass and per-builder startup marks.
+- **F5 — Doc split drift.** This file (rounds 1–2, G1–G18) and
+  `performance-analysis.md` (rounds 2–4, G19–G38) duplicate status
+  lists (§9 here vs §8 there) and cross-reference loosely; neither
+  names the current HEAD. A banner now cross-links them (added this
+  round to `performance-analysis.md`); recommend eventually folding
+  into one canonical document.
+
+### 12.2 Remaining optimization gaps (ranked, post-round-4)
+
+Everything G1–G38 not marked done/deferred in §8–§11 of
+`performance-analysis.md` still stands. Ranked by expected win ÷ risk
+at current HEAD:
+
+1. **R5-1 = G31, shadow RT color attachment — MEASURED AND REJECTED
+   (2026-12-22).** The app already sets the shadow colour texture to
+   RED8 (`o.texture.format = 1028` in `hm()`), so the unwritten colour
+   buffer costs 16.7 MB at 4096², not 67 MB (performance-analysis.md
+   §10.2 table corrected: shadow RT 84 MB, RT total ~235 MB laptop
+   high). An in-page probe (`?perf=1`) verified a 1×1 colour-texture
+   replacement is FBO-complete with bit-identical pixels on
+   ANGLE/SwiftShader — but mismatched-attachment completeness is
+   driver-dependent, and 16.7 MB does not justify risking silent
+   shadow loss on native GL/WebKit. Closed; revisit only under real
+   memory pressure with true depth-only FBO plumbing.
+2. **R5-2 = G29, bank mipmaps — DONE 2026-12-22 (see §12.4).** three r180
+   updates mipmaps after every render into the bank target
+   (~1.33× bank texels ≈ 7.7 MB/frame traffic at 1080p) although the
+   composite samples a resize-static `bankLod` mostly < 1. Render the
+   bank without mipmaps (shader-side blur) or at half res —
+   screenshot-gate.
+3. **R5-3 = G15 + G16, island-1 whole-mesh submission + cloned tree.**
+   Island 1 submits 1.66M tris whole whenever framed (also into every
+   109 ms reflection), and island 2 carries a verbatim 1.0M-tri /
+   ~66 MB clone of island 1's tree. Both are blocked by the `flex`
+   vertex-range coupling (G15) and the shadow override material (G16)
+   — structural surgery on minified code; do F1's source recovery
+   first. Largest remaining vertex/memory lever.
+   **Update 2026-12-22: G16 done** (see §12.4) — island 2's tree now
+   shares island 1's geometry via a mesh mirror/scale/shift transform
+   with index-partitioned chunks over shared attribute buffers
+   (~66 MB saved, culling granularity preserved). **G15 remains
+   deferred** (`flex` ranges + pick identity coupling on island-1
+   meshes).
+4. **R5-4 = G13 + G30, no desktop adaptive resolution, no fps cap.**
+   Integrated-GPU laptops are forced to high tier; 120 Hz panels render
+   uncapped when the GPU allows (battery/thermal). One controller
+   (target ~55–60 fps, DPR floor 0.6, existing touch hysteresis)
+   covers both. Owner decision on visible resolution shifts.
+5. **R5-5 = G7, adaptive-resize RT reallocation.** Each DPR step
+   reallocates six targets (MSAA scene buffers are the expensive
+   part). Max-size allocation + viewport scissor removes the hitches.
+6. **R5-6 = G32, water fragment structure.** ~29 fetches/water-fragment
+   at supersampled res, including a full procedural `skyColor()`
+   evaluation (cloud FBM) per water pixel on top of the sky dome's own.
+   *Audit first:* confirm whether the sky dome renders into the
+   reflection RT — if so, sampling it (already blurred by water
+   normals) replaces the per-pixel procedural sky and roughly halves
+   sky cost over the lake. Visual-gated.
+7. **R5-7 = G18, attribute diet.** ~400 MB geometry at 60 B/vert
+   (island 2) / 48 B interleaved (island 1). Packing `traits`/
+   `pigment` to half/byte could save ~100–150 MB; precision risk,
+   screenshot gate mandatory.
+8. **R5-8 = G25, chunk-boundary duplication — measure it.** The VM
+   harness can count unique tuples per chunk in minutes; until
+   measured, island-1 chunking (G15) sizing is guesswork.
+9. **R5-9 = G6, `Im` pick-hash retained memory.** The per-cell `Map`
+   of arrays over 1.66M island-1 tris lives for the app's lifetime;
+   CSR layout deferred in round 2 for dynamic register/unregister
+   risk. Cheap to quantify once F4's perf hook exists (heap snapshot).
+
+### 12.3 Corrections to earlier sections (stale claims)
+
+- §5 audio: the "13.37 s noise buffer" is stale — current code
+  generates a 3.7 s stereo IR plus an 11 s stereo buffer on first use
+  (verified in bundle), sub-100 ms either way. Not a concern.
+- §2 sizes still accurate (dist 1,051,266 B measured today vs 1,050 KB
+  recorded). The 40 MB `models/house.glb` stays deleted (no `models/`
+  in tree).
+- `powerPreference:"high-performance"` (§9.3 of performance-analysis)
+  verified present in the shipped bundle.
+- `scripts/build-isle.py` referenced by §7/§8 validation notes does
+  exist — but see F1: it is manual-only and unwired from npm.
+
+### 12.4 Round 5 changes made
+
+- `.gitignore` added (`node_modules/`, `dist/`) — F3.
+- Cross-link banner added to `performance-analysis.md` — F5.
+- This section appended to `optimize.md`.
+- **F1/F2 implemented:** `scripts/check-isle-sync.py` (hash → assemble ×2 →
+  hash; fails on drift or non-idempotence; soft size budgets
+  app.txt/bundle.js ≤ 900 KB, index.html ≤ 920 KB; `node --check` on
+  bundle.js) wired as `npm run check:isle` / `npm run check`, plus
+  `npm run build:isle`. Verified green after regeneration.
+- **R5-1 measured and rejected** (see §12.2 item 1): shadow colour
+  attachment is already RED8 (16.7 MB @4096²); 1×1 replacement verified
+  complete + bit-identical on ANGLE/SwiftShader via `?perf=1` probe but
+  rejected on driver-risk grounds. Memory tables in
+  `performance-analysis.md` §10.2 corrected accordingly.
+- **R5-2 implemented:** mipmaps disabled on bank, shadow-colour, pool
+  and DOF (scatter/nearBank) targets (`generateMipmaps=false`, Linear
+  minification); scene + reflection targets keep mipmaps (post-pass
+  minification filtering / roughness `textureLod`). Screenshot gate
+  passed (foreground softness retained via tap blur; no
+  incomplete-texture artifacts); probe programs 25→22.
+- **R5-3/G16 implemented:** island-2's mirrored tree no longer clones
+  island-1 tree geometry (~66 MB GPU saved). `copyGardenMesh` in
+  `second-island.js` now shares the source attributes (one upload),
+  partitions indices into 6 m world-XZ chunks for culling, sets
+  per-chunk local bounding spheres, and applies the old baked chain
+  (mirror ×0.82, shift, enlarge ×1.16) as one mesh transform
+  `T(X+shift·1.16, h·1.16, shift·1.16) ∘ S(−0.9512, 0.9512, 0.9512)`.
+  Mesh-transform mirroring (not a shader flag) works with the shadow
+  override material and the garden vertex shader's object-space sway
+  (verified in `uc`: offsets are object-space, so the mirror
+  reproduces the baked clone's motion exactly). Known artifact: the
+  shared `flex` attribute means island-1 stem bending mirrors on
+  island 2 while brushing island 1. Screenshot gate (noon/dusk):
+  tree identical in placement/shadow; probe clean. G15 (chunking
+  island 1) remains deferred per §12.2 item 3.
+- **F4 implemented:** `?perf=1` hook — `window.__isle = {renderer, scene,
+  camera, mirrorCamera}` set inside `hm()` in `src/isle/app.txt` (the
+  editable source; propagated by the assembler). Committed probe
+  `scripts/perf-probe.mjs` (zero deps: python http.server + Edge CDP)
+  measures startup-to-`__isle`, `renderer.info` memory/programs,
+  accumulated per-frame triangles/calls across all passes
+  (`info.autoReset=false`), and rAF frame-time distribution.
+  First run (this machine, SwiftShader, 1280×720, default view):
+  startup-to-ready **2,354 ms**, geometries **118**, textures **12**,
+  programs **25**, accumulated **~7.87M triangles / 198 calls per
+  rendered frame** (main + reflection + shadow + post summed; at
+  software-GL frame rates every sampled frame carries reflection and
+  startup shadow renders, so treat as an upper-bound per-frame total,
+  not a steady-state GPU figure — fps on SwiftShader was 0.2 and is
+  not representative). Steady-state per-pass splits still need a real
+  GPU run of the probe.
+
+*End of analysis. Runtime code changed this round: the `?perf=1` hook
+only (inert without the query flag); all other changes are tooling/docs.*

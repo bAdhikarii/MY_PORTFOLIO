@@ -1,5 +1,10 @@
 # Performance analysis — how fast/smooth is the scene, and remaining gaps
 
+> **Companion doc:** `optimize.md` holds rounds 1–2 (G1–G18, its §9) and
+> the Round 5 audit (2026-12-22, its §12). This file holds rounds 2–4
+> (G19–G38, §8/§10/§11). Read both together; §12 of `optimize.md` is the
+> current remaining-gaps ranking at HEAD `41568f3`.
+
 > **Date:** 2026-12-22 · **Codebase:** branch `arena/d0376fb1-my-portfolio` @ `830713e`
 > Supersedes the estimates in `optimize.md` §1–2 with measured geometry
 > numbers. `optimize.md` §9 tracks what was already implemented; this
@@ -641,22 +646,25 @@ regenerated each frame: ≈1.33× bank texels of extra traffic
 ### 10.2 Memory and bandwidth budgets (computed from `O1` tiers)
 
 Corrects §1.3/§9: the shadow RT also allocates a *color* attachment
-(4096² RGBA, 67 MB at high) that the depth-only override material
-never writes — three always allocates it. Post-Batch-B factors
-(MSAA 2, mirror .65) used.
+that the depth-only override material never writes — three always
+allocates it. **Correction (2026-12-22 audit):** the app already sets
+that colour texture to RED8 (`o.texture.format = 1028` in `hm()`), so
+at 4096² it costs 16.7 MB, not the 67 MB RGBA figure previously
+assumed here (depth DEPTH_COMPONENT24 is the other 67 MB). Post-Batch-B
+factors (MSAA 2, mirror .65) used.
 
 | Budget | Phone standard (390×844, DPR3→2) | Laptop high (1920×1080, DPR1) | Retina high (DPR2, pixel-capped) |
 |---|---:|---:|---:|
 | Canvas framebuffer | 10.5 MB | 16.6 MB | 66 MB |
 | Scene RT `f` (MSAA2 + resolved + depthTex) | 31.6 MB | 100 MB | 199 MB |
-| Shadow RT `o` (color+depth, 2048²/4096²) | 33.6 MB | 134 MB | 134 MB |
+| Shadow RT `o` (RED8 color+depth, 2048²/4096²) | 20.9 MB | 84 MB | 84 MB |
 | Reflection `u` | 1.1 MB | 14.1 MB | 28 MB |
 | Pool `m` (half) | 2.6 MB | 8.4 MB | 16.6 MB |
 | Bank `h` (+mips) | 2.5 MB | 7.7 MB | 30.8 MB |
 | DOF `z` ×2 | 2.1 MB | 4.1 MB | 8.2 MB |
-| **RT total** | **~84 MB** | **~285 MB** | **~483 MB** |
+| **RT total** | **~71 MB** | **~235 MB** | **~433 MB** |
 | Geometry attributes | ~352 MB (grass ×0.6) | ~400 MB | ~400 MB |
-| **GPU total** | **~0.44 GB** | **~0.69 GB** | **~0.88 GB** |
+| **GPU total** | **~0.42 GB** | **~0.64 GB** | **~0.83 GB** |
 
 Bandwidth (laptop high, island-1 view, ~2.2M verts submitted):
 vertex-attribute reads ≈132 MB/frame main pass (working set
@@ -690,17 +698,33 @@ GPUs, ~30% of a typical integrated/mobile shared-memory budget.
   traffic. Options: drop to linear minification (sampling uses a
   resize-static `bankLod`, usually <1, for blurred foreground
   branches — screenshot-gate), or leave as-is. Quantified small.
+  **Implemented 2026-12-22 (Round 5):** mipmaps disabled
+  (`generateMipmaps=false` + Linear minification) on the bank,
+  shadow-colour, pool and DOF (scatter/nearBank) targets. Bank blur
+  is tap-driven in `j1` (`textureLod(..., bankLod≈1)` now resolves to
+  base level; tap spread unchanged), the shadow colour texture is
+  never sampled, scatter/nearBank are magnification-only in `$1`,
+  and the pool is a single warped plain lookup. Scene (`f`) and
+  reflection (`u`) targets keep mipmaps — post-pass minification
+  filtering and roughness `textureLod` respectively. Screenshot gate
+  (noon/dusk): foreground corners remain soft, no incomplete-texture
+  artifacts; probe programs 25→22.
 - **G30 — Uncapped rAF on 120 Hz panels (power).** Touch adaptive
   resolution lowers DPR but the loop still renders at panel rate
   when the GPU allows (fps cap exists only in preview mode).
   A 60 fps cap on handhelds would save battery/thermals at the
   cost of 120 Hz smoothness — owner decision, not a silent change.
 - **G31 — Shadow RT color attachment (memory observation).**
-  67 MB at high tier allocated and cleared but never written
-  (depth-only override). three r180 always allocates the color
-  texture for a render target; removing it needs custom FBO
-  plumbing in minified `hm()` for a memory-only win on a rarely
-  rendered pass. Documented, deferred.
+  Allocated and cleared but never written (depth-only override).
+  **Corrected 2026-12-22:** the colour texture is RED8 (the app sets
+  `format=1028` in `hm()`), so the waste at 4096² is 16.7 MB, not
+  67 MB (§10.2 table corrected). An in-page probe verified a 1×1
+  colour-texture replacement yields a complete FBO and bit-identical
+  pixels on ANGLE/SwiftShader, but mismatched-attachment completeness
+  is driver-dependent (native GL/WebKit may report incomplete and
+  silently drop shadows) — 16.7 MB does not justify the risk.
+  Closed as measured-and-rejected; revisit only if high-tier memory
+  pressure demands riskier surgery (true depth-only FBO plumbing).
 - **G32 — Water fragment cost is structural (observation).**
   ~29 fetches/water-fragment at supersampled res (§10.1). The
   lossless levers (early-outs) already exist; further cuts
