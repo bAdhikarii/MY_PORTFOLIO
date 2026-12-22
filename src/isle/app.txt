@@ -3936,13 +3936,16 @@ void main(){
   vGlbUv=uv;vGlbTex=flex.x;vGlbRect=glbRect;
   float kind=traits.x;
   #ifndef SUN_PASS
-  float sway=sin(p.z*3.7+p.x*2.51+time*1.72)+.68*sin(p.x*1.4-p.z*2.7+time*.98);
-  float wind=sin(p.z*1.7+p.y*.69+p.x*1.6+time*1.41)+.46*sin(p.z*2.8-p.x*3.8+time*2.36);
-  float gust=time-windTime-1.4-p.x*.18;
-  float breeze=exp(-.65*gust*gust);
-  float showers=climate.y*(.77+.23*sin(time*1.38-.5*p.z));
-  wind=wind*(1.+.78*showers)+showers;
-  breeze+=showers*.26;
+  float sway=0.,wind=0.,breeze=0.;
+  if(kind==4.||kind==5.||kind==6.||(kind==0.&&(traits.z==5.||traits.z==6.))){
+    sway=sin(p.z*3.7+p.x*2.51+time*1.72)+.68*sin(p.x*1.4-p.z*2.7+time*.98);
+    wind=sin(p.z*1.7+p.y*.69+p.x*1.6+time*1.41)+.46*sin(p.z*2.8-p.x*3.8+time*2.36);
+    float gust=time-windTime-1.4-p.x*.18;
+    breeze=exp(-.65*gust*gust);
+    float showers=climate.y*(.77+.23*sin(time*1.38-.5*p.z));
+    wind=wind*(1.+.78*showers)+showers;
+    breeze+=showers*.26;
+  }
   vNormal=normal;
   if(kind==0.&&traits.z==5.){
     // Swing each little bronze chime about its own pin, cradled under
@@ -4075,7 +4078,9 @@ uniform vec4 uLamps[30];
   if(vGlbTex>.5)c=pow(texture2D(glbAtlas,vGlbRect.xy+fract(vGlbUv)*vGlbRect.zw).rgb,vec3(2.2));
   bool veg=k==4.||k==5.||k==6.||k==8.;
   float snow=season.w;
-  float shape=field(p.xz*3.+p.y);
+  float finish=floor(vData.z+.5);
+  float shape=0.;
+  if(snow>0.||k==4.||k==2.||(k==0.&&finish!=4.&&finish!=5.&&finish!=6.))shape=field(p.xz*3.+p.y);
   if(k==4.||k==5.||k==8.||k==1.){
     vec3 autumn=mix(vec3(1.32,.49,.085),vec3(1.39,1.03,.19),smoothstep(.22,.85,shape));
     if(k!=4.)autumn=vec3(1.09,.84,.34);
@@ -4084,8 +4089,10 @@ uniform vec4 uLamps[30];
     c=mix(c,vec3(.46,.46,.47)*c.g,season.w);
   }
   vec2 uv=p.xz+p.y*vec2(.36,.81);
-  float speckle=field(uv*83.);
-  float grain=multi(uv*8.);
+  float speckle=0.;
+  if(k==1.||k==2.||k==3.||(k==0.&&(finish==2.||finish==3.))||(snow>0.&&k!=4.))speckle=field(uv*83.);
+  float grain=0.;
+  if(!(k==4.&&snow>0.))grain=multi(uv*8.);
   // Keep snow attached to the leaf. A grazing viewing angle should not
   // change the amount of snow by selecting a different texture mip.
   if(k==4.&&snow>0.){
@@ -4136,7 +4143,6 @@ uniform vec4 uLamps[30];
   if(k==3.)c*=.67+.59*field(vec2(p.x*39.+p.z*21.,p.y*6.)+grain)+speckle*.13;
   // The model carries the finish per component. Tile seams and their
   // occlusion come from the real overlaps in the main and reflected views.
-  float finish=floor(vData.z+.5);
   vec3 hall=p-pavilionCenter;
   vec3 hallP=p-vec3(20.8,0.,0.);
   float sheen=.12,polish=32.,occlusion=0.;
@@ -4254,11 +4260,13 @@ uniform vec4 uLamps[30];
   // Soft skylight still models the canopy and the eaves in overcast weather.
   sunlit*=(1.-.68*cloud)*lumens.w;
   ambient*=1.+.17*(1.-lumens.w);
-  float back=pow(max(dot(-V,sun),0.),3.);
+  float back=0.;
+  if(veg)back=pow(max(dot(-V,sun),0.),3.);
   vec3 light=ambient+sunlit*direct*tint*(veg?.995:.835);
   vec3 color=c*light;
   vec3 H=normalize(sun+V);
-  float spec=pow(abs(dot(N,H)),veg?22.:32.);
+  float spec=0.;
+  if(veg||k!=0.)spec=pow(abs(dot(N,H)),veg?22.:32.);
   if(veg){
     color+=sunlit*(.042+.3*spec+.11*back)*vec3(1.,1.,.74)*(.2+.8*vData.y);
     if(k==6.)color+=c*.086;

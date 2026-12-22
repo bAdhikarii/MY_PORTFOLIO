@@ -725,3 +725,31 @@ GPUs, ~30% of a typical integrated/mobile shared-memory budget.
 - `Y2/O2` sun/climate per frame: trig + one object spread — fine.
 - Chunk-boundary duplication (G25) and mixed-kind divergence
   (G24) remain measure-first/deferred as recorded in §9.
+
+**Round-3 implementation (2026-12-22, G26–G28):** implemented and
+validated (all 117 mesh geometry checksums identical to baseline —
+raw/soup aggregates unchanged on desktop and touch; Node shim
+clean; `node --check` on app + bundle; Vite build clean; served
+page markers verified). Shader-only change; expressions are
+verbatim where values are used, gates skip only computations the
+consuming branches discard. G26 (`uc`): sway/wind/breeze are
+initialised to 0 and computed only for kinds 4/5/6 and kind-0
+chime/cloth (`traits.z` 5/6) — the only consumers. G27 (`B1`):
+`finish` moved above the noise fetches (pure expression, single
+declaration); `shape` fetched only when snow > 0 (drift, all
+kinds), k=4, k=2, or k=0 with finish ∉ {4,5,6} (covers the
+finish-2 normal perturb and the timber else-branch; k=1/5/8 only
+ever saw the overwritten `autumn` value); `speckle` fetched only
+for k=1/2/3, k=0 finishes 2/3, or snow > 0 with k≠4 (k=4 snow
+overwrites it via `textureLod`); `grain`'s 5-fetch `multi` is also
+skipped in exactly that k=4-snow case where it is overwritten
+before any use. G28 (`B1`): `back` pow computed only for veg
+kinds; `spec` pow computed only when veg or k≠0 (k=0 uses its own
+polish pow; `H` stays unconditional for that pow). Coverage was
+audited exhaustively over kind × finish × snow against every
+grep-verified use site. Caveat, unchanged from §7: no GPU/browser
+in the sandbox, so on-driver shader compile and a visual
+screenshot check remain owner-side; the varying-branched texture
+fetches follow the pattern already used throughout `B1`
+(`multi` inside the k=2/k=0 branches). G29–G33 remain
+observations/deferred per above.
