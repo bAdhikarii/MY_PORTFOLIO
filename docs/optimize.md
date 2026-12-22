@@ -801,6 +801,36 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   (was 2). Verified: canvas holds 1338×686 (0.85× of 1574) at
   +5/+15/+25 s on the probe viewport instead of collapsing.
 
+- **60 fps workflow (Phases 1–3, owner-directed, 2026-12-22):**
+  *Phase 1 baseline* (timer-query probe, Intel iGPU, 1600×900):
+  main pass dominates (~20–28 ms GPU/frame across adaptive sizes),
+  reflection ~6 ms/frame amortised, shadow ~0.3 ms steady-state;
+  default view submits 4.22M of 4.23M scene tris (99.9%), pavilion
+  view 1.77M. *Phase 2:* shadow-pass leaf collapse (kind 4 leaves
+  <14 cm collapse in `SUN_PASS`), kind-4 wind trig distance-gated
+  (attenuated 38–55 m, skipped beyond — code-verified; fps effect
+  inside run-to-run thermal variance ±40% on this iGPU).
+  Reflection exclusion deferred to Phase 3 kind-split (mixed meshes
+  share layer 0; grass already excluded via visibility toggles).
+  *Phase 3:* kind-split chunking landed — island-1 meshes (P0/D0/
+  U0/I0) render-chunked with shared attributes + kind-class buckets
+  (grass/canopy/other), registration untouched; island-2
+  `addChunked` gained the same split. Canopy chunks are
+  distance-culled (90 m standard / 125 m high, hysteresis) and
+  excluded from the reflection pass (trunk/timber reflections
+  retained; sakura kind-9 keeps its reflection). Weak-GPU
+  auto-standard via renderer-string vendor match, standard-tier
+  grass generation 0.6×, adaptive floor tier-aware (ultra 0.85×),
+  ultra MSAA 4. Measured on Intel iGPU, default view: 9.4 → 22.6 →
+  38 → **47.2 fps avg** across the session's rounds (median frame
+  20.8 ms, p95 37 ms at the last full run; pavilion close view
+  ~49 fps). *Not done:* bake-phases (3.4) and impostor LOD (3.5) —
+  both need builder-level surgery (F1); wide-view locked 60 on
+  integrated GPUs still requires the G18 geometry diet. Geometry
+  baseline re-saved after chunking (184 meshes, 4,593,864 tris —
+  +3,166 vs prior baseline from interim arena geometry, partition
+  itself is tris-neutral).
+
 *End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
 harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, the

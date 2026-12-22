@@ -13,6 +13,7 @@
 function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower, grassScale = 1 }) {
   const X = 20.8, scale = .82, islandSize = 1.16;
   const grassChunks = []; // kind-5 (grass) chunks, distance-culled per frame in Wt
+  const canopyChunks = []; // kind-4 (canopy) chunks: distance-culled + excluded from reflection
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
   // Direct typed-array XYZ mapping (interleaved-aware). Writing the
@@ -78,7 +79,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const a = srcIndex[t * 3], b = srcIndex[t * 3 + 1], c = srcIndex[t * 3 + 2];
       const cx = (pArr[pOff + a * pStride] + pArr[pOff + b * pStride] + pArr[pOff + c * pStride]) / 3;
       const cz = (pArr[pOff + a * pStride + 2] + pArr[pOff + b * pStride + 2] + pArr[pOff + c * pStride + 2]) / 3;
-      const gr = (tArr && tArr[tOff + a * tStride] === 5 && tArr[tOff + b * tStride] === 5 && tArr[tOff + c * tStride] === 5) ? 1 : 0;
+      const ka = tArr ? tArr[tOff + a * tStride] : 0, kb = tArr ? tArr[tOff + b * tStride] : 0, kc = tArr ? tArr[tOff + c * tStride] : 0;
+      const gr = (ka === 5 && kb === 5 && kc === 5) ? 1 : ((ka === 4 && kb === 4 && kc === 4) ? 2 : 0);
       const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell) + ',' + gr;
       let bucket = buckets.get(key);
       if (!bucket) buckets.set(key, bucket = []);
@@ -111,6 +113,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       if (key.endsWith(',1')) {
         chunk.userData.gc = [(mnx + mxx) / 2, (mny + mxy) / 2, (mnz + mxz) / 2];
         grassChunks.push(chunk);
+      } else if (key.endsWith(',2')) {
+        chunk.userData.gc = [(mnx + mxx) / 2, (mny + mxy) / 2, (mnz + mxz) / 2];
+        canopyChunks.push(chunk);
       }
       scene.add(chunk);
     }
@@ -2643,5 +2648,5 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // World-space ground height of this island (the terrain sheet before
   // planting), for visitors walking its paths.
   const groundAt = (wx, wz) => islandSize * gradedGroundY((wx - X) / islandSize, wz / islandSize);
-  return { extra, grassChunks, groundAt, boats };
+  return { extra, grassChunks, canopyChunks, groundAt, boats };
 }
