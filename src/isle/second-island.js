@@ -10,19 +10,120 @@
 // swinging eave chimes -- each component tagged with the builder's finish
 // delay (stone/column/slate/metal/chime) so the shader shades it like the
 // corresponding monument part.
-function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower }) {
+function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedBuilder, point, color, material, groundHeight, grassBlade, flower, grassScale = 1 }) {
   const X = 20.8, scale = .82, islandSize = 1.16;
   // Scale every world-space vertex and wind origin around the island centre,
   // keeping the house, shore, vegetation, visitor and dock in proportion.
+  // Direct typed-array XYZ mapping (interleaved-aware). Writing the
+  // backing arrays directly is much faster than per-vertex
+  // getX/setXYZ calls over ~1M-vertex geometries; the arithmetic and
+  // resulting floats are identical.
+  const _xyz = [0, 0, 0];
+  function mapXYZ(attr, fn) {
+    if (attr.isInterleavedBufferAttribute) {
+      const arr = attr.data.array, st = attr.data.stride, off = attr.offset;
+      for (let i = 0; i < attr.count; i++) {
+        const o = off + i * st;
+        fn(arr[o], arr[o + 1], arr[o + 2], _xyz);
+        arr[o] = _xyz[0]; arr[o + 1] = _xyz[1]; arr[o + 2] = _xyz[2];
+      }
+    } else {
+      const arr = attr.array, is = attr.itemSize;
+      for (let i = 0; i < attr.count; i++) {
+        const o = i * is;
+        fn(arr[o], arr[o + 1], arr[o + 2], _xyz);
+        arr[o] = _xyz[0]; arr[o + 1] = _xyz[1]; arr[o + 2] = _xyz[2];
+      }
+    }
+    attr.needsUpdate = true;
+  }
   function enlargeIsland(geometry) {
     for (const name of ['position', 'origin']) {
-      const attr = geometry.getAttribute(name);
-      for (let i = 0; i < attr.count; i++) {
-        attr.setXYZ(i, X + (attr.getX(i) - X) * islandSize,
-          attr.getY(i) * islandSize, attr.getZ(i) * islandSize);
-      }
-      attr.needsUpdate = true;
+      mapXYZ(geometry.getAttribute(name), (x, y, z, o) => {
+        o[0] = X + (x - X) * islandSize;
+        o[1] = y * islandSize;
+        o[2] = z * islandSize;
+      });
     }
+    geometry.computeBoundingSphere();
+    if (geometry.boundingSphere) geometry.boundingSphere.radius += 2;
+  }
+  // Split a baked builder mesh into spatial chunks (XZ cells) so frustum
+  // culling skips off-screen parts instead of drawing whole meshes.
+  // Triangles/attributes are copied verbatim (de-interleaved), so the
+  // rendered result is identical; only draw submission changes.
+  function addChunked(mesh, cell) {
+    const geometry = mesh.geometry;
+    const index = geometry && geometry.index;
+    if (!index || !index.array || geometry.isInstancedBufferGeometry || index.count < 24000) { scene.add(mesh); return mesh; }
+    const srcIndex = index.array;
+    const pos = geometry.getAttribute('position');
+    const pInter = pos.isInterleavedBufferAttribute;
+    const pArr = pInter ? pos.data.array : pos.array;
+    const pOff = pInter ? pos.offset : 0;
+    const pStride = pInter ? pos.data.stride : pos.itemSize;
+    const buckets = new Map();
+    const triCount = index.count / 3;
+    for (let t = 0; t < triCount; t++) {
+      const a = srcIndex[t * 3], b = srcIndex[t * 3 + 1], c = srcIndex[t * 3 + 2];
+      const cx = (pArr[pOff + a * pStride] + pArr[pOff + b * pStride] + pArr[pOff + c * pStride]) / 3;
+      const cz = (pArr[pOff + a * pStride + 2] + pArr[pOff + b * pStride + 2] + pArr[pOff + c * pStride + 2]) / 3;
+      const key = Math.floor(cx / cell) + ',' + Math.floor(cz / cell);
+      let bucket = buckets.get(key);
+      if (!bucket) buckets.set(key, bucket = []);
+      bucket.push(a, b, c);
+    }
+    if (buckets.size <= 1) { scene.add(mesh); return mesh; }
+    const BA = index.constructor;
+    const attrInfo = Object.keys(geometry.attributes).map(name => {
+      const attr = geometry.getAttribute(name);
+      const inter = !!attr.isInterleavedBufferAttribute;
+      return {
+        name, itemSize: attr.itemSize, normalized: attr.normalized, inter,
+        src: inter ? attr.data.array : attr.array,
+        off: inter ? attr.offset : 0,
+        stride: inter ? attr.data.stride : attr.itemSize
+      };
+    });
+    for (const bucket of buckets.values()) {
+      const remap = new Map();
+      const order = [];
+      for (const old of bucket) {
+        if (!remap.has(old)) { remap.set(old, order.length); order.push(old); }
+      }
+      // Fresh geometry instead of geometry.clone(): clone() copied every
+      // attribute and the index of the whole source mesh for every bucket,
+      // then all of it was deleted and rewritten anyway.
+      const cg = new geometry.constructor();
+      for (const info of attrInfo) {
+        const Arr = info.src.constructor;
+        const arr = new Arr(order.length * info.itemSize);
+        const src = info.src, is = info.itemSize;
+        if (info.inter) {
+          for (let i = 0; i < order.length; i++) {
+            const so = info.off + order[i] * info.stride, d0 = i * is;
+            for (let k = 0; k < is; k++) arr[d0 + k] = src[so + k];
+          }
+        } else {
+          for (let i = 0; i < order.length; i++)
+            arr.set(src.subarray(order[i] * is, order[i] * is + is), i * is);
+        }
+        const na = new BA(arr, is);
+        na.normalized = info.normalized;
+        cg.setAttribute(info.name, na);
+      }
+      const idxArr = new Uint32Array(bucket.length);
+      for (let i = 0; i < bucket.length; i++) idxArr[i] = remap.get(bucket[i]);
+      cg.setIndex(new BA(idxArr, 1));
+      cg.computeBoundingSphere();
+      if (cg.boundingSphere) cg.boundingSphere.radius += 2.5;
+      const chunk = new mesh.constructor(cg, mesh.material);
+      chunk.castShadow = mesh.castShadow;
+      chunk.receiveShadow = mesh.receiveShadow;
+      chunk.frustumCulled = true;
+      scene.add(chunk);
+    }
+    return mesh;
   }
   // ---- the island ground itself, built the way the first island's N1/Cm
   // are: its own heightfield (ellipse falloff + value noise + bank bumps),
@@ -120,7 +221,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const hl = heights[rI * (cols + 1) + Math.max(cI - 1, 0)], hr = heights[rI * (cols + 1) + Math.min(cI + 1, cols)];
       const hu = heights[Math.max(rI - 1, 0) * (cols + 1) + cI], hd = heights[Math.min(rI + 1, rows) * (cols + 1) + cI];
       const nrm = point(hl - hr, .12, hu - hd).normalize();
-      const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .268);
+      const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .19);
       const colr = scaleCol(mixCol(sand, rockGrey, ct), .92 + .25 * noise2(lx * 2, lz * 2, 0));
       const f = tb.vert(point(X + lx, h, lz), nrm, colr);
       if (cI > 0 && rI > 0) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
@@ -355,7 +456,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     const terrainMesh = tb.mesh(material);
     enlargeIsland(terrainMesh.geometry);
-    scene.add(terrainMesh);
+    addChunked(terrainMesh, 7);
   }
 
   // The flowering tree: the first island's tree mirrored to the house's
@@ -363,21 +464,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   function copyGardenMesh(source, factor, height, shift) {
     const copy = source.clone();
     copy.geometry = source.geometry.clone();
-    const position = copy.geometry.getAttribute('position');
-    const origin = copy.geometry.getAttribute('origin');
-    for (const attr of [position, origin]) {
-      for (let i = 0; i < attr.count; i++) {
-        attr.setXYZ(i, X - attr.getX(i) * factor + shift[0],
-          attr.getY(i) * factor + height, attr.getZ(i) * factor + shift[1]);
-      }
-      attr.needsUpdate = true;
-    }
-    const normal = copy.geometry.getAttribute('normal');
-    for (let i = 0; i < normal.count; i++) normal.setXYZ(i, -normal.getX(i), normal.getY(i), normal.getZ(i));
-    normal.needsUpdate = true;
+    for (const attr of [copy.geometry.getAttribute('position'), copy.geometry.getAttribute('origin')])
+      mapXYZ(attr, (x, y, z, o) => {
+        o[0] = X - x * factor + shift[0];
+        o[1] = y * factor + height;
+        o[2] = z * factor + shift[1];
+      });
+    mapXYZ(copy.geometry.getAttribute('normal'), (x, y, z, o) => { o[0] = -x; o[1] = y; o[2] = z; });
     enlargeIsland(copy.geometry);
-    copy.frustumCulled = false;
-    scene.add(copy);
+    addChunked(copy, 6);
     return copy;
   }
   copyGardenMesh(tree, scale, gradedGroundY(6.7, -2.9) - .08 - 1.22 * scale, [5.55, -1.57]);
@@ -404,7 +499,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
   garden.kind = 5;
-  for (let i = 0; i < 102000; i++) {
+  for (let i = 0, grassAttempts = Math.round(155000 * grassScale); i < grassAttempts; i++) {
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
@@ -412,7 +507,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
-    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
+    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .6);
     const f0 = gardenRandom() * Math.PI * 2;
     for (let j = 0; j < 6; j++) {
       const m = j * 2.39 + f0;
@@ -430,7 +525,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const y = gradedGroundY(lx, lz);
       if (y < .006 || y > 1.78 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .34) continue;
       const bh = grange(.16, .34) + noise2(lx * 2.6, lz * 2.6, 0) * .06;
-      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
+      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .6);
       const f0 = gardenRandom() * Math.PI * 2;
       for (let j = 0; j < 8; j++) {
         const m = j * 2.39 + f0;
@@ -546,7 +641,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
   const gardenMesh = garden.mesh(material);
   enlargeIsland(gardenMesh.geometry);
-  scene.add(gardenMesh);
+  addChunked(gardenMesh, 6);
 
   const b = new Builder(), P = point, C = color;
   const V = (x,y,z) => P(X+x,y,z);
@@ -572,10 +667,10 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   function buildHouse() {
     const hb = new Builder();
     const box = (x,y,z,w,h,d,c,angle=0) => hb.box(V(x,y,z),w,h,d,c,angle);
-    const line = (x,y,z,xx,yy,zz,r,c,end=r) => hb.line(V(x,y,z),V(xx,yy,zz),r,c,7,end);
-    const ball = (x,y,z,w,h,d,c,segments=12) => hb.ball(V(x,y,z),P(w,h,d),c,segments,8);
+    const line = (x,y,z,xx,yy,zz,r,c,end=r) => hb.line(V(x,y,z),V(xx,yy,zz),r,c,5,end);
+    const ball = (x,y,z,w,h,d,c,segments=10) => hb.ball(V(x,y,z),P(w,h,d),c,segments,6);
     const face = (pts,c) => hb.face(...pts.map(p=>V(...p)),c);
-    const tube = (pts,r,c,seg=10) => hb.tube(pts.map(p=>V(...p)),r,c,seg);
+    const tube = (pts,r,c,seg=8) => hb.tube(pts.map(p=>V(...p)),r,c,seg);
     const rnd = i => { const v = Math.sin(i*127.1+311.7)*43758.5453; return v-Math.floor(v); };
     const sc = (c,s) => [c[0]*s,c[1]*s,c[2]*s];
     const verm=C(0xa33b23), beam=C(0x722d1b), dark=C(0x51221b), redBr=C(0x924228);
@@ -596,13 +691,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     function column(x,z,top,baseY,sd) {
       delay(3);
       tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.09,z],[x,baseY+.14,z],[x,baseY+.19,z],[x,baseY+.24,z],[x,baseY+.30,z]],
-        [.138,.128,.111,.119,.103,.115,.09], sc(stoneC,.94+rnd(sd*3.1)*.12), 18);
+        [.138,.128,.111,.119,.103,.115,.09], sc(stoneC,.94+rnd(sd*3.1)*.12), 10);
       delay(1);
       const hs = top-baseY;
       tube([[x,baseY+.26,z],[x,baseY+hs*.32,z],[x,baseY+hs*.52,z],[x,baseY+hs*.74,z],[x,top-.10,z],[x,top,z]],
-        [.069,.066,.063,.060,.057,.055], sc(C(0xa33b23),.93+rnd(sd)*.14), 18);
-      tube([[x,baseY+.29,z],[x,baseY+.325,z],[x,baseY+.35,z],[x,baseY+.375,z]],[.070,.089,.093,.072],dark,18);
-      tube([[x,top-.115,z],[x,top-.09,z],[x,top-.065,z],[x,top-.035,z]],[.068,.086,.089,.068],dark,18);
+        [.069,.066,.063,.060,.057,.055], sc(C(0xa33b23),.93+rnd(sd)*.14), 10);
+      tube([[x,baseY+.29,z],[x,baseY+.325,z],[x,baseY+.35,z],[x,baseY+.375,z]],[.070,.089,.093,.072],dark,10);
+      tube([[x,top-.115,z],[x,top-.09,z],[x,top-.065,z],[x,top-.035,z]],[.068,.086,.089,.068],dark,10);
     }
     function columnOnce(x,z,top,baseY) {
       const key = x.toFixed(3)+'|'+z.toFixed(3)+'|'+top+'|'+baseY;
@@ -900,7 +995,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         }
         for(let j=0;j<=cols;j++) {
           const f=-1+2*j/cols;
-          tube([0,.25,.5,.75,1].map(t=>{ const q=pt(fc,f,t); return [q[0],q[1]+.012,q[2]]; }),.016,pal.rib,8);
+          tube([0,.25,.5,.75,1].map(t=>{ const q=pt(fc,f,t); return [q[0],q[1]+.012,q[2]]; }),.016,pal.rib,6);
         }
         for(let j=0;j<cols;j++) {
           const f=-1+2*(j+.5)/cols, p=pt(fc,f,0);
@@ -929,7 +1024,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const rz = alongZ ? cz+sz*ridgeHalf : cz;
         tube([0,.33,.66,1].map(u=>[cx+sx*hx+(rx-(cx+sx*hx))*u,
           eaveY+(ridgeY-eaveY)*Math.pow(u,2.2)+lift*Math.pow(1-u,1.5),
-          cz+sz*hz+(rz-(cz+sz*hz))*u]),.04,pal.rib,8);
+          cz+sz*hz+(rz-(cz+sz*hz))*u]),.04,pal.rib,6);
       }
       const edge=[];
       for(let j=0;j<=6;j++) edge.push(pt('S',-1+2*j/6,0));
@@ -937,7 +1032,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       for(let j=1;j<=6;j++) edge.push(pt('N',1-2*j/6,0));
       for(let j=1;j<6;j++) edge.push(pt('W',-1+2*j/6,0));
       edge.push(edge[0]);
-      tube(edge,.045,pal.rib,8);
+      tube(edge,.045,pal.rib,6);
       const r0 = alongZ ? [cx,cz-ridgeHalf] : [cx-ridgeHalf,cz];
       const r1 = alongZ ? [cx,cz+ridgeHalf] : [cx+ridgeHalf,cz];
       line(r0[0],ridgeY+.02,r0[1],r1[0],ridgeY+.02,r1[1],.07,pal.rib);
@@ -986,14 +1081,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         const ez = alongZ ? cz+sign*ridgeHalf : cz;
         const ox = alongZ ? 0 : sign, oz = alongZ ? sign : 0;
         tube([[ex,ridgeY-.02,ez],[ex+ox*.12,ridgeY+.05,ez+oz*.12],[ex+ox*.18,ridgeY+.14,ez+oz*.18],[ex+ox*.15,ridgeY+.22,ez+oz*.15]],
-          [.08,.06,.042,.016],rc,16);
-        ball(ex+ox*.13,ridgeY+.045,ez+oz*.13,.055,.03,.055,rc,14);
+          [.08,.06,.042,.016],rc,10);
+        ball(ex+ox*.13,ridgeY+.045,ez+oz*.13,.055,.03,.055,rc,10);
         delay(4);
         ball(ex+ox*.15,ridgeY+.24,ez+oz*.15,.032,.04,.032,bronzeL,10);
         delay(2);
       }
       delay(4);
-      tube([[cx,ridgeY,cz],[cx,ridgeY+.08,cz],[cx,ridgeY+.13,cz],[cx,ridgeY+.19,cz]],[.042,.026,.036,.014],bronzeL,16);
+      tube([[cx,ridgeY,cz],[cx,ridgeY+.08,cz],[cx,ridgeY+.13,cz],[cx,ridgeY+.19,cz]],[.042,.026,.036,.014],bronzeL,10);
       ball(cx,ridgeY+.22,cz,.026,.032,.026,brass,10);
       delay(0);
     }
@@ -1003,8 +1098,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       delay(5);
       line(x,pinY,z,x,pinY+.06,z,.008,dark);
       tube([[x,pinY,z],[x,pinY-.05,z],[x,pinY-.09,z],[x,pinY-.13,z],[x,pinY-.165,z],[x,pinY-.19,z],[x,pinY-.205,z]],
-        [.014,.026,.036,.043,.046,.038,.030],bronze,16);
-      tube([[x,pinY-.125,z],[x,pinY-.16,z]],[.047,.0485],bronzeL,16);
+        [.014,.026,.036,.043,.046,.038,.030],bronze,10);
+      tube([[x,pinY-.125,z],[x,pinY-.16,z]],[.047,.0485],bronzeL,10);
       line(x,pinY-.215,z,x,pinY-.33,z,.006,dark);
       face([[x+.035,pinY-.27,z],[x-.035,pinY-.27,z],[x-.035,pinY-.39,z],[x+.03,pinY-.39,z]],paperWarm);
       hb.root = P(0,0,0);
@@ -1330,9 +1425,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     delay(1);
     for(const [gx,gz,gb] of gatePillars) {
-      tube([[gx,gb+.26,gz],[gx,2.3,gz],[gx,3.1,gz],[gx,3.86,gz]],[.165,.158,.152,.145],verm,18);
-      tube([[gx,gb+.30,gz],[gx,gb+.40,gz]],[.17,.158],dark,18);
-      tube([[gx,3.76,gz],[gx,3.90,gz]],[.158,.148],dark,18);
+      tube([[gx,gb+.26,gz],[gx,2.3,gz],[gx,3.1,gz],[gx,3.86,gz]],[.165,.158,.152,.145],verm,10);
+      tube([[gx,gb+.30,gz],[gx,gb+.40,gz]],[.17,.158],dark,10);
+      tube([[gx,3.76,gz],[gx,3.90,gz]],[.158,.148],dark,10);
     }
     delay(0);
     // shimaki beams built from plank segments over a dark core, so the
@@ -1404,7 +1499,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     function flowerVase(x,z,baseY,seedOff) {
       delay(3);
       tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.13,z],[x,baseY+.23,z],[x,baseY+.32,z],[x,baseY+.39,z],[x,baseY+.45,z]],
-        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 16);
+        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 10);
       delay(0);
       ball(x,baseY+.435,z,.075,.012,.075,water,12);
       const blooms=[C(0xe58aa8),C(0xc94f6a),C(0xf1e6d2),C(0xe8a15c),C(0xd96a8a)];
@@ -1542,7 +1637,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       // rises (Am's s[] spine), base radius .335 tapering to .048.
       const trunk = [Pt(0, -.08, 0), Pt(.05, .4, .03), Pt(.18, 1.0, .05), Pt(.15, 1.6, .02),
                      Pt(-.03, 2.2, -.07), Pt(.09, 2.8, -.17), Pt(-.11, 3.3, -.3), Pt(-.26, 3.75, -.43)];
-      curveTube(trunk, [.335, .315, .265, .21, .165, .125, .09, .048], bark, 22, .17, 48);
+      curveTube(trunk, [.335, .315, .265, .21, .165, .125, .09, .048], bark, 16, .17, 48);
       // Spiral root flares hugging the lower trunk (Am's 9-root loop).
       const rootCols = [C(0x66492f), C(0x4a3823), C(0x5d4630)];
       for (let k = 0; k < 12; k++) {
@@ -1586,7 +1681,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                      [.115, .094, .07, .046, .028], [.09, .074, .055, .036, .022], [.085, .07, .052, .034, .02],
                      [.07, .058, .044, .03, .018]];
       for (let i = 0; i < prims.length; i++)
-        curveTube(prims[i], primR[i], bark, 12, .13, 36);
+        curveTube(prims[i], primR[i], bark, 10, .13, 36);
       const secs = [
         [[0.03, 2.40, 1.34], [-0.22, 2.62, 1.66], [-0.53, 2.72, 1.92], [-0.68, 2.66, 2.25]],
         [[-1.30, 3.12, -0.42], [-1.71, 3.34, -0.33], [-2.14, 3.44, -0.32], [-2.47, 3.38, -0.15]],
@@ -1668,7 +1763,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                        cen[1] + (I[1] - cen[1]) * .53 + .04 * s,
                        cen[2] + (I[2] - cen[2]) * .53 - Math.sin(L) * droop * .23 * s];
           hb.kind = 0;
-          curveTube([cen, mid, I], [M * .105, M * .08, M * .02], sc(bark, 1.12), 5, .03, 6);
+          curveTube([cen, mid, I], [M * .105, M * .08, M * .02], sc(bark, 1.12), 4, .03, 5);
           const deep = R() < .16;
           let bright = deep ? sc(deepTones[toneIdx % 4], .95 + R() * .2) : sc(tone, .92 + R() * .3);
           if (oy > 0) bright = mixCol(bright, pale, Math.min(.3, oy * 1.4));
@@ -1681,14 +1776,14 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
             const m2 = [mid[0] + (I2[0] - mid[0]) * .55, mid[1] + (I2[1] - mid[1]) * .55 + .03 * s,
                         mid[2] + (I2[2] - mid[2]) * .55];
             hb.kind = 0;
-            curveTube([mid, m2, I2], [M * .055, M * .04, M * .012], sc(bark, 1.2), 4, .02, 5);
+            curveTube([mid, m2, I2], [M * .055, M * .04, M * .012], sc(bark, 1.2), 4, .02, 4);
             hb.kind = 5;
             spray(I2, M * .82, bright, baseCol, 3, 5);
           }
           if (R() < .08) {
             hb.kind = 0;
             const r = M * s * (.2 + R() * .12);
-            ball(I[0], I[1] + .015 * s, I[2], r, r * .7, r, deepTones[toneIdx % 3], 7);
+            ball(I[0], I[1] + .015 * s, I[2], r, r * .7, r, deepTones[toneIdx % 3], 6);
           }
         }
         hb.kind = 0;
@@ -1878,7 +1973,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     delay(0);
     const houseMesh = hb.mesh(material);
     enlargeIsland(houseMesh.geometry);
-    scene.add(houseMesh);
+    addChunked(houseMesh, 4.5);
     return houseMesh;
   }
   buildHouse();
@@ -2444,6 +2539,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   }
   const extra=b.mesh(material);
   enlargeIsland(extra.geometry);
-  scene.add(extra);
+  addChunked(extra, 5);
   return extra;
 }
