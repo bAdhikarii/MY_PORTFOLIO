@@ -1503,7 +1503,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     // roots crawling to the base rocks, seven primary limbs leaving the
     // trunk at different heights, seven secondary limbs, and 29 blossom
     // clusters. Each cluster is Am's u() recipe: a drooping mid-twig, then
-    // 24-54 individual twigs arcing out to their own tips, each carrying
+    // 40-84 individual twigs arcing out to their own tips, each carrying
     // six 6-leaf sprays only at its far end -- no ellipsoid leaf blob, so
     // the branch structure stays visible through and under the blossom.
     // Reference pinks, deep-pink flower foci, vivid pink base tufts.
@@ -1650,7 +1650,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           const baseCol = sc(deep ? deepTones[toneIdx % 4] : dark, .9 + R() * .2);
           hb.kind = 5;
           spray(I, M, bright, baseCol, 6, 6);
-          if (R() < .5) {
+          if (R() < .65) {
             const ba = R() * Math.PI * 2, bl = M * s * (2.1 + R() * 1.1);
             const I2 = [I[0] + Math.cos(ba) * bl * .55, I[1] + (R() * .3 - .08) * s, I[2] + Math.sin(ba) * bl * .55];
             const m2 = [mid[0] + (I2[0] - mid[0]) * .55, mid[1] + (I2[1] - mid[1]) * .55 + .03 * s,
@@ -1674,17 +1674,17 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       for (let i = 0; i < prims.length; i++) {
         const p = prims[i];
-        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 54, .15, i);
+        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 84, .15, i);
         const mt = crP(p, .66);
-        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 30, .12, i + 2);
+        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 48, .12, i + 2);
         const mt2 = crP(p, .8);
-        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 24, .11, i + 1);
+        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 40, .11, i + 1);
       }
       for (let i = 0; i < secs.length; i++) {
         const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 38, .13, i + 1);
+        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 60, .13, i + 1);
       }
-      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 44, .135, 1);
+      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 70, .135, 1);
       // Vivid pink grass tufts among the base rocks, as in the reference.
       hb.kind = 0;
       const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
