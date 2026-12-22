@@ -404,7 +404,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
   garden.kind = 5;
-  for (let i = 0; i < 72000; i++) {
+  for (let i = 0; i < 102000; i++) {
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
@@ -412,7 +412,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
-    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
+    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
     const f0 = gardenRandom() * Math.PI * 2;
     for (let j = 0; j < 6; j++) {
       const m = j * 2.39 + f0;
@@ -430,7 +430,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const y = gradedGroundY(lx, lz);
       if (y < .006 || y > 1.78 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .34) continue;
       const bh = grange(.16, .34) + noise2(lx * 2.6, lz * 2.6, 0) * .06;
-      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6));
+      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
       const f0 = gardenRandom() * Math.PI * 2;
       for (let j = 0; j < 8; j++) {
         const m = j * 2.39 + f0;
@@ -462,7 +462,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .9) return;   // under the bridge span
     const root = point(X + lx, y - .014, lz);
     garden.kind = 5; garden.root = root;
-    const lcol = color([7709490, 9808168, 8495402, 6525493][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
+    const lcol = color([9480503, 5472040, 4878117, 9808168][Math.floor(gardenRandom() * 4)], grange(.74, 1.09));
     for (let c = 0; c < 11; c++) {
       const u = c * 2.4, w = grange(.029, .066);
       garden.leaf(root, point(Math.sin(u) * grange(.12, .39), grange(.11, .3), Math.cos(u) * grange(.12, .39)),
