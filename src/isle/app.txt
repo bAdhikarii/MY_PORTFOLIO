@@ -4213,7 +4213,8 @@ uniform vec4 uLamps[30];
     c*=mix(vec3(.87,.92,.87),vec3(1.15,1.04,.89),shape);
     c+=vec3(.074,.081,.014)*vData.y*vData.y*(.6+grain);
   }
-  float sunlit=shadowAt(p+N*(veg?.002:.006),veg?.00046:.00056);
+  float sunlit=0.;
+  if(lumens.w!=0.)sunlit=shadowAt(p+N*(veg?.002:.006),veg?.00046:.00056);
   float rain=climate.y, cloud=climate.z;
   float morning=lightCycle.y, dusk=lightCycle.z, night=lightCycle.w;
   float twilight=morning+dusk;
@@ -4287,8 +4288,11 @@ uniform vec4 uLamps[30];
     }
   }
   if(k==3.)color*=.92+.35*grain;
-  vec3 rim=reflect(-V,N);
-  float film=pow(max(0.,1.-abs(side)),3.)*.37+.84*pow(max(0.,rim.y),5.);
+  float film=0.;
+  if(waterFilm!=0.){
+    vec3 rim=reflect(-V,N);
+    film=pow(max(0.,1.-abs(side)),3.)*.37+.84*pow(max(0.,rim.y),5.);
+  }
   color+=waterFilm*film*vec3(.35,.415,.47)*(veg?.25:.64);
   color+=vec3(.020,.032,.050)*(.6+air);
   color+=sunlit*vec3(.057,.036,.013)*(.57+air);
@@ -4509,9 +4513,12 @@ vec3 lakeMist(vec3 base,vec3 ray,float depth){
   vec3 mist=mix(vec3(.726,.836,.893),vec3(.99,.839,.764),dawn);
   mist=mix(mist,vec3(.93,.596,.514),dusk);
   mist=mix(mist,vec3(.204,.329,.519),night);
-  vec3 direction=normalize(ray);
-  float duskGlow=pow(max(0.,dot(direction,sunDisc.xyz)),6.)*lumens.x;
-  float moonGlow=pow(max(0.,dot(direction,moonDisc.xyz)),7.)*lumens.y;
+  float duskGlow=0.,moonGlow=0.;
+  if(lumens.z!=0.){
+    vec3 direction=normalize(ray);
+    if(lumens.x!=0.)duskGlow=pow(max(0.,dot(direction,sunDisc.xyz)),6.)*lumens.x;
+    if(lumens.y!=0.)moonGlow=pow(max(0.,dot(direction,moonDisc.xyz)),7.)*lumens.y;
+  }
   mist+=lumens.z*(vec3(.121,.058,.014)*duskGlow+vec3(.067,.117,.164)*moonGlow);
   mist+=vec3(.065,.067,.074)*weatherFilm.x;
   float rayDown=max(.017,-ray.y);
@@ -4520,7 +4527,7 @@ vec3 lakeMist(vec3 base,vec3 ray,float depth){
   float span=max(0.,min(depth-start,altitude/rayDown));
   float density=0.;
   vec2 current=vec2(time*.275,-time*.048);
-  for(int i=0;i<mistSteps;i++){
+  if(span>0.)for(int i=0;i<mistSteps;i++){
     vec3 pos=origin+ray*(start+span*((float(i)+.5)/float(mistSteps)));
     vec2 flow=(pos.xz-current)*vec2(.124,.284)+vec2(pos.y*.125,pos.y*.83);
     float sheet=hazeNoise(flow);
@@ -4596,8 +4603,11 @@ void main(){
     c=mix(c,blur*inv,far*.87);
   }
   c+=texture2D(scatter,uv).rgb*(.2304+.1696*lightCycle.w);
-  float east=clamp(dot(normalize(eyeRays[0]),sunDisc.xyz),-1.,1.);
-  float shaft=exp(-7.*pow(abs(uv.x-.5-(.135+uv.y*.4)*east),2.)-2.4*pow(abs(uv.y-1.),2.));
+  float shaft=0.;
+  if(lumens.w!=0.){
+    float east=clamp(dot(normalize(eyeRays[0]),sunDisc.xyz),-1.,1.);
+    shaft=exp(-7.*pow(abs(uv.x-.5-(.135+uv.y*.4)*east),2.)-2.4*pow(abs(uv.y-1.),2.));
+  }
   c+=shaft*lumens.w*vec3(.067,.059,.044)*(1.-.87*climate.z)*(1.-.92*lightCycle.w);
   c=lakeMist(c,eyeRays*vec3(uv*2.-1.,1.),z);
   vec4 bokeh=texture2D(nearBank,uv);
@@ -4795,8 +4805,11 @@ void main(){
   overcast*=mix(vec3(1.),vec3(.26,.368,.494),night);
   sky=mix(sky,overcast,cloudCover*.71);
   sky+=vec3(.055,.048,.036)*(wide-.5);
-  float solarLobe=pow(max(0.,dot(r,sunDisc.xyz)),18.);
-  float lunarLobe=pow(max(0.,dot(r,moonDisc.xyz)),23.);
+  float solarLobe=0.,lunarLobe=0.;
+  if(lumens.z!=0.){
+    solarLobe=pow(max(0.,dot(r,sunDisc.xyz)),18.);
+    lunarLobe=pow(max(0.,dot(r,moonDisc.xyz)),23.);
+  }
   float luminance=.49*pow(max(0.,dot(r,normalize(vec3(.3,.38,-.84)))),27.)
           +lumens.z*(solarLobe*lumens.x+lunarLobe*lumens.y);
   sky+=vec3(.039,.049,.104)*lumens.y*(.23+.77*lunarLobe)*(1.-cloudCover)*lumens.z;
@@ -4816,29 +4829,33 @@ void main(){
   vec2 jitter=warp*vec2(.38,.61)+wave*.006;
   float material=(1.-smoothstep(.12,.99,cloudCover))*(1.-.79*puff);
   float fragments=smoothstep(.51,.71,.47*n2+.35*n1+.18*n3);
-  sky+=mirrorLight(r,sunDisc,false,jitter,fragments,material);
-  sky+=mirrorLight(r,moonDisc,true,jitter,fragments,material);
-  if(night>.0){
+  if(material!=0.&&lumens.z!=0.){
+    sky+=mirrorLight(r,sunDisc,false,jitter,fragments,material);
+    sky+=mirrorLight(r,moonDisc,true,jitter,fragments,material);
+  }
+  if(night>.0&&material!=0.&&coast<1.){
     // Tiny distant reflections remain in clear water on moonless nights.
     vec2 st=r.xz/(1.+r.y)+warp*.068;
     float star=field(st*540.);
     sky+=vec3(.37,.43,.52)*smoothstep(.968,1.,star)*night*material*(1.-coast);
   }
-  float shadow=shadowAt(p,.0005);
+  vec4 carp=texture2D(pool,screen+warp*.061);
+  float spec=smoothstep(.724,.916,n2*.52+n1*.24+n3*.24)*smoothstep(.44,.72,wide);
+  float shadow=1.;
+  if(!((coast==0.||cloudCover==1.||lumens.w==0.)&&spec==0.&&carp.a==0.))shadow=shadowAt(p,.0005);
   // Only the transmitted, shallow part of the water receives cast shadows.
   // The far, mirror-like lake keeps its reflected sky on low winter evenings.
   sky*=1.-.29*coast*(1.-shadow)*(1.-cloudCover)*lumens.w;
   vec2 coords=vec2(screen.x,1.-screen.y)+warp;
   vec4 refl=texture2D(reflection,coords);
   vec3 water=sky*(1.-.88*refl.a)+refl.rgb*vec3(.685,.737,.762);
-  vec4 carp=texture2D(pool,screen+warp*.061);
-  float caustic=pow(1.-abs(n1+n4-1.),12.)*.176+pow(1.-abs(n2+n3-1.),9.)*.068;
+  float caustic=0.;
+  if(carp.a!=0.&&lumens.w!=0.&&cloudCover!=1.)caustic=pow(1.-abs(n1+n4-1.),12.)*.176+pow(1.-abs(n2+n3-1.),9.)*.068;
   carp.rgb*=.964+caustic*lumens.w*(1.-cloudCover);
   float visible=(.50+.11*n1+.12*shadow)*(1.-.28*rain-.14*flurries);
   vec3 carpLight=mix(vec3(1.),vec3(.39,.486,.692),night);
   water=mix(water,carp.rgb*carpLight,visible*carp.a);
   float glint=smoothstep(.664,.801,n3*.34+n2*.29+n1*.26+n4*.11);
-  float spec=smoothstep(.724,.916,n2*.52+n1*.24+n3*.24)*smoothstep(.44,.72,wide);
   float spark=(1.-.86*cloudCover)*(1.-.86*night)*(.42+.58*lumens.w);
   water+=glint*(.119+.41*luminance)*vec3(1.,.959,.88)*spark;
   water+=spec*vec3(1.68,1.58,1.26)*shadow*(.31+1.37*luminance)*spark;

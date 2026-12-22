@@ -753,3 +753,98 @@ screenshot check remain owner-side; the varying-branched texture
 fetches follow the pattern already used throughout `B1`
 (`multi` inside the k=2/k=0 branches). G29–G33 remain
 observations/deferred per above.
+
+---
+
+## 11. Round 4 — water/composite gates (G34–G38)
+
+Read `im` (water, 164 lines), `$1` (composite, 141 lines) and the
+remaining app shaders (`rm`/`sm` rain+splash, `am`/`om` snowfall,
+`H1`/`W1` bird, `J1`/`Q1` fish) line by line, hunting the same
+class as G26–G28: computations whose result is multiplied by an
+exact zero, or consumed only under a condition that never holds
+for those fragments. All gates below use exact-zero tests
+(`!=0.` / `==0.`), so they are identities for any input sign —
+values are bit-identical wherever the gated quantity is used.
+
+### 11.1 Gates implemented (G34–G38)
+
+- **G34 — `B1` film pows gated by `waterFilm`.** `reflect` + two
+  `pow` (3 and 5) ran for every fragment, but the result is only
+  consumed as `waterFilm*film*…`. In dry weather
+  (`rain==0 && weatherFilm.z==0`, the common case) `waterFilm` is
+  exactly 0 and both pows were discarded. `rim`/`film` now
+  compute only under `waterFilm!=0.`.
+- **G35 — `B1` `shadowAt` gated by `lumens.w`.** The 9-tap PCF ran
+  unconditionally, but `sunlit` is scaled by `lumens.w`
+  (`power*fade`, line 209 in the pre-Round-4 numbering) before
+  every use, and there is no use in between. When
+  `lumens.w==0` (moonless-night presets; the JS shadow-growth
+  path already special-cases `lumens.w≤1e-4`), the scaled result
+  is 0 regardless of the PCF value.
+- **G36 — `im` exact-zero multipliers.** (a) Both `mirrorLight`
+  calls are skipped when `material==0` (cloudCover ≥ .99) or
+  `lumens.z==0`: `amount` carries both factors, so the function
+  provably returned `vec3(0)`. (b) The star field fetch is also
+  gated by `material!=0.&&coast<1.` (its term carries both
+  factors). (c) Solar/lunar lobe pows (18/23) compute only under
+  `lumens.z!=0.` — both consumers multiply by `lumens.z`.
+  (d) Caustic pows (12/9) compute only when
+  `carp.a!=0.&&lumens.w!=0.&&cloudCover!=1.` — `caustic` only
+  modulates `carp.rgb`, whose sole consumer is a mix weighted by
+  `carp.a`, and the other two factors are explicit multipliers.
+- **G37 — `im` `shadowAt` gated by consumer intersection.** The
+  9-tap PCF result feeds exactly three consumers: the sky shade
+  (× `coast*(1-cloudCover)*lumens.w`), the carp visibility
+  (× `carp.a` in the mix), and the spec term (× `spec`). It is now
+  fetched only when *not* all three are nullified
+  (`coast==0||cloudCover==1||lumens.w==0` **and** `spec==0` **and**
+  `carp.a==0` ⇒ skip, default 1). To test `spec`/`carp.a` the
+  pool sample and spec smoothstep moved above the shadow test —
+  a pure statement reorder inside uniform control flow (implicit
+  texture derivatives unchanged). Open-lake water with no fish in
+  the pixel and a zero spec term is the common skip case.
+- **G38 — `$1` composite.** (a) `lakeMist` integration loop
+  (3 fetches/step) runs only when `span>0` — density enters only
+  as `density*span`, while the distant term is independent.
+  (b) Dusk/moon glow pows (6/7) and the `normalize(ray)` compute
+  only under `lumens.z!=0.` (and per-glow `lumens.x/y!=0.`) —
+  the sum is multiplied by `lumens.z`. (c) The sun-shaft
+  `exp`/pows compute only under `lumens.w!=0.` — its sole
+  consumer carries that factor.
+
+### 11.2 Checked in round 4 and already fine / left alone
+
+- Rain/snow particle vertex shaders (`rm`, `am`) already early-out
+  collapsed vertices when `strength<.001`; splash/snow fragments
+  are tiny.
+- `cumulus()` (12 fetches across two calls) has no exact-zero
+  lever: `cirrus` offsets the `cloud` UVs and both feed
+  `puff`/`silky`, whose sky-mix weight is bounded away from 0.
+  Cutting octaves would be a visual change (G32 territory).
+- `scatter` fetch in `$1` is multiplied by `.2304+.1696*night`
+  (never 0); `nearBank` bokeh feeds `c*(1-a)+rgb` unconditionally;
+  mist/AO/blur loops are already coverage/focus gated.
+- Fish fragment `Q1` computes a 4-trig `marking` even for
+  `fin.x==1` fragments that overwrite it — but the pool renders
+  at half resolution over a small screen area, so the saving is
+  negligible; left alone to keep the diff focused.
+- `B1` lamp loop (30 × dot, `exp` only within 6u) and rock moss
+  loop (12 × uniform branch) have no shader-local exact-zero
+  lever without new JS uniforms or spatial partitioning; the
+  moss bodies are already uniform-branched per iteration.
+
+### 11.3 Implementation status (2026-12-22, G34–G38)
+
+Implemented with the gates above; expressions verbatim where
+values are used. Validation: exhaustive grep of every consumer
+of `shadow`/`carp`/`spec`/`caustic`/`sunlit`/`film`/`shaft`/
+`span`/glow terms; a 200k-case randomized numeric audit of the
+`im` consumer expressions (structured exact zeros; gated vs
+original outputs identical in all cases); geometry checksums
+identical to baseline for all 117 meshes on desktop and touch;
+`node --check` clean; Vite build clean
+(1,051.24 kB / gzip 318.08 kB); served-page markers verified.
+Same §7 caveat: no GPU/browser in the sandbox — on-driver shader
+compile and a visual pass (night water, overcast lake, rain film
+on stone, dawn mist) remain owner-side.
