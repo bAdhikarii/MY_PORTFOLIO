@@ -789,6 +789,18 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   390×844, noon + dusk. (Local dev note: garden now serves on port
   5174 — 5173 is taken by the Motionlab project on this machine.)
 
+- **Ultra-respect fixes (owner-reported "Ultra looks low-res",
+  2026-12-22):** measured canvas collapse on Intel iGPU at
+  `?quality=ultra`: 500→250 px within 15 s (adaptive floor 0.5×) —
+  the adaptive controller treats every tier alike, and the shipped
+  `_fp` governor additionally caps sustained 25–45 ms devices at
+  30 fps (`Zr=30`). Fixes: adaptive floor is now tier-aware
+  (ultra 0.85×, high 0.7×, standard 0.5× — explicit Ultra picks are
+  no longer crushed to half resolution), the `_fp` 30 fps governor
+  no longer engages on ultra, and ultra's scene target gets MSAA 4
+  (was 2). Verified: canvas holds 1338×686 (0.85× of 1574) at
+  +5/+15/+25 s on the probe viewport instead of collapsing.
+
 *End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
 harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, the
