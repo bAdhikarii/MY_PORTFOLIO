@@ -361,3 +361,65 @@ gate must approve. Effort/risk are honest guesses.
 4. For any near-lossless item above: screenshot the four framings at
    100% before/after and diff (48-bit or amplified diff), especially
    water close-up (G9), rooflines (G10), wide shot (G12/G13).
+
+---
+
+## 8. Implementation status — deep optimization pass (2026-12-22)
+
+Implemented on branch `arena/d0376fb1-my-portfolio` in two commits:
+Batch A `a782547` (lossless, geometry checksums verified identical
+for all 117 meshes) and Batch B (near-lossless settings below).
+
+**Done, lossless (Batch A):**
+- G1 `addChunked`: fresh geometry per chunk (no per-bucket whole-mesh
+  `clone()`), direct stride-aware array copies, `index.array` reads.
+- G2 `mapXYZ` direct typed-array transforms in `enlargeIsland` /
+  `copyGardenMesh` (same float arithmetic, interleaved-aware).
+- G5 scratch vectors in `wn.tube/leaf/ball/face` and `Rm` (no
+  per-vertex `clone()` chains; alias expressions verbatim).
+- G3 `syncFish` direct float copies (no per-frame `slice` allocs).
+- G4 `if(lamp>0.)` guard on the 30-lamp loop (daytime-exact).
+
+**Done, near-lossless (Batch B) — visual diffs to spot-check:**
+- G9 reflection mirror factors: high `.88 → .65`, ultra `1 → .8`
+  (standard was already `.65`). Cuts the periodic ~1.8× reflection
+  frames; water reflections are seen through ripple/mist/DOF.
+- G10 scene render target MSAA 4 → 2 samples (supersampling retained).
+- G11 growth/season shadow re-render throttle 84 ms → 200 ms.
+- G12 grass distance collapse extended to high/ultra with a wider
+  70–120 u band (standard keeps 24–40 u; value 2 = high band).
+- Pool (fish) render target half-res on desktop too (print quality
+  keeps full res).
+
+**Measured and rejected:**
+- G14 vertex welding: island-2 meshes contain only **0.18%**
+  exact-duplicate vertices (hash-counted over 3,787,777 verts) —
+  builders already share via indices; nothing to gain.
+
+**Deferred, with reasons:**
+- G6 CSR pick hash: registration sits in the ~5% startup tail;
+  rewrite must preserve dynamic plant register/unregister — risk
+  outweighs current evidence of pain.
+- G7 adaptive-resize RT reallocation: real but small on touch
+  (steps are cooldown-gated); proper fix needs viewport-scaled
+  blitting inside the minified renderer.
+- G8 `I1` field pruning: smoothing terms make exact-float
+  equivalence unproven; revisit only with a max-abs-diff gate.
+- G13 desktop adaptive resolution: visible resolution shifts and
+  vsync-quantised frame times make the touch thresholds unsuitable
+  as-is for desktop.
+- G15 chunking island 1 / G16 shared tree geometry: both collide
+  with interaction `flex` vertex ranges (G15) or the shadow-pass
+  override material ignoring per-mesh uniforms (G16). Structural
+  work, needs its own careful pass.
+- G17 React bootstrap (~193 KB built delta): deployment decision.
+- G18 attribute packing: precision risk for marginal bandwidth.
+
+**Validation for this pass:** per-mesh raw+soup FNV checksums
+identical before/after Batch A (all 117 meshes); `node --check`
+clean; `build-isle.py` + `vite build` clean; Node shim desktop and
+touch paths complete (startup includes both islands synchronously,
+frames run clean); served page contains all new settings. Still no
+browser/GPU in the sandbox — Batch B visuals (water reflections,
+MSAA edges, wide-shot grass) need the §7 screenshot protocol on a
+real device.
