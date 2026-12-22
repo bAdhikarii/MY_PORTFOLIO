@@ -423,3 +423,428 @@ frames run clean); served page contains all new settings. Still no
 browser/GPU in the sandbox — Batch B visuals (water reflections,
 MSAA edges, wide-shot grass) need the §7 screenshot protocol on a
 real device.
+
+---
+
+## 9. Round 2 — scene architecture verdict + new gaps (G19–G25)
+
+### 9.1 Are the islands separate scenes/components, or one scene?
+
+**One single scene.** There is no per-island `Scene`, `Group`, layer,
+or component boundary. Evidence from the current code:
+
+- `hm()` creates exactly one main `Scene` (`r`, aliased `j2`), one
+  `PerspectiveCamera` (18° FOV), and one renderer. Everything island
+  related is a flat child of that scene: island 1 as four whole meshes
+  (`P0` terrain, `D0` monument, `U0` tree, `I0` planting via
+  `j2.add(P0,D0,U0,I0)`), island 2 as ~79 chunk meshes added flat by
+  `addChunked`'s `scene.add(chunk)` plus the bridge mesh
+  (`j2.add(createIslandBridge(...))`). No grouping node per island.
+- Vertices are **world-space baked** (island 2 is authored at its
+  world offset x≈+20.8 inside the geometry, then enlarged about its
+  centre); object transforms carry no island placement.
+- One shared garden `ShaderMaterial` (`$2`) and one shared uniforms
+  object (sun, lamps, season, wind) serve both islands and the bridge.
+  The water plane is a single 2200×2200 quad spanning both islands.
+  Fog/mist are resolved once in the fullscreen composite.
+- Layers are used for *utility* filtering only, identically for both
+  islands: island geometry is all layer 0; rain/splash/fireflies are
+  layer 1; birds and interaction-spawned plants are layer 2. Cameras:
+  main sees 0+1+2, reflection 0+2, shadow 0.
+- The only other `Scene` objects are utility pass scenes, not islands:
+  the fish pool scene (`nm`) and the foreground-bank scene (`q1`),
+  each rendered to a render target per frame.
+- Interaction is asymmetric by registration, not by scene structure:
+  the pick hash registers only island 1's four meshes (plus spawned
+  plants); island-2 clicks fall through to the water plane
+  (ripples/fish-attract still work there).
+
+Consequences (why this matters for optimization):
+
+1. **Culling granularity asymmetry is the structural debt.** Island 2
+   culls per XZ-cell chunk; island 1's tree (1.0M tris) and planting
+   (357k) submit whole whenever their bounding sphere intersects the
+   frustum — e.g. zoomed on the hall, the full tree is submitted even
+   if half is off-screen. Splitting islands into layers/groups would
+   *not* help: both islands are legitimately visible in the same main
+   pass, and frustum culling already skips the far island per-mesh.
+   The lever remains chunking island 1 (G15), blocked by `flex`
+   vertex-range coupling in the pick system.
+2. **Every pass traverses both islands.** Shadow (rare) and reflection
+   (every 109 ms) submit per-mesh by frustum intersection — island 2
+   chunks cull well, island 1 whole meshes do not.
+3. **One shadow frustum serves both islands** (38 u ortho box, §G23).
+4. Positives of the single-scene design: one material/program for all
+   terrain+vegetation architecture, 119 meshes total, minimal state
+   changes, and coherent water/reflection/fog with zero cross-scene
+   plumbing. A per-island scene split would buy nothing measurable.
+
+### 9.2 New gaps found in round 2
+
+- **G19 — Resize-drag render-target reallocation storm.** `window`
+  resize calls `ii.resize` (`$()`) directly with no coalescing.
+  three's `setSize` is dimension-guarded (unchanged sizes are free),
+  but during a window drag every event has new dimensions, disposing
+  and reallocating the shadow (4096²), MSAA scene, pool, bank,
+  reflection and DOF targets continuously — the MSAA scene buffers
+  (~134–265 MB) are the expensive part. Fix: coalesce/debounce
+  `$()` to ~100 ms after the last resize (canvas is CSS-stretched
+  meanwhile, so the drag shows a temporary stretch, then settles at
+  full quality). Same treatment would also tame adaptive-step
+  reallocations on touch (G7).
+- **G20 — Shader program compile hitches (incl. first rain).** The
+  app never calls `renderer.compile()`. The ~10 programs (garden,
+  sun-pass, water, fish, bank, DOF, composite, birds) compile during
+  the first `Wt` frame — absorbed by the load screen — but the rain
+  programs (splash `rm/sm`, streaks `am/om`, roof-splash points `lm`)
+  only compile when rain first becomes visible, mid-session. Fix:
+  warm up with `renderer.compile(scene, cam)` for the main, pool and
+  bank scenes at startup (before rain meshes are first hidden —
+  `compile()` uses `traverseVisible`, and at build time they are
+  still visible). Moves ~100–400 ms of compile into the blue-screen
+  startup the user already waits through. Lossless.
+- **G21 — Brush picking runs synchronously per pointermove.** The
+  hover-brush handler (`Im.brush`) executes up to 4 spatial-hash
+  picks per event, on every `pointermove` over island 1 (high-poll
+  mice in dense canopy cells are the worst case) before the event
+  returns. Fix: store the latest position and process once per
+  animation frame inside `Im.update` (already called every frame);
+  interaction latency grows by at most one frame. Behavioural
+  equivalence is subtle (speed `z` derives from event timestamps —
+  recompute from frame delta), so screenshot/feel-check advised.
+- **G22 — `el.leaf` (DetailedBuilder) clone churn remains.** Batch A
+  scratch-optimized `wn.leaf`, but `el` overrides `leaf()` with its
+  own clone-heavy version (`e.clone().cross(i)`, `i.clone()`,
+  `e.clone()` per leaf). Island 1's tree is built with `el`, as is
+  island 2's garden (kind-6 fans/flowers). Same scratch treatment,
+  geometry-checksum verifiable. Startup-only gain.
+- **G23 — Shadow frustum economics (observation, screenshot-gated).**
+  The single 38×38 u ortho shadow box (sun at 21 u, aimed at origin)
+  spans both islands plus the lake gap between them (~15–20% of
+  texels fall on water/bridge), and at some sun angles island 2's
+  east tree/house edge falls outside the box (those fragments render
+  unshadowed and chunks cull out of the shadow pass). Recentering or
+  resizing the box trades coverage against texel density — any
+  change is a visual change; only pursue with before/after shadow
+  screenshots at several sun angles.
+- **G24 — Mixed-kind vertex divergence (structural, deferred).**
+  Merged builder meshes mix kinds in one draw (e.g. island-2 house:
+  kind-0 timber/stone, kind-3 trunk, kind-4 sakura leaves). The
+  vertex shader's per-kind branches (wind, grass collapse) then
+  execute both paths for mixed warps. Splitting meshes by kind
+  would remove divergence but multiplies draw calls and reworks
+  chunking/builders; expected gain is GPU-architecture-dependent
+  and unmeasured. Deferred.
+- **G25 — Chunk-boundary vertex duplication (measure-first, minor).**
+  Tri-centroid chunking duplicates shared vertices into every chunk
+  a triangle touches. Island-2 chunk verts (3.79M) exceed the
+  builders' emitted verts by an unmeasured factor (welding across
+  chunks is impossible by construction). Only worth quantifying if
+  G15 (chunking island 1) is ever attempted.
+
+### 9.3 Checked in round 2 and already fine
+
+- `powerPreference:"high-performance"` **is** already requested: an
+  early probe creates the WebGL2 context with it (non-embed mode)
+  before `hm()` reuses it. Hybrid-GPU laptops get the dGPU.
+- Render-target `setSize` is dimension-guarded in three r180 —
+  unchanged sizes cost nothing (the G19 issue is *changing* sizes
+  in a storm, not redundant calls).
+- Fragment noise (`field`/`grain`/`speckle`) is load-bearing for
+  nearly every material-kind branch in `B1` — no lazy-evaluation win
+  available there.
+- Layer filtering per pass is already correct: shadow sees layer 0
+  only (no rain/plants cast), reflection sees 0+2 (rain/fireflies
+  excluded), main sees all.
+- `el` (DetailedBuilder) adds no wasted `flex` attribute — `flex`
+  exists only on interaction-registered island-1 meshes and spawned
+  plants.
+- Per-frame CPU smalls are clean: sun/clock maths (`O2/Y2`) is
+  trig-only with one object spread per frame; the UI clock writes
+  `textContent` only when the minute changes; fish/bird updates are
+  scratch-vector based; audio mixing is throttled.
+- The reflection cadence (109 ms) could stay as-is now that Batch B
+  cut its resolution; further cadence changes trade visible water
+  judder for the spikes already removed.
+
+**Round-2 implementation (2026-12-22, G19–G22):** implemented and
+validated (geometry checksums identical to baseline for all 117
+meshes; Node shim desktop + touch paths clean; served page
+verified). G20: `renderer.compile()` warmup for main/pool/bank/
+post scenes at the end of `hm()` (rain materials still visible at
+that point, so first-rain compiles; cost moved into startup).
+G19: external `resize()` debounced 90 ms (internal `\$()` calls
+from quality/adaptive paths unchanged; canvas CSS-stretches
+briefly during a drag, then settles at full size). G21: brush
+records latest pointer position and processes one segment per
+frame inside `Im.update` (latency ≤1 frame; speed still derived
+from event timestamps). G22: `el.leaf` uses per-builder scratch
+vectors (`this._lsc`) instead of per-leaf clones. G23–G25 remain
+observations/deferred per above.
+
+---
+
+## 10. Round 3 — shader op accounting, budgets, gaps G26–G33
+
+### 10.1 Shader cost accounting (read from source, 2026-12-22)
+
+Common chunk `cc`: `field()` = 1 detail-texture fetch;
+`multi()` = 5 `field` fetches (weighted octaves 1×–17×);
+`shadowAt()` = 9 fetches (3×3 PCF) with an early-out returning 1.0
+outside the shadow frustum.
+
+**Vertex `uc` (per vertex, main/reflection passes):** sway (2 sin),
+wind (2 sin), showers (1 sin), gust `exp` are computed for *every*
+vertex under `#ifndef SUN_PASS` — including kind 0 (house stone/
+timber/slate), kind 1 (lakebed), kind 2 (rocks) and kind 3 (trunks),
+which then discard all of them. Only kinds 4/5/6 and kind-0
+chime/cloth (`traits.z` 5/6) consume sway/wind/breeze. Roughly half
+of submitted vertices pay ~5 sin + 1 exp for nothing (see G26).
+
+**Fragment `B1` (per fragment, by kind):**
+
+| Fragments | Fetches before kind branches | Extra in branch |
+|---|---|---|
+| all kinds | shape 1 + speckle 1 + grain 5 | — |
+| k=2 rocks | (uses all) | h, strata, ridge, detailRock×2 multis ≈ 25 fetches + 12-iter moss loop (mostly `continue`) |
+| k=0 finish 2 (tile) | shape/speckle used in normal perturb | kiln multi 5 + glaze 1 |
+| k=0 finish 3 (stone) | all used | lime 3 multis (15) + grains 1 + occlusion math (~10 smoothstep/length) |
+| k=0 finish 4/5 (slate/metal) | shape **unused**, speckle **unused** | grain only |
+| k=0 finish 6 (atlas) | shape/speckle **unused** | grain only |
+| k=0 timber (else) | speckle **unused** | timber multi 5 + varnish 1 |
+| k=3 trunk | shape **unused** | furrow multi 5 |
+| k=4 canopy | speckle unused unless snow | snow: 4 textureLod replacing field/multi |
+| k=5 grass / k=6 flowers / k=8 fans | shape+speckle unused unless snow | — |
+| all kinds | `shadowAt` 9 fetches (early-out outside shadow box) | `spec` pow wasted for k=0; `back` pow wasted for non-veg |
+
+**Water `im` (per water fragment, ~40% of main-pass pixels in
+typical framings):** waves 6 fetches, `cumulus()` 6 fetches ×2
+calls (cloud + cirrus) = 12, `shadowAt` 9 (early-out off-island),
+reflection + pool samples, 3 pow lobes, `mirrorLight` ×2 (early-out
+when `amount<.0002`). ≈29 fetches/water fragment at supersampled
+resolution — water is plausibly the single most expensive fragment
+surface in lake views. The 8-slot ripple loop is uniform-gated
+(skipped when no ripple is fresh).
+
+**Composite `$1` (per canvas pixel):** `resolveScene` 4 taps when
+supersampled (`sourceRatio>1`), scatter + depth + nearBank reads,
+and when mist coverage > 0 (fog, dawn, dusk — i.e. most non-midday
+hours): `mistSteps` (5 desktop / 3 standard) × 3 `hazeNoise`
+fetches + exp/smoothsteps. Clear-midday early-out exists.
+
+**Bank RT mipmaps:** three r180 calls `updateRenderTargetMipmap`
+after *every* render into a target, so the bank chain
+(`generateMipmaps=true`, sampled via `textureLod(…, bankLod)`) is
+regenerated each frame: ≈1.33× bank texels of extra traffic
+(≈7.7 MB/frame at 1080p high). Real but small (G29).
+
+### 10.2 Memory and bandwidth budgets (computed from `O1` tiers)
+
+Corrects §1.3/§9: the shadow RT also allocates a *color* attachment
+(4096² RGBA, 67 MB at high) that the depth-only override material
+never writes — three always allocates it. Post-Batch-B factors
+(MSAA 2, mirror .65) used.
+
+| Budget | Phone standard (390×844, DPR3→2) | Laptop high (1920×1080, DPR1) | Retina high (DPR2, pixel-capped) |
+|---|---:|---:|---:|
+| Canvas framebuffer | 10.5 MB | 16.6 MB | 66 MB |
+| Scene RT `f` (MSAA2 + resolved + depthTex) | 31.6 MB | 100 MB | 199 MB |
+| Shadow RT `o` (color+depth, 2048²/4096²) | 33.6 MB | 134 MB | 134 MB |
+| Reflection `u` | 1.1 MB | 14.1 MB | 28 MB |
+| Pool `m` (half) | 2.6 MB | 8.4 MB | 16.6 MB |
+| Bank `h` (+mips) | 2.5 MB | 7.7 MB | 30.8 MB |
+| DOF `z` ×2 | 2.1 MB | 4.1 MB | 8.2 MB |
+| **RT total** | **~84 MB** | **~285 MB** | **~483 MB** |
+| Geometry attributes | ~352 MB (grass ×0.6) | ~400 MB | ~400 MB |
+| **GPU total** | **~0.44 GB** | **~0.69 GB** | **~0.88 GB** |
+
+Bandwidth (laptop high, island-1 view, ~2.2M verts submitted):
+vertex-attribute reads ≈132 MB/frame main pass (working set
+≫ vertex cache, so mostly DRAM) + reflection amortised ≈1.1 GB/s
+at 60 fps; RT writes/reads (MSAA scene + resolve + post reads)
+≈170 MB/frame. Total ≈18 GB/s at 60 fps — trivial for discrete
+GPUs, ~30% of a typical integrated/mobile shared-memory budget.
+
+### 10.3 New gaps G26–G33
+
+- **G26 — Gate `uc` wind computation by kind (lossless).** Compute
+  sway/wind/breeze/showers only for kinds 4/5/6 and kind-0
+  chime/cloth (`traits.z` 5/6); other kinds discard them today.
+  Saves ~5 sin + 1 exp ≈ 6 SFU ops on roughly half of submitted
+  vertices. Identical outputs (values are unused where gated).
+- **G27 — Gate `B1` `shape`/`speckle` fetches by kind/finish
+  (lossless).** `shape` unused for k=1/3/5/6/8 (non-snow) and
+  k=0 finishes 4/5/6; `speckle` unused for k=4/5/6/8 (non-snow)
+  and k=0 finishes 4/5/6/timber-else. Gate the two `field()`
+  fetches behind those conditions (snow-inclusive), moving the
+  pure `finish=floor(vData.z+.5)` computation up. Saves 1–2
+  detail fetches/fragment over grass, canopy, slate, timber and
+  trunk pixels. Needs the usual shader-diff care (no GPU here to
+  eyeball), but expressions are unchanged where used.
+- **G28 — Gate `B1` `spec`/`back` pows (lossless).** `spec` (pow)
+  is computed for all fragments but k=0 uses its own polish pow;
+  `back` (pow3) is only consumed by the veg branch. Ternary-gate
+  both. Saves 1–2 pow/fragment for house/terrain/monument pixels.
+- **G29 — Bank mipmaps regenerated per frame (minor,
+  near-lossless).** ≈1.33× bank texels/frame of generateMipmap
+  traffic. Options: drop to linear minification (sampling uses a
+  resize-static `bankLod`, usually <1, for blurred foreground
+  branches — screenshot-gate), or leave as-is. Quantified small.
+- **G30 — Uncapped rAF on 120 Hz panels (power).** Touch adaptive
+  resolution lowers DPR but the loop still renders at panel rate
+  when the GPU allows (fps cap exists only in preview mode).
+  A 60 fps cap on handhelds would save battery/thermals at the
+  cost of 120 Hz smoothness — owner decision, not a silent change.
+- **G31 — Shadow RT color attachment (memory observation).**
+  67 MB at high tier allocated and cleared but never written
+  (depth-only override). three r180 always allocates the color
+  texture for a render target; removing it needs custom FBO
+  plumbing in minified `hm()` for a memory-only win on a rarely
+  rendered pass. Documented, deferred.
+- **G32 — Water fragment cost is structural (observation).**
+  ~29 fetches/water-fragment at supersampled res (§10.1). The
+  lossless levers (early-outs) already exist; further cuts
+  (cumulus octaves, mirrorLight lobes) are visual-change
+  territory requiring screenshot gates.
+- **G33 — Grass hash SFU on all tiers (micro).** Batch B extended
+  distance-collapse to high/ultra, so `distance()` (sqrt) +
+  `fract(sin(dot))` now run per grass vertex everywhere
+  (~1.7M island-2 grass verts when submitted). Cheaper hashes
+  change *which* blades collapse — statistically identical
+  thinning, different pattern: screenshot-gate if pursued.
+
+### 10.4 Checked in round 3 and already fine
+
+- Fish steering: scratch vectors, no per-frame allocations
+  (22×21 separation loop is trivial CPU).
+- `second-island.js` clone sites exhausted (only the necessary
+  tree-copy clone remains).
+- Water ripple loop uniform-gated; `$1` mist early-out at clear
+  midday; `shadowAt` outside-frustum early-out; B1 underwater
+  `discard` precedes all noise work.
+- `Y2/O2` sun/climate per frame: trig + one object spread — fine.
+- Chunk-boundary duplication (G25) and mixed-kind divergence
+  (G24) remain measure-first/deferred as recorded in §9.
+
+**Round-3 implementation (2026-12-22, G26–G28):** implemented and
+validated (all 117 mesh geometry checksums identical to baseline —
+raw/soup aggregates unchanged on desktop and touch; Node shim
+clean; `node --check` on app + bundle; Vite build clean; served
+page markers verified). Shader-only change; expressions are
+verbatim where values are used, gates skip only computations the
+consuming branches discard. G26 (`uc`): sway/wind/breeze are
+initialised to 0 and computed only for kinds 4/5/6 and kind-0
+chime/cloth (`traits.z` 5/6) — the only consumers. G27 (`B1`):
+`finish` moved above the noise fetches (pure expression, single
+declaration); `shape` fetched only when snow > 0 (drift, all
+kinds), k=4, k=2, or k=0 with finish ∉ {4,5,6} (covers the
+finish-2 normal perturb and the timber else-branch; k=1/5/8 only
+ever saw the overwritten `autumn` value); `speckle` fetched only
+for k=1/2/3, k=0 finishes 2/3, or snow > 0 with k≠4 (k=4 snow
+overwrites it via `textureLod`); `grain`'s 5-fetch `multi` is also
+skipped in exactly that k=4-snow case where it is overwritten
+before any use. G28 (`B1`): `back` pow computed only for veg
+kinds; `spec` pow computed only when veg or k≠0 (k=0 uses its own
+polish pow; `H` stays unconditional for that pow). Coverage was
+audited exhaustively over kind × finish × snow against every
+grep-verified use site. Caveat, unchanged from §7: no GPU/browser
+in the sandbox, so on-driver shader compile and a visual
+screenshot check remain owner-side; the varying-branched texture
+fetches follow the pattern already used throughout `B1`
+(`multi` inside the k=2/k=0 branches). G29–G33 remain
+observations/deferred per above.
+
+---
+
+## 11. Round 4 — water/composite gates (G34–G38)
+
+Read `im` (water, 164 lines), `$1` (composite, 141 lines) and the
+remaining app shaders (`rm`/`sm` rain+splash, `am`/`om` snowfall,
+`H1`/`W1` bird, `J1`/`Q1` fish) line by line, hunting the same
+class as G26–G28: computations whose result is multiplied by an
+exact zero, or consumed only under a condition that never holds
+for those fragments. All gates below use exact-zero tests
+(`!=0.` / `==0.`), so they are identities for any input sign —
+values are bit-identical wherever the gated quantity is used.
+
+### 11.1 Gates implemented (G34–G38)
+
+- **G34 — `B1` film pows gated by `waterFilm`.** `reflect` + two
+  `pow` (3 and 5) ran for every fragment, but the result is only
+  consumed as `waterFilm*film*…`. In dry weather
+  (`rain==0 && weatherFilm.z==0`, the common case) `waterFilm` is
+  exactly 0 and both pows were discarded. `rim`/`film` now
+  compute only under `waterFilm!=0.`.
+- **G35 — `B1` `shadowAt` gated by `lumens.w`.** The 9-tap PCF ran
+  unconditionally, but `sunlit` is scaled by `lumens.w`
+  (`power*fade`, line 209 in the pre-Round-4 numbering) before
+  every use, and there is no use in between. When
+  `lumens.w==0` (moonless-night presets; the JS shadow-growth
+  path already special-cases `lumens.w≤1e-4`), the scaled result
+  is 0 regardless of the PCF value.
+- **G36 — `im` exact-zero multipliers.** (a) Both `mirrorLight`
+  calls are skipped when `material==0` (cloudCover ≥ .99) or
+  `lumens.z==0`: `amount` carries both factors, so the function
+  provably returned `vec3(0)`. (b) The star field fetch is also
+  gated by `material!=0.&&coast<1.` (its term carries both
+  factors). (c) Solar/lunar lobe pows (18/23) compute only under
+  `lumens.z!=0.` — both consumers multiply by `lumens.z`.
+  (d) Caustic pows (12/9) compute only when
+  `carp.a!=0.&&lumens.w!=0.&&cloudCover!=1.` — `caustic` only
+  modulates `carp.rgb`, whose sole consumer is a mix weighted by
+  `carp.a`, and the other two factors are explicit multipliers.
+- **G37 — `im` `shadowAt` gated by consumer intersection.** The
+  9-tap PCF result feeds exactly three consumers: the sky shade
+  (× `coast*(1-cloudCover)*lumens.w`), the carp visibility
+  (× `carp.a` in the mix), and the spec term (× `spec`). It is now
+  fetched only when *not* all three are nullified
+  (`coast==0||cloudCover==1||lumens.w==0` **and** `spec==0` **and**
+  `carp.a==0` ⇒ skip, default 1). To test `spec`/`carp.a` the
+  pool sample and spec smoothstep moved above the shadow test —
+  a pure statement reorder inside uniform control flow (implicit
+  texture derivatives unchanged). Open-lake water with no fish in
+  the pixel and a zero spec term is the common skip case.
+- **G38 — `$1` composite.** (a) `lakeMist` integration loop
+  (3 fetches/step) runs only when `span>0` — density enters only
+  as `density*span`, while the distant term is independent.
+  (b) Dusk/moon glow pows (6/7) and the `normalize(ray)` compute
+  only under `lumens.z!=0.` (and per-glow `lumens.x/y!=0.`) —
+  the sum is multiplied by `lumens.z`. (c) The sun-shaft
+  `exp`/pows compute only under `lumens.w!=0.` — its sole
+  consumer carries that factor.
+
+### 11.2 Checked in round 4 and already fine / left alone
+
+- Rain/snow particle vertex shaders (`rm`, `am`) already early-out
+  collapsed vertices when `strength<.001`; splash/snow fragments
+  are tiny.
+- `cumulus()` (12 fetches across two calls) has no exact-zero
+  lever: `cirrus` offsets the `cloud` UVs and both feed
+  `puff`/`silky`, whose sky-mix weight is bounded away from 0.
+  Cutting octaves would be a visual change (G32 territory).
+- `scatter` fetch in `$1` is multiplied by `.2304+.1696*night`
+  (never 0); `nearBank` bokeh feeds `c*(1-a)+rgb` unconditionally;
+  mist/AO/blur loops are already coverage/focus gated.
+- Fish fragment `Q1` computes a 4-trig `marking` even for
+  `fin.x==1` fragments that overwrite it — but the pool renders
+  at half resolution over a small screen area, so the saving is
+  negligible; left alone to keep the diff focused.
+- `B1` lamp loop (30 × dot, `exp` only within 6u) and rock moss
+  loop (12 × uniform branch) have no shader-local exact-zero
+  lever without new JS uniforms or spatial partitioning; the
+  moss bodies are already uniform-branched per iteration.
+
+### 11.3 Implementation status (2026-12-22, G34–G38)
+
+Implemented with the gates above; expressions verbatim where
+values are used. Validation: exhaustive grep of every consumer
+of `shadow`/`carp`/`spec`/`caustic`/`sunlit`/`film`/`shaft`/
+`span`/glow terms; a 200k-case randomized numeric audit of the
+`im` consumer expressions (structured exact zeros; gated vs
+original outputs identical in all cases); geometry checksums
+identical to baseline for all 117 meshes on desktop and touch;
+`node --check` clean; Vite build clean
+(1,051.24 kB / gzip 318.08 kB); served-page markers verified.
+Same §7 caveat: no GPU/browser in the sandbox — on-driver shader
+compile and a visual pass (night water, overcast lake, rain film
+on stone, dawn mist) remain owner-side.
