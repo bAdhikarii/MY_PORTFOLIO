@@ -45,8 +45,7 @@ def main() -> None:
     css = (ISLE / "style.css").read_text(encoding="utf-8")
     html = head.replace(
         "</head>",
-        "\n<style>" + css + "</style>\n"
-        '<script type="module" src="/src/main.tsx"></script>\n</head>',
+        "\n<style>" + css + "</style>\n</head>",
     )
     html += "\n" + body + "<script>\n" + bundle + "</script>\n"
     html += '<div id="root" hidden></div>\n</body></html>\n'

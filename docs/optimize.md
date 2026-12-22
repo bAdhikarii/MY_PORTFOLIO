@@ -603,5 +603,89 @@ at current HEAD:
   not representative). Steady-state per-pass splits still need a real
   GPU run of the probe.
 
-*End of analysis. Runtime code changed this round: the `?perf=1` hook
-only (inert without the query flag); all other changes are tooling/docs.*
+---
+
+## 13. Round 6 — completions + source map (2026-12-22)
+
+Owner-directed completion pass over the remaining list. Items that
+cannot be completed in this environment (real-device measurement,
+GPU-architecture-dependent divergence) are closed with explicit
+verdicts and evidence rather than left ambiguous.
+
+### 13.1 Source map (the only readable map of the minified app)
+
+All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
+`second-island.js` is spliced in by the assembler and is fully readable):
+
+| Symbol | Role | Patch relevance |
+|---|---|---|
+| `hm(n,{quality,pixelLimit})` | Renderer/scene/camera creation (`i`/`r`/`s`), all RTs (`o` shadow, `f` scene, `h` bank, `m` pool, `u` reflection, `z` DOF×2), shared uniforms `g`, pass scenes, facade return `{scene,cam,u,fish,material,makeMaterial,resize,setQuality,draw,gl,illuminate,refresh}` | `?perf=1` hook lives here |
+| `Wt(it,P)` | Per-frame pass driver: adaptive DPR (`adp`, hysteresis thresholds, cooldowns), pool → bank → shadow (dead-banded) → reflection (109 ms) → main → DOF (`Nt`) → final (`Xt`) | R5-4/R5-5 patches here |
+| `$()` | Resize: `O1` budget solve → all `setSize` calls, aperture taps, `bankLod` | G7 realloc source |
+| `O1` + `va` | Quality-tier table (pixels/shadow/mirror/bank/taps) + budget solver | Handheld pixel limit patched here |
+| `tt()` | Quality switch (grassCull band + `$()`) | — |
+| `j1` | DOF + bloom-scatter + bank pass (32-tap aperture, `textureLod(foreground, bankLod)`) | R5-2 bank sampling |
+| `$1` | Final composite (resolve, scatter, nearBank, depth, lake mist) | — |
+| `uc` | Garden vertex shader (sway/wind/growth/flex/grass-cull) | G26 gates here |
+| `cc`+`B1` | Garden fragment (kinds, noise, lamps, shadows) | G27/G28/G34/G35 gates here |
+| `im` | Water fragment (waves, procedural sky, reflection/pool samples, spec clamp) | G36/G37 gates here |
+| `_()` pool scene, `v` bank scene | Fish pool / foreground-bank utility scenes | G20 compile warmup covers |
+| `Im` (`jr=.32`, `qe/so` cell math) | Spatial-hash picking; per-mesh slots `h[D]`, triangle ids encoded `slot + tri*64` (`P%64`) | **G15/G6 blocker (below)** |
+| `wn` / `el` builders | tube/leaf/ball/face geometry emitters (scratch-vector optimised, G5/G22) | G18 trait-write sites |
+| `Sa(builder, seed)` | Island-1 mesh factory → `P0,D0,U0,I0` | G15 patch point (would go here) |
+| `createSecondIsland` | Island 2 (readable source in `second-island.js`) | G16/R5-8 live here |
+| `createIslandBridge` | Moon bridge (`bridge.js`) | — |
+| `eg`/`da` + `Zr` | rAF driver + leaky-bucket fps cap | R5-4 cap default here |
+| `isleConfigure` | `window.isleConfigure` runtime options (fps, season, …) | — |
+
+### 13.2 Completions this round
+
+- **G17 done:** React shell removed. `build-isle.py` no longer injects
+  `/src/main.tsx`; `src/main.tsx`, `App.tsx`, `index.css`, `utils/cn.ts`,
+  `vite-env.d.ts` deleted; react/tailwind/three npm deps pruned
+  (nothing imports them — three is vendored in `app.txt`).
+  `dist/index.html` **1,051,266 → 860,782 B** (gzip 318→258 KB);
+  screenshot gate identical. `npm run dev` now serves the static page
+  directly.
+- **F2 harness committed:** `scripts/geometry-checksum.mjs` +
+  `scripts/geometry-baseline.json` (117 main-scene meshes,
+  4,590,698 tris; FNV over attribute+index bytes per mesh);
+  `npm run check:geometry` compares (exit 1 on any drift).
+  `npm run check` = isle sync + geometry compare.
+- **R5-9/G6 measured, CSR still deferred (with new evidence):**
+  `?perf=1` probe now reports JS heap at ready: **442 MB** (desktop,
+  this machine) covering all JS-side typed arrays + structures.
+  Pick-hash share is not directly isolable from that total; analytic
+  estimate: ≤ ~11k occupied cells (0.32 m grid over the island-1
+  bounds box) + ~3.3M triangle refs ≈ **15–35 MB** — under 8% of heap.
+  CSR rewrite would also have to preserve the `%64` mesh-slot
+  encoding and dynamic register/unregister (spawned plants). Verdict
+  stands: not worth the risk at current evidence.
+- **G15 census verdict (deferred, precise blocker):** island-1
+  chunking must preserve (a) `Im`'s slot encoding — triangle ids pack
+  `meshSlot` in `%64` with slots 0–3 fixed to P0/D0/U0/I0 and spawned
+  plants from slot 4 (cap 38 + 4 < 64 by design); (b)
+  `createSecondIsland`'s P0/U0/I0 parameters (ground/tree/planting
+  sources); (c) contiguous `flex` ranges for stem bending. Chunking
+  P0/D0 alone (300k tris) is possible in principle (shared attrs,
+  registration data stays valid) but shifts every slot — needs the
+  F1 source recovery to do safely. Deferred, sized: ≤300k of
+  4.66M tris submission in close views.
+- **G18/R5-7 census verdict (deferred):** trait writes are inside the
+  minified `wn` family with hardcoded interleaved strides;
+  `pigment` half-packing needs interleaved layout changes. Unsafe by
+  regex surgery; revisit after F1.
+- **G24/G23/G32:** stand as documented observations (GPU-dependent
+  divergence unmeasurable here; shadow-frustum economics and water
+  cuts are visual-gated). No code change.
+- **Real-device measurement (owner-side, cannot complete here):**
+  `scripts/perf-probe.mjs` now automates collection (startup, heap,
+  triangles/calls per pass-accumulated, frame-time distribution,
+  `--mobile` emulation). Remaining protocol steps for a real
+  device/GPU: run it there (120 s thermal soak), DevTools GPU panel
+  per §7, and screenshot diffs for any future visual-gated item.
+
+*End of analysis. Runtime changes this round: G17 shell removal
+(build-isle.py/vite.config/package.json + deleted shell files) and the
+Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
+harness).*

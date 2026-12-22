@@ -129,7 +129,7 @@ try {
   }
   if (readyMs < 0) throw new Error("window.__isle never appeared — did ?perf=1 reach the app?");
   const mem = await evalJS(
-    `JSON.stringify({ geometries: window.__isle.renderer.info.memory.geometries, textures: window.__isle.renderer.info.memory.textures, programs: window.__isle.renderer.info.programs.length, canvas: [window.__isle.renderer.domElement.width, window.__isle.renderer.domElement.height], coarse: matchMedia("(pointer:coarse) and (hover:none)").matches })`
+    `JSON.stringify({ geometries: window.__isle.renderer.info.memory.geometries, textures: window.__isle.renderer.info.memory.textures, programs: window.__isle.renderer.info.programs.length, canvas: [window.__isle.renderer.domElement.width, window.__isle.renderer.domElement.height], coarse: matchMedia("(pointer:coarse) and (hover:none)").matches, jsHeapMB: performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null })`
   );
   const memory = JSON.parse(mem);
   // Accumulate renderer.info across every pass (autoReset off), sample frames.

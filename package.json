@@ -9,24 +9,11 @@
     "preview": "vite preview",
     "build:isle": "python scripts/build-isle.py || python3 scripts/build-isle.py",
     "check:isle": "python scripts/check-isle-sync.py || python3 scripts/check-isle-sync.py",
-    "check": "npm run check:isle"
-  },
-  "dependencies": {
-    "clsx": "2.1.1",
-    "lucide-react": "^1.94.0",
-    "react": "19.2.6",
-    "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
-    "three": "^0.188.0"
+    "check": "npm run check:isle && node scripts/geometry-checksum.mjs",
+    "check:geometry": "node scripts/geometry-checksum.mjs"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
-    "@types/react": "19.2.7",
-    "@types/react-dom": "19.2.3",
-    "@types/three": "^0.187.0",
-    "@vitejs/plugin-react": "5.1.1",
-    "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
     "vite": "7.3.7",
     "vite-plugin-singlefile": "2.3.0"
