@@ -300,7 +300,15 @@ Implemented, with measured/honest deviations noted:
 5. **Distance planting density** — done on the standard/low-end tier:
    grass blades beyond ~24–40 units from the camera (per-blade hash
    threshold in the vertex shader) collapse, and low-end devices
-   generate half the grass attempts. The high tier is untouched.
+   generate 60% of the grass attempts. The high tier is untouched.
+   Later density/color pass (owner reported island 2 still read
+   yellow vs island 1): base attempts raised 102k→155k (accepted
+   tufts measured ~36.8k→~55.6k), grass tint bias strengthened
+   toward the deep-green endpoint (×.85→×.6), and the terrain
+   sand→green-grey transition sped up (÷.268→÷.19) so ground showing
+   between blades no longer reads as a yellow-cream wash. Blade
+   palette/formula were already identical to island 1; the perceived
+   difference was thin coverage over cream shore sand in full sun.
 6. **Water plane + RT resolutions** — half-res pool/reflection on
    handheld done. The plane was shrunk 2600→2200, **not** to 90×60:
    at minimum tilt (0.18 rad) in portrait at max zoom, the top-of-frame

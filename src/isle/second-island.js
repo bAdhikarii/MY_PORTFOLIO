@@ -178,7 +178,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const hl = heights[rI * (cols + 1) + Math.max(cI - 1, 0)], hr = heights[rI * (cols + 1) + Math.min(cI + 1, cols)];
       const hu = heights[Math.max(rI - 1, 0) * (cols + 1) + cI], hd = heights[Math.min(rI + 1, rows) * (cols + 1) + cI];
       const nrm = point(hl - hr, .12, hu - hd).normalize();
-      const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .268);
+      const ct = clamp01((h + noise2(lx * 3, lz * 3, 0) * .128 - .072) / .19);
       const colr = scaleCol(mixCol(sand, rockGrey, ct), .92 + .25 * noise2(lx * 2, lz * 2, 0));
       const f = tb.vert(point(X + lx, h, lz), nrm, colr);
       if (cI > 0 && rI > 0) tb.quad(f - cols - 2, f - 1, f, f - cols - 1);
@@ -461,7 +461,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
   garden.kind = 5;
-  for (let i = 0, grassAttempts = Math.round(102000 * grassScale); i < grassAttempts; i++) {
+  for (let i = 0, grassAttempts = Math.round(155000 * grassScale); i < grassAttempts; i++) {
     const lx = grange(-9.7, 9.7), lz = grange(-6.3, 6.3);
     const y = gradedGroundY(lx, lz);
     if (y < .006 || y > 1.78 || inPlantRect(lx, lz)) continue;
@@ -469,7 +469,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     if (lx > -9.4 && lx < -6.6 && Math.abs(lz - 1.16) < .85) continue;   // under the bridge span
     if (inRock(lx, lz, y)) continue;
     const bh = grange(.095, .235) + noise2(lx * 2.6, lz * 2.6, 0) * .079;
-    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
+    const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .6);
     const f0 = gardenRandom() * Math.PI * 2;
     for (let j = 0; j < 6; j++) {
       const m = j * 2.39 + f0;
@@ -487,7 +487,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const y = gradedGroundY(lx, lz);
       if (y < .006 || y > 1.78 || inPlantRect(lx, lz) || inRock(lx, lz, y) || distPath(lx, lz) < .34) continue;
       const bh = grange(.16, .34) + noise2(lx * 2.6, lz * 2.6, 0) * .06;
-      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .85);
+      const tint = mixCol(tintA, tintB, clamp01((noise2(lx * 1.38, lz * 1.38, 2) + .7) / 1.6) * .6);
       const f0 = gardenRandom() * Math.PI * 2;
       for (let j = 0; j < 8; j++) {
         const m = j * 2.39 + f0;
