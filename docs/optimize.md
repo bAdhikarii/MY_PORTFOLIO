@@ -1,9 +1,9 @@
 # Optimization Analysis — Island of Bikram
 
-> **Analysis only.** Per the project owner's instruction, this document
-> identifies performance gaps and risks but **no optimizations were
-> applied** as part of producing it. Nothing here has been changed in
-> code; every recommendation is a candidate for a future task.
+> **Status: implemented.** This document was originally analysis-only.
+> The recommendations in §7 have since been implemented on branch
+> `arena/d0376fb1-my-portfolio` (see §9 for per-item status, measured
+> effects, and the two items deliberately not taken as written).
 
 Scope: the code at `main` (= `c1a90c9`) plus this session's changes
 (branch `arena/4c250113-my-portfolio`). Numbers measured from the
@@ -273,5 +273,60 @@ Priority order by expected win ÷ risk:
   frustum chunking are the two with the largest expected effect.
 
 ---
+
+## 9. Implementation status (added after implementation)
+
+Implemented, with measured/honest deviations noted:
+
+1. **`models/house.glb` removed** — done (40 MB deleted; it was never
+   loaded at runtime).
+2. **Frustum culling in chunks** — done for island 2: terrain, tree
+   copy, planting, house and boats meshes are split into XZ-cell
+   chunks (7 / 6 / 6 / 4.5 / 5 units) with recomputed bounding spheres
+   (+2.5 u margin), validated triangle-for-triangle against the
+   originals. Island-1 meshes keep whole-mesh culling: they carry the
+   live interaction `flex` attribute, so splitting them would freeze
+   stem bending.
+3. **House triangle budget** — reduced, not to the 150k aspiration:
+   measured with the offline builder harness, the house mesh went
+   **681,406 → 563,026 triangles (−17%)** via column/gate tubes
+   18→10 sides, house lines 7→5, balls 12×8→10×6, roof ribs/edges
+   8→6, ridge/chime/vase tubes 16→10, and sakura twig tubes (radial
+   sides 5→4, ring spans trimmed). The remaining bulk is deliberate:
+   sakura blossom leaves (~203k tris) and twig tubes (~165k) are the
+   density the owner explicitly asked for, so they were kept.
+4. **Lamp loop** — done: 30 unrolled blocks replaced by a
+   `uLamps[30]` uniform-array loop with a distance break.
+5. **Distance planting density** — done on the standard/low-end tier:
+   grass blades beyond ~24–40 units from the camera (per-blade hash
+   threshold in the vertex shader) collapse, and low-end devices
+   generate half the grass attempts. The high tier is untouched.
+6. **Water plane + RT resolutions** — half-res pool/reflection on
+   handheld done. The plane was shrunk 2600→2200, **not** to 90×60:
+   at minimum tilt (0.18 rad) in portrait at max zoom, the top-of-frame
+   ray meets the water plane >1000 units away, so an 90×60 plane would
+   show a black edge; 2200 is the largest safe shrink.
+7. **Adaptive resolution** — done: a frame-time controller inside the
+   renderer rescales devicePixelRatio (0.6–1.0 of native) on touch
+   devices, targeting ~55 fps with hysteresis and cooldowns.
+8. **Progressive startup** — done in part: island 1 renders first;
+   island 2 + bridge build after the first frames. The `clone()`
+   churn inside the minified `wn.tube` was left alone (high risk, low
+   reward next to deferring the whole island build).
+9. **Fish instancing** — done: the 22 fish are one instanced draw
+   (per-instance matrix + phase/pattern/beat attributes); the CPU
+   steering code is unchanged and now drives un-rendered state-holder
+   meshes whose matrices/uniforms are synced each frame.
+10. **Shadow-map invalidation** — done: sun/season/growth changes are
+    dead-banded (sun >~1.1°, season/growth quantized) instead of
+    re-rendering on any float wobble, and grass is collapsed out of
+    the sun pass entirely (it cast no visible shadow anyway).
+11. **Post budget on mobile** — done: standard-tier DOF taps 16→12,
+    lake-mist slab steps 5→3 on handheld/standard (density integral
+    rescaled to match), on top of the existing half-rate DOF target.
+12. **Split the single-file payload** — **not done, by design**: the
+    doc itself flags this as a trade-off to decide, and the single
+    self-contained `index.html` (root file + `viteSingleFile`) is the
+    deployment model. Revisit only if hosting changes.
 
 *End of analysis. No code was changed for this document.*
