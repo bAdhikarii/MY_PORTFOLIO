@@ -423,3 +423,146 @@ frames run clean); served page contains all new settings. Still no
 browser/GPU in the sandbox — Batch B visuals (water reflections,
 MSAA edges, wide-shot grass) need the §7 screenshot protocol on a
 real device.
+
+---
+
+## 9. Round 2 — scene architecture verdict + new gaps (G19–G25)
+
+### 9.1 Are the islands separate scenes/components, or one scene?
+
+**One single scene.** There is no per-island `Scene`, `Group`, layer,
+or component boundary. Evidence from the current code:
+
+- `hm()` creates exactly one main `Scene` (`r`, aliased `j2`), one
+  `PerspectiveCamera` (18° FOV), and one renderer. Everything island
+  related is a flat child of that scene: island 1 as four whole meshes
+  (`P0` terrain, `D0` monument, `U0` tree, `I0` planting via
+  `j2.add(P0,D0,U0,I0)`), island 2 as ~79 chunk meshes added flat by
+  `addChunked`'s `scene.add(chunk)` plus the bridge mesh
+  (`j2.add(createIslandBridge(...))`). No grouping node per island.
+- Vertices are **world-space baked** (island 2 is authored at its
+  world offset x≈+20.8 inside the geometry, then enlarged about its
+  centre); object transforms carry no island placement.
+- One shared garden `ShaderMaterial` (`$2`) and one shared uniforms
+  object (sun, lamps, season, wind) serve both islands and the bridge.
+  The water plane is a single 2200×2200 quad spanning both islands.
+  Fog/mist are resolved once in the fullscreen composite.
+- Layers are used for *utility* filtering only, identically for both
+  islands: island geometry is all layer 0; rain/splash/fireflies are
+  layer 1; birds and interaction-spawned plants are layer 2. Cameras:
+  main sees 0+1+2, reflection 0+2, shadow 0.
+- The only other `Scene` objects are utility pass scenes, not islands:
+  the fish pool scene (`nm`) and the foreground-bank scene (`q1`),
+  each rendered to a render target per frame.
+- Interaction is asymmetric by registration, not by scene structure:
+  the pick hash registers only island 1's four meshes (plus spawned
+  plants); island-2 clicks fall through to the water plane
+  (ripples/fish-attract still work there).
+
+Consequences (why this matters for optimization):
+
+1. **Culling granularity asymmetry is the structural debt.** Island 2
+   culls per XZ-cell chunk; island 1's tree (1.0M tris) and planting
+   (357k) submit whole whenever their bounding sphere intersects the
+   frustum — e.g. zoomed on the hall, the full tree is submitted even
+   if half is off-screen. Splitting islands into layers/groups would
+   *not* help: both islands are legitimately visible in the same main
+   pass, and frustum culling already skips the far island per-mesh.
+   The lever remains chunking island 1 (G15), blocked by `flex`
+   vertex-range coupling in the pick system.
+2. **Every pass traverses both islands.** Shadow (rare) and reflection
+   (every 109 ms) submit per-mesh by frustum intersection — island 2
+   chunks cull well, island 1 whole meshes do not.
+3. **One shadow frustum serves both islands** (38 u ortho box, §G23).
+4. Positives of the single-scene design: one material/program for all
+   terrain+vegetation architecture, 119 meshes total, minimal state
+   changes, and coherent water/reflection/fog with zero cross-scene
+   plumbing. A per-island scene split would buy nothing measurable.
+
+### 9.2 New gaps found in round 2
+
+- **G19 — Resize-drag render-target reallocation storm.** `window`
+  resize calls `ii.resize` (`$()`) directly with no coalescing.
+  three's `setSize` is dimension-guarded (unchanged sizes are free),
+  but during a window drag every event has new dimensions, disposing
+  and reallocating the shadow (4096²), MSAA scene, pool, bank,
+  reflection and DOF targets continuously — the MSAA scene buffers
+  (~134–265 MB) are the expensive part. Fix: coalesce/debounce
+  `$()` to ~100 ms after the last resize (canvas is CSS-stretched
+  meanwhile, so the drag shows a temporary stretch, then settles at
+  full quality). Same treatment would also tame adaptive-step
+  reallocations on touch (G7).
+- **G20 — Shader program compile hitches (incl. first rain).** The
+  app never calls `renderer.compile()`. The ~10 programs (garden,
+  sun-pass, water, fish, bank, DOF, composite, birds) compile during
+  the first `Wt` frame — absorbed by the load screen — but the rain
+  programs (splash `rm/sm`, streaks `am/om`, roof-splash points `lm`)
+  only compile when rain first becomes visible, mid-session. Fix:
+  warm up with `renderer.compile(scene, cam)` for the main, pool and
+  bank scenes at startup (before rain meshes are first hidden —
+  `compile()` uses `traverseVisible`, and at build time they are
+  still visible). Moves ~100–400 ms of compile into the blue-screen
+  startup the user already waits through. Lossless.
+- **G21 — Brush picking runs synchronously per pointermove.** The
+  hover-brush handler (`Im.brush`) executes up to 4 spatial-hash
+  picks per event, on every `pointermove` over island 1 (high-poll
+  mice in dense canopy cells are the worst case) before the event
+  returns. Fix: store the latest position and process once per
+  animation frame inside `Im.update` (already called every frame);
+  interaction latency grows by at most one frame. Behavioural
+  equivalence is subtle (speed `z` derives from event timestamps —
+  recompute from frame delta), so screenshot/feel-check advised.
+- **G22 — `el.leaf` (DetailedBuilder) clone churn remains.** Batch A
+  scratch-optimized `wn.leaf`, but `el` overrides `leaf()` with its
+  own clone-heavy version (`e.clone().cross(i)`, `i.clone()`,
+  `e.clone()` per leaf). Island 1's tree is built with `el`, as is
+  island 2's garden (kind-6 fans/flowers). Same scratch treatment,
+  geometry-checksum verifiable. Startup-only gain.
+- **G23 — Shadow frustum economics (observation, screenshot-gated).**
+  The single 38×38 u ortho shadow box (sun at 21 u, aimed at origin)
+  spans both islands plus the lake gap between them (~15–20% of
+  texels fall on water/bridge), and at some sun angles island 2's
+  east tree/house edge falls outside the box (those fragments render
+  unshadowed and chunks cull out of the shadow pass). Recentering or
+  resizing the box trades coverage against texel density — any
+  change is a visual change; only pursue with before/after shadow
+  screenshots at several sun angles.
+- **G24 — Mixed-kind vertex divergence (structural, deferred).**
+  Merged builder meshes mix kinds in one draw (e.g. island-2 house:
+  kind-0 timber/stone, kind-3 trunk, kind-4 sakura leaves). The
+  vertex shader's per-kind branches (wind, grass collapse) then
+  execute both paths for mixed warps. Splitting meshes by kind
+  would remove divergence but multiplies draw calls and reworks
+  chunking/builders; expected gain is GPU-architecture-dependent
+  and unmeasured. Deferred.
+- **G25 — Chunk-boundary vertex duplication (measure-first, minor).**
+  Tri-centroid chunking duplicates shared vertices into every chunk
+  a triangle touches. Island-2 chunk verts (3.79M) exceed the
+  builders' emitted verts by an unmeasured factor (welding across
+  chunks is impossible by construction). Only worth quantifying if
+  G15 (chunking island 1) is ever attempted.
+
+### 9.3 Checked in round 2 and already fine
+
+- `powerPreference:"high-performance"` **is** already requested: an
+  early probe creates the WebGL2 context with it (non-embed mode)
+  before `hm()` reuses it. Hybrid-GPU laptops get the dGPU.
+- Render-target `setSize` is dimension-guarded in three r180 —
+  unchanged sizes cost nothing (the G19 issue is *changing* sizes
+  in a storm, not redundant calls).
+- Fragment noise (`field`/`grain`/`speckle`) is load-bearing for
+  nearly every material-kind branch in `B1` — no lazy-evaluation win
+  available there.
+- Layer filtering per pass is already correct: shadow sees layer 0
+  only (no rain/plants cast), reflection sees 0+2 (rain/fireflies
+  excluded), main sees all.
+- `el` (DetailedBuilder) adds no wasted `flex` attribute — `flex`
+  exists only on interaction-registered island-1 meshes and spawned
+  plants.
+- Per-frame CPU smalls are clean: sun/clock maths (`O2/Y2`) is
+  trig-only with one object spread per frame; the UI clock writes
+  `textContent` only when the minute changes; fish/bird updates are
+  scratch-vector based; audio mixing is throttled.
+- The reflection cadence (109 ms) could stay as-is now that Batch B
+  cut its resolution; further cadence changes trade visible water
+  judder for the spikes already removed.
