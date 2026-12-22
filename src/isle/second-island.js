@@ -23,6 +23,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       }
       attr.needsUpdate = true;
     }
+    geometry.computeBoundingSphere();
+    if (geometry.boundingSphere) geometry.boundingSphere.radius += 2;
   }
   // ---- the island ground itself, built the way the first island's N1/Cm
   // are: its own heightfield (ellipse falloff + value noise + bank bumps),
