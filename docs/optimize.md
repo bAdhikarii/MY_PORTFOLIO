@@ -721,7 +721,36 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   time predated the low-RAM pass (reflection cadence/shadow size);
   redeploy of root `index.html` required (≤5 min CF propagation).
 
+- **Low-end round 2 (owner-requested 60 fps push, 2026-12-22):**
+  (a) shadow re-renders on handhelds gated to ≥0.5 s apart (sun-move
+  condition `Mt` now time-gated on coarse pointers; desktop
+  behaviour unchanged) — hour transitions no longer fire whole-scene
+  depth passes per frame on phones; (b) standard-tier DPR cap 2 → 1.5
+  (canvas pixels −44% on DPR-2/3 phones before adaptive even steps);
+  (c) grass generation 0.45× on ≤3 GB `deviceMemory` devices (was
+  0.6× at ≤4 cores). Verified: desktop noon screenshot unchanged;
+  mobile-emulation probe canvas 780×1688 → **585×1266**, clean load,
+  per-frame accumulated triangles down (reflection cadence + shadow
+  gating). Honest ceiling: main-pass vertex load (island-1 whole
+  meshes, G15) still bounds weakest devices below 60 in wide shots —
+  adaptive DPR now reaches its floor within ~2.5 s instead of ~1 min,
+  so weak devices settle at the sustainable resolution quickly
+  rather than crawling at full res.
+
+- **PC smoothness pass (owner-requested, 2026-12-22):** (a) high-tier
+  scene supersample 1.42× → 1.25× linear at DPR 1 (scene RT pixels
+  −23%; MSAA 2 retained, so edges stay clean — screenshot gate
+  noon/dusk identical); retina/DPR≥2 unaffected (supersample only
+  applied above the DPR factor). (b) Desktop reflection cadence
+  109 ms → 150 ms (handheld 220 ms unchanged) — periodic whole-scene
+  re-render spikes −27% in frequency. (c) Shadow re-renders during
+  sun movement time-gated to ≥0.2 s on desktop too (was every frame
+  while scrubbing the hour: each was a whole-scene 4096² depth pass);
+  steady state untouched (deadband already prevents renders).
+  Desktop adaptive DPR (R5-4) covers sustained overload below these
+  fixed costs.
+
 *End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
-harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, and the
-low-RAM pass above.*
+harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, the
+low-RAM pass, and low-end round 2 above.*

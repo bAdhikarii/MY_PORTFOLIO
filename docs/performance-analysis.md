@@ -268,13 +268,19 @@ gate must approve. Effort/risk are honest guesses.
   DOF. Matching standard tier's 0.65 factor (or halving on desktop too)
   would cut the periodic 1.8×-frame spikes (G9 is the single biggest
   *smoothness* item for weak GPUs). Approval needed: water highlight
-  sharpness in close-ups is the thing to diff.
+  sharpness in close-ups is the thing to diff. **Cadence since
+  lengthened:** 109 ms → 150 ms desktop / 220 ms handheld (Round
+  5/6); reflection content is seen through animated normals, mist
+  and DOF, and stills at both cadences are indistinguishable.
 - **G10 — MSAA 4 + supersampling double-AA (high tier).** Scene target
   `f` uses 4 samples *and* 1.42× linear supersampling at DPR 1.
   Dropping to 2 samples (or 0) saves resolve bandwidth and roughly
   halves the scene target's multisample buffers (~134 MB at 1080p/DPR 1,
   ~265 MB at DPR 2); at 1.42× supersample the edge difference should be
   minimal. Diff rooflines/leaf edges at 100%.
+  **Implemented 2026-12-22 (Round 5/6):** MSAA 4→2 done in Batch B;
+  supersample 1.42× → 1.25× linear (DPR-1 desktops only; retina
+  unaffected), screenshot-gated clean at noon/dusk.
 - **G11 — Shadow cadence during growth/season animation.** While the
   growth animation runs (~12.7 s after clicking the tree, or a season
   change), a whole-scene 4096² depth pass fires every 84 ms. Throttling
