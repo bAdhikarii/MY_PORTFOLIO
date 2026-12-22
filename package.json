@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "build:isle": "python scripts/build-isle.py || python3 scripts/build-isle.py",
+    "build:character": "python scripts/build-character.py",
     "check:isle": "python scripts/check-isle-sync.py || python3 scripts/check-isle-sync.py",
     "check": "npm run check:isle && node scripts/geometry-checksum.mjs",
     "check:geometry": "node scripts/geometry-checksum.mjs"

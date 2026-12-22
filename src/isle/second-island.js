@@ -682,11 +682,12 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   addChunked(gardenMesh, 6);
 
   const b = new Builder(), P = point, C = color;
+  let B = b; // the builder the helpers draw into (the rowboats swap in their own)
   const V = (x,y,z) => P(X+x,y,z);
-  const box = (x,y,z,w,h,d,c,angle=0) => b.box(V(x,y,z),w,h,d,c,angle);
-  const line = (x,y,z,xx,yy,zz,r,c,end=r) => b.line(V(x,y,z),V(xx,yy,zz),r,c,7,end);
-  const ball = (x,y,z,w,h,d,c,segments=12) => b.ball(V(x,y,z),P(w,h,d),c,segments,8);
-  const face = (pts,c) => b.face(...pts.map(p=>V(...p)),c);
+  const box = (x,y,z,w,h,d,c,angle=0) => B.box(V(x,y,z),w,h,d,c,angle);
+  const line = (x,y,z,xx,yy,zz,r,c,end=r) => B.line(V(x,y,z),V(xx,yy,zz),r,c,7,end);
+  const ball = (x,y,z,w,h,d,c,segments=12) => B.ball(V(x,y,z),P(w,h,d),c,segments,8);
+  const face = (pts,c) => B.face(...pts.map(p=>V(...p)),c);
   const timber=C(0x765139), timberLight=C(0x9a704d), timberDark=C(0x49372d);
   const stone=C(0x949589), darkStone=C(0x646d63), rope=C(0xd0b995);
   const lantern=C(0xf4d99d), ink=C(0x303735), skin=C(0xd8ac8c);
@@ -2038,7 +2039,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // main landing 3.4 x 2.45 m, east finger pier 5 m, every deck carried
   // on piles driven through the water to the lakebed (algae band at the
   // waterline, cross-bracing between piles) -- nothing floats.
-  const tube = (pts, r, c, seg = 10) => b.tube(pts.map(q => Array.isArray(q) ? V(q[0], q[1], q[2]) : q), r, c, seg);
+  const tube = (pts, r, c, seg = 10) => B.tube(pts.map(q => Array.isArray(q) ? V(q[0], q[1], q[2]) : q), r, c, seg);
   function pile(x, z, top) {
     line(x, -.55, z, x, top, z, .075, timberDark);
     line(x, -.05, z, x, .1, z, .082, C(0x4c5a3a)); // algae band at the waterline
@@ -2072,11 +2073,16 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   rockQn(b, point(X - 2.00, .02, 7.05), {x: .22, y: .16, z: .24}, 1.2, 14075818, .2, 2);
   rockQn(b, point(X - .18, .00, 7.10), {x: .20, y: .15, z: .22}, 3.0, 10064258, .2, 2);
 
-  // ---- rowboat (reference dinghy), west berth, bow south: sea-green
-  // bottom strake, weathered grey topsides, red-brown cap rail, green
-  // inner boards, floorboards, thwarts, ribs, rope lashings on the
-  // gunwale, hanging rope loops and teal-capped stern posts.
-  {
+  // ---- rowboats (reference dinghy): sea-green bottom strake, weathered
+  // grey topsides, red-brown cap rail, green inner boards, floorboards,
+  // thwarts, ribs, rope lashings on the gunwale, hanging rope loops and
+  // teal-capped stern posts. Drawn at 0.6 of the reference size, which
+  // makes them true dinghies for the garden's visitors (seat, stretcher and
+  // rowlocks sit where a rower of the visitor's height needs them). Each
+  // boat is its own mesh, built in its own frame (centre at the waterline,
+  // bow +z) then placed, so a visitor can take it out on the lake; its oars
+  // and mooring lines are separate meshes for the same reason.
+  function rowboatParts(strakeCols, inner) {
     const RX = -3.55, RZ = 9.9, L = 2.9;
     const stat = [[0, .44, .50, .10], [.36, .53, .47, .02], [.72, .58, .45, -.02], [1.09, .58, .45, -.02],
                   [1.45, .55, .47, .03], [1.81, .48, .52, .10], [2.17, .37, .58, .20], [2.53, .22, .66, .33], [2.9, .045, .74, .50]];
@@ -2086,7 +2092,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const [zo, w, sh, ke] = stat[si];
       return [RX + side * w * ff[j], ke + (sh - ke) * Math.pow(j / 4, 1.15), syz(zo)];
     };
-    const strakeCols = [C(0x66897a), C(0x8b968a), C(0xa39a8b), C(0x8f7f6d), C(0xa85f3c)];
     for (let si = 0; si < stat.length - 1; si++) {
       for (const side of [-1, 1]) {
         for (let j = 0; j < 4; j++) {
@@ -2097,7 +2102,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
           if (j >= 2) { // green / dark inner lining boards, inset
             const ip = (sj) => { const q = hullPt(side, si, sj); return [RX + (q[0] - RX) * .93, q[1] + .015, q[2]]; };
             const ip1 = (sj) => { const q = hullPt(side, si + 1, sj); return [RX + (q[0] - RX) * .93, q[1] + .015, q[2]]; };
-            face([ip(j), ip1(j), ip1(j + 1), ip(j + 1)], j === 2 ? C(0x6b4a33) : C(0x527a5c));
+            face([ip(j), ip1(j), ip1(j + 1), ip(j + 1)], j === 2 ? C(0x6b4a33) : inner);
           }
         }
       }
@@ -2150,9 +2155,15 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const rz2 of [-.72, .58])
       tube([V(RX - .46, .2, RZ + rz2), V(RX - .31, .07, RZ + rz2), V(RX, .04, RZ + rz2), V(RX + .31, .07, RZ + rz2), V(RX + .46, .2, RZ + rz2)],
         [.016, .016, .016, .016, .016], timberDark, 6);
-    for (const sx of [-1, 1]) box(RX + sx * .56, .56, RZ + .5, .05, .12, .05, C(0x3a3f42));
-    tube([V(RX + .3, .14, RZ - .8), V(RX + .38, .18, RZ + .9)], [.02, .016], timberLight, 6);
-    box(RX + .4, .2, RZ + 1.1, .09, .025, .42, timberLight, .1);
+    // rowlocks a hand's breadth aft of the rowing thwart (the rower sits on
+    // the forward thwart facing the stern), and the foot stretcher the
+    // rower braces against, on two blocks off the floorboards
+    for (const sx of [-1, 1]) {
+      box(RX + sx * .49, .585, RZ + .22, .07, .05, .1, timberDark);
+      for (const dz of [-.03, .03]) box(RX + sx * .49, .64, RZ + .22 + dz, .022, .09, .022, C(0x3a3f42));
+    }
+    box(RX, .2, RZ - .13, .4, .05, .15, timberLight, 0);
+    for (const sx of [-1, 1]) box(RX + sx * .15, .125, RZ - .13, .05, .11, .05, timberDark);
     // little foredeck triangle at the bow with a cleat, rope fender
     // loops on both quarters, and a painter coil by the stern thwart
     face([[RX - .26, .66, RZ + 1.05], [RX + .26, .66, RZ + 1.05], [RX + .02, .76, RZ + 1.36], [RX - .02, .76, RZ + 1.36]], timber);
@@ -2166,8 +2177,6 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       for (let k = 0; k <= 10; k++) { const a = k / 10 * Math.PI * 2, rr = .13 - i * .04; pts.push(V(RX - .2 + Math.cos(a) * rr, .4 + i * .025, RZ - .62 + Math.sin(a) * rr)); }
       tube(pts, pts.map(() => .016), rope, 6);
     }
-    tube([V(RX - .18, .1, RZ - .85), V(RX + .08, .13, RZ + .2), V(RX + .22, .16, RZ + 1.05)], [.02, .017, .014], timberLight, 6);
-    box(RX + .24, .17, RZ + 1.18, .1, .02, .3, timberLight, .3);
     tube([V(RX - .12, .07, RZ + .95), V(RX - .12, .24, RZ + .95)], [.085, .1], timberDark, 10);
     for (let i = 0; i < 2; i++) {
       const pts = [];
@@ -2183,10 +2192,61 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     tube([V(RX - .56, .5, RZ - 1.1), V(RX - .74, .12, RZ - .72), V(RX - .5, .48, RZ - .3)], [.022, .022, .022], rope, 6);
     tube([V(RX - .4, .9, RZ - L / 2), V(RX - .64, .42, RZ - 1.18), V(RX - .48, .5, RZ - .85)], [.02, .02, .02], rope, 6);
-    // mooring ropes to the landing west bollards (sagging catenaries)
-    tube([V(-2.45, .52, 9.35), V(-2.95, .38, 8.95), V(RX + .5, .48, RZ - 1.25)], [.016, .014, .016], rope, 6);
-    tube([V(-2.45, .52, 10.75), V(-2.9, .4, 10.9), V(RX + .44, .56, RZ + 1.2)], [.016, .014, .016], rope, 6);
   }
+
+  const ROWBOAT = { scale: .6, x: -3.55, z: 9.9 };
+  const boats = [];
+  function placeRigid(mesh, x, z, yaw, k) {
+    const c = Math.cos(yaw), sn = Math.sin(yaw), ox = X + ROWBOAT.x, oz = ROWBOAT.z;
+    for (const name of ['position', 'origin', 'normal']) {
+      const attr = mesh.geometry.getAttribute(name);
+      if (!attr) continue;
+      const n = name === 'normal';
+      mapXYZ(attr, (px, py, pz, o) => {
+        const dx = n ? px : (px - ox) * k, dz = n ? pz : (pz - oz) * k;
+        o[0] = (n ? 0 : X + x) + c * dx + sn * dz;
+        o[1] = n ? py : py * k;
+        o[2] = (n ? 0 : z) - sn * dx + c * dz;
+      });
+    }
+    enlargeIsland(mesh.geometry);
+    return mesh;
+  }
+  function rowboat(x, z, yaw, strakeCols, inner, moor) {
+    const k = ROWBOAT.scale, saved = B;
+    const hull = new Builder(), oars = new Builder(), ropes = new Builder();
+    B = hull; rowboatParts(strakeCols, inner);
+    // two oars shipped fore-and-aft on the thwarts while the boat is moored
+    B = oars;
+    for (const sx of [-1, 1]) {
+      tube([V(ROWBOAT.x + sx * .3, .4, ROWBOAT.z - 1.25), V(ROWBOAT.x + sx * .34, .42, ROWBOAT.z + .9)], [.022, .018], timberLight, 6);
+      box(ROWBOAT.x + sx * .35, .425, ROWBOAT.z + 1.1, .1, .02, .42, timberLight);
+    }
+    B = saved;
+    const meshes = { hull: placeRigid(hull.mesh(material), x, z, yaw, k), oars: placeRigid(oars.mesh(material), x, z, yaw, k) };
+    // mooring lines: bollard top -> sag -> cleat on the boat (boat frame)
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    const onBoat = (dx, y, dz) => V(x + (c * dx + sn * dz) * k, y * k, z + (-sn * dx + c * dz) * k);
+    B = ropes;
+    for (const [bx, by, bz, sx2, sy2, sz2, dx, dy, dz] of moor)
+      tube([V(bx, by, bz), V(sx2, sy2, sz2), onBoat(dx, dy, dz)], [.016, .014, .016], rope, 6);
+    B = saved;
+    meshes.ropes = ropes.mesh(material);
+    enlargeIsland(meshes.ropes.geometry);
+    for (const m of Object.values(meshes)) scene.add(m);
+    // world frame: centre at the waterline, heading (bow) = yaw, metres = k*islandSize
+    boats.push({ ...meshes, x: X + x * islandSize, z: z * islandSize, yaw, unit: k * islandSize });
+  }
+  // front boat yard, west berth along the landing, bow south (the reference boat)
+  rowboat(-3.02, 10.4, 0, [C(0x66897a), C(0x8b968a), C(0xa39a8b), C(0x8f7f6d), C(0xa85f3c)], C(0x527a5c), [
+    [-2.45, .52, 9.35, -2.7, .4, 9.45, .48, .48, -1.25],
+    [-2.45, .52, 10.75, -2.68, .42, 10.95, .42, .56, 1.2],
+  ]);
+  // back fishing dock, east side, bow north: faded blue and ochre
+  rowboat(2.52, -8.13, Math.PI, [C(0x5d7488), C(0x8f9696), C(0xa49c8c), C(0x8c7c69), C(0xb08a3e)], C(0x5f7480), [
+    [1.95, .45, -7.2, 2.2, .3, -7.25, .44, .5, -1.25],
+    [1.95, .45, -8.5, 2.2, .32, -8.65, .4, .56, 1.2],
+  ]);
 
   // ---- houseboat (reference yagura-bune), east berth along the finger
   // pier, bow south: upswept hull, thatched cabin with lattice windows,
@@ -2491,6 +2551,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // ---- fishing dock: longer and wider than the front boat dock ----
   box(1.30,gradedGroundY(1.30,-5.80)+.05,-5.80,1.25,.12,.45,stone);
   box(1.30,gradedGroundY(1.30,-5.62)+.05,-5.62,1.20,.11,.40,stone);
+  // two stone steps from the shore slab down onto the deck
+  for(const [sz,top] of [[-6.08,.681],[-6.22,.509]]) box(1.30,(top+.33)/2,sz,1.0,top-.33,.14,stone);
   for(let i=0,z=-5.72; z>-9.30; z-=0.145, i++) {
     const y=.30+(z+5.72)*.009;
     box(1.2,y,z,1.70,.08,.133, i%4?timber:timberLight);
@@ -2578,5 +2640,8 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const extra=b.mesh(material);
   enlargeIsland(extra.geometry);
   addChunked(extra, 5);
-  return { extra, grassChunks };
+  // World-space ground height of this island (the terrain sheet before
+  // planting), for visitors walking its paths.
+  const groundAt = (wx, wz) => islandSize * gradedGroundY((wx - X) / islandSize, wz / islandSize);
+  return { extra, grassChunks, groundAt, boats };
 }

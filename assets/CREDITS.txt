@@ -1,0 +1,15 @@
+Garden visitor (assets/visitor.bin)
+
+Packed by scripts/build-character.py from the Motionlab Character Studio
+model (StudioHuman GLB), default look "Alex" in the "Everyday" outfit, with
+textures baked to vertex colour.
+
+- Xbot humanoid rig and animation clips (idle, walk, agree, headShake):
+  Mixamo, distributed with the three.js examples.
+  https://threejs.org/examples/#webgl_animation_skinning_additive_blending
+- Head, hair and windbreaker hoodie: MML / 3D Web Experience sample assets,
+  MIT licence (licenses/mml.txt).
+  https://github.com/mml-io/3d-web-experience/tree/main/example/assets/models
+- Body, trousers and boots: Ready Player Me example avatars, MIT licence
+  (licenses/visage.txt).  https://github.com/readyplayerme/visage
+- Renderer: three.js, MIT licence (licenses/three.txt).

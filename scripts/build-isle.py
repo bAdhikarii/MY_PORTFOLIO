@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build pipeline for the isle garden.
 
-1. Splice src/isle/second-island.js into src/isle/app.txt between the
+1. Splice src/isle/second-island.js and src/isle/character.js into src/isle/app.txt between the
    "companion island" comment and the bridge comment (verbatim replace).
 2. Wrap app.txt as a JSON-escaped string inside the bootstrap IIFE
    (canvas/notice injection + script textContent) -> src/isle/bundle.js.
@@ -23,10 +23,11 @@ END_MARKER = "// A timber soribashi links the two shores."
 def main() -> None:
     app = (ISLE / "app.txt").read_text(encoding="utf-8")
     si = (ISLE / "second-island.js").read_text(encoding="utf-8")
+    ch = (ISLE / "character.js").read_text(encoding="utf-8")
 
     i = app.index(START_MARKER) + len(START_MARKER)
     j = app.index(END_MARKER, i)
-    app = app[:i] + si + "\n" + app[j:]
+    app = app[:i] + si + "\n" + ch + "\n" + app[j:]
     (ISLE / "app.txt").write_text(app, encoding="utf-8")
 
     body = (ISLE / "body.html").read_text(encoding="utf-8")
@@ -35,9 +36,13 @@ def main() -> None:
     bundle = (
         "(function(){var r=document.getElementById('root');if(r)r.innerHTML="
         + esc(inner)
-        + ";var s=document.createElement('script');s.textContent="
+        + ";var a="
         + esc(app)
-        + ";document.body.appendChild(s);s.remove();})();\n"
+        # Paint the #loading screen first: the synchronous scene build
+        # starts only after the browser has presented one frame.
+        + ";function go(){var s=document.createElement('script');s.textContent=a;"
+        "document.body.appendChild(s);s.remove();}"
+        "requestAnimationFrame(function(){setTimeout(go,0);});})();\n"
     )
     (ISLE / "bundle.js").write_text(bundle, encoding="utf-8")
 

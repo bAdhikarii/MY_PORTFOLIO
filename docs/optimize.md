@@ -777,6 +777,18 @@ All in `src/isle/app.txt` (vendored three.js first, app after ~660 KB;
   rather than claimed. G15 is thereby partially superseded:
   render-side chunking landed without touching pick slots.
 
+- **Default camera presets (owner-requested, 2026-12-22):** desktop
+  `F0={yaw:.3, tilt:.27, zoom:2.05, focus:0}` — diagonal hero framing
+  (pavilion island back-left, bridge diagonal, house island front-right
+  large, sun disc enters frame at dusk); portrait phones
+  (`innerWidth<innerHeight` at init/reset) use
+  `F0m={yaw:-.12, tilt:.24, zoom:2, focus:0}` — near-straight-on wide
+  fit: both islands complete inside the 9° portrait HFOV, house roof
+  whole at the right edge, generous water foreground. Reset (`Ho`)
+  respects the same aspect split. Screenshot-verified at 1600×900 and
+  390×844, noon + dusk. (Local dev note: garden now serves on port
+  5174 — 5173 is taken by the Motionlab project on this machine.)
+
 *End of analysis. Runtime changes this round: G17 shell removal,
 Round 5 tooling (`check:isle`, `?perf=1` hook, perf probe, geometry
 harness), R5-2/R5-3/R5-4/R5-5 patches, sakura kind-9 fix, the
