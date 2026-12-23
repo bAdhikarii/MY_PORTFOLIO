@@ -2258,6 +2258,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // pleated cloth curtains billowing at the front opening, swan-neck
   // corner brackets, carved dragon prow with a hanging lantern, glowing
   // eave lanterns, rope fenders and a cormorant perched at the stern.
+  { // the seat under the blossom, facing the lake
+    const sx = 4.9, sz = 1.2, g = gradedGroundY(sx, sz);
+    box(sx, g + .29, sz, .26, .05, .66, timberLight);
+    for (const dz of [-.26, .26]) box(sx, g + .12, sz + dz, .22, .29, .07, timberDark);
+  }
+  const hullMark = B, hullB = new Builder();
+  B = hullB;
   {
     const HX = 3.95, HZ = 10.35;
     const whull = C(0x6b4a33), whull2 = C(0x7d5f3f), wdark = C(0x4c3826);
@@ -2387,7 +2394,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                 1.92 - v * .78 + hemWave,
                 CZ1 + .07 + v * (.07 * Math.sin(Math.PI * v) * Math.sin(Math.PI * (u * .9 + .08)) + .028 * Math.sin(u * 18 + ph) * v + .04 * v * v * v * Math.sin(u * Math.PI))];
       };
-      b.delay = 6; b.root = V(x0c + .27, 1.94, CZ1 + .07);
+      B.delay = 6; B.root = V(x0c + .27, 1.94, CZ1 + .07);
       for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) {
         const shade = .97 + .05 * (0.5 + 0.5 * Math.sin(iu / nu * Math.PI * 6 + ph));
         face([cPt(iu / nu, iv / nv), cPt((iu + 1) / nu, iv / nv), cPt((iu + 1) / nu, (iv + 1) / nv), cPt(iu / nu, (iv + 1) / nv)],
@@ -2402,11 +2409,11 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       const hem = [];
       for (let iu = 0; iu <= nu; iu++) hem.push(V(...cPt(iu / nu, 1)));
       tube(hem, hem.map(() => .012), clothB, 5);
-      b.delay = 0;
+      B.delay = 0;
       const tc = cPt(1, .82); // tie-back cord to the corner post
       tube([V(...tc), V(HX + .58, 1.30, CZ1 + .04)], [.011, .011], rope, 5);
     }
-    b.root = prevRoot;
+    B.root = prevRoot;
     // thatched hip roof: straw strips over a flare, rolled eave edge,
     // upturned corners, ridge finials at both ends
     {
@@ -2517,6 +2524,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     for (const bz2 of [8.3, 10.9, 12.2]) // rope wraps wound on the bollards
       tube([V(2.45, .48, bz2), V(2.45, .56, bz2)], [.085, .07], rope, 8);
   }
+  B = hullMark;
+  const houseboat = hullB.mesh(new material.constructor({
+    uniforms: material.uniforms, vertexShader: material.vertexShader, fragmentShader: material.fragmentShader,
+    side: material.side, defines: { ...material.defines, HULL: 1 },
+  }));
+  enlargeIsland(houseboat.geometry);
+  scene.add(houseboat);
 
   // boat-yard stores on the west shore: crates and a barrel
   {
@@ -2648,5 +2662,5 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // World-space ground height of this island (the terrain sheet before
   // planting), for visitors walking its paths.
   const groundAt = (wx, wz) => islandSize * gradedGroundY((wx - X) / islandSize, wz / islandSize);
-  return { extra, grassChunks, canopyChunks, groundAt, boats };
+  return { extra, grassChunks, canopyChunks, groundAt, boats, houseboat };
 }

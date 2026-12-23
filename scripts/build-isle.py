@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build pipeline for the isle garden.
 
-1. Splice src/isle/second-island.js and src/isle/character.js into src/isle/app.txt between the
+1. Splice src/isle/second-island.js, character.js, boating.js and trim.js into src/isle/app.txt between the
    "companion island" comment and the bridge comment (verbatim replace).
 2. Wrap app.txt as a JSON-escaped string inside the bootstrap IIFE
    (canvas/notice injection + script textContent) -> src/isle/bundle.js.
@@ -25,9 +25,14 @@ def main() -> None:
     si = (ISLE / "second-island.js").read_text(encoding="utf-8")
     ch = (ISLE / "character.js").read_text(encoding="utf-8")
 
+    tr = (ISLE / "trim.js").read_text(encoding="utf-8")
+
+    bo = (ISLE / "boating.js").read_text(encoding="utf-8")
+    na = (ISLE / "nature.js").read_text(encoding="utf-8")
+
     i = app.index(START_MARKER) + len(START_MARKER)
     j = app.index(END_MARKER, i)
-    app = app[:i] + si + "\n" + ch + "\n" + app[j:]
+    app = app[:i] + si + "\n" + ch + "\n" + bo + "\n" + tr + "\n" + na + "\n" + app[j:]
     (ISLE / "app.txt").write_text(app, encoding="utf-8")
 
     body = (ISLE / "body.html").read_text(encoding="utf-8")

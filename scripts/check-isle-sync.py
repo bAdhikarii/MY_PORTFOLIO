@@ -19,9 +19,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FILES = [ROOT / "src" / "isle" / "app.txt", ROOT / "src" / "isle" / "bundle.js", ROOT / "index.html"]
 BUDGETS_KB = {
-    ROOT / "src" / "isle" / "app.txt": 900,
-    ROOT / "src" / "isle" / "bundle.js": 900,
-    ROOT / "index.html": 920,
+    ROOT / "src" / "isle" / "app.txt": 960,
+    ROOT / "src" / "isle" / "bundle.js": 970,
+    ROOT / "index.html": 980,
 }
 
 
