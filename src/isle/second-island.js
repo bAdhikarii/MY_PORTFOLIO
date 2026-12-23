@@ -1705,63 +1705,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                    [ex, gradedGroundY(ex, ez) - .03, ez]],
           [.08, .045, .012], darkBark, 8, .2, 12);
       }
-      // Primary limbs from five different trunk heights, then secondaries
-      // diverging from the outer half of each primary.
-      // Five-point spines spread around the full circle (south, south-east,
-      // south-west, west-north-west, north, north-north-east, east leader)
-      // instead of radiating left/right in one plane: steep rise from the
-      // trunk, an elbowed arc with a sideways kink, then a tip that droops
-      // under the blossom load (lowest limbs droop most).
-      const prims = [
-        [Pt(0.15, 1.60, 0.02), Pt(0.17, 1.98, 0.53), Pt(0.01, 2.38, 1.22), Pt(0.11, 2.46, 1.82), Pt(0.23, 2.28, 2.32)],
-        [Pt(-0.03, 2.20, -0.07), Pt(-0.53, 2.65, -0.30), Pt(-1.30, 3.12, -0.42), Pt(-1.85, 3.20, -0.79), Pt(-2.30, 3.02, -1.13)],
-        [Pt(0.14, 2.45, 0.05), Pt(0.57, 2.85, 0.35), Pt(1.02, 3.25, 0.97), Pt(1.63, 3.33, 1.19), Pt(2.11, 3.19, 1.43)],
-        [Pt(0.09, 2.80, -0.17), Pt(-0.42, 3.22, 0.10), Pt(-1.02, 3.65, 0.62), Pt(-1.77, 3.72, 0.66), Pt(-2.21, 3.58, 1.05)],
-        [Pt(-0.11, 3.30, -0.30), Pt(0.06, 3.75, -0.73), Pt(0.48, 4.15, -1.24), Pt(0.45, 4.25, -1.84), Pt(0.68, 4.15, -2.25)],
-        [Pt(-0.11, 3.30, -0.30), Pt(-0.24, 3.70, -0.77), Pt(-0.64, 4.10, -1.34), Pt(-0.51, 4.20, -1.97), Pt(-0.68, 4.10, -2.43)],
-        [Pt(-0.26, 3.75, -0.43), Pt(0.01, 4.05, -0.54), Pt(0.42, 4.33, -0.55), Pt(0.76, 4.43, -0.62), Pt(0.95, 4.37, -0.92)],
-      ];
-      const primR = [[.11, .09, .068, .045, .028], [.105, .086, .064, .042, .026], [.10, .082, .06, .04, .024],
-                     [.115, .094, .07, .046, .028], [.09, .074, .055, .036, .022], [.085, .07, .052, .034, .02],
-                     [.07, .058, .044, .03, .018]];
-      for (let i = 0; i < prims.length; i++)
-        curveTube(prims[i], primR[i], bark, 10, .13, 36);
-      const secs = [
-        [[0.03, 2.40, 1.34], [-0.22, 2.62, 1.66], [-0.53, 2.72, 1.92], [-0.68, 2.66, 2.25]],
-        [[-1.30, 3.12, -0.42], [-1.71, 3.34, -0.33], [-2.14, 3.44, -0.32], [-2.47, 3.38, -0.15]],
-        [[1.14, 3.27, 1.01], [1.21, 3.49, 1.39], [1.19, 3.59, 1.79], [1.33, 3.53, 2.10]],
-        [[-1.02, 3.65, 0.62], [-1.17, 3.87, 1.03], [-1.40, 3.97, 1.42], [-1.45, 3.91, 1.80]],
-        [[0.48, 4.17, -1.36], [0.80, 4.39, -1.53], [1.17, 4.49, -1.62], [1.40, 4.43, -1.85]],
-        [[-0.64, 4.10, -1.34], [-0.97, 4.32, -1.54], [-1.26, 4.42, -1.81], [-1.59, 4.36, -1.89]],
-        [[0.55, 4.37, -0.58], [0.82, 4.59, -0.44], [1.04, 4.69, -0.22], [1.30, 4.63, -0.18]],
-      ];
-      for (const sp of secs)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .038, .024, .011], bark, 10, .1, 26);
-      // Second tier of sub-branches: another secondary off each primary,
-      // rotated to the opposite side from the first, plus a smaller third
-      // tier off the first secondaries — filling the gaps between limbs.
-      const secs2 = [
-        [[0.06, 2.42, 1.51], [0.29, 2.62, 1.75], [0.46, 2.71, 2.04], [0.72, 2.65, 2.19]],
-        [[-1.70, 3.18, -0.69], [-1.85, 3.38, -1.02], [-1.93, 3.47, -1.39], [-2.14, 3.41, -1.64]],
-        [[1.22, 3.28, 1.04], [1.52, 3.48, 0.97], [1.85, 3.57, 0.98], [2.09, 3.51, 0.84]],
-        [[-1.50, 3.69, 0.65], [-1.87, 3.89, 0.54], [-2.22, 3.98, 0.36], [-2.56, 3.92, 0.34]],
-        [[0.47, 4.19, -1.48], [0.37, 4.39, -1.80], [0.34, 4.48, -2.14], [0.18, 4.42, -2.38]],
-        [[-0.57, 4.16, -1.69], [-0.39, 4.36, -1.99], [-0.14, 4.45, -2.25], [-0.05, 4.39, -2.55]],
-        [[0.69, 4.41, -0.61], [0.77, 4.61, -0.88], [0.92, 4.70, -1.12], [0.91, 4.64, -1.38]],
-      ];
-      for (const sp of secs2)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.042, .032, .02, .009], bark, 10, .1, 24);
-      const ters = [
-        [[-0.42, 2.69, 1.83], [-0.72, 2.85, 1.92], [-1.00, 2.81, 2.06]],
-        [[-1.93, 3.39, -0.33], [-2.17, 3.55, -0.09], [-2.38, 3.51, 0.18]],
-        [[1.19, 3.57, 1.71], [1.03, 3.73, 1.96], [0.91, 3.69, 2.24]],
-        [[-1.30, 3.93, 1.25], [-1.25, 4.09, 1.60], [-1.15, 4.05, 1.93]],
-        [[1.07, 4.46, -1.60], [1.38, 4.62, -1.53], [1.69, 4.58, -1.51]],
-        [[-1.11, 4.37, -1.68], [-1.45, 4.53, -1.65], [-1.77, 4.49, -1.58]],
-        [[1.01, 4.68, -0.25], [1.09, 4.84, 0.01], [1.21, 4.80, 0.26]],
-      ];
-      for (const sp of ters)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.03, .019, .008], bark, 8, .09, 18);
+      // Limbs and forks are grown after cluster() is defined, below.
       // Blossom palettes: reference pinks with deep-pink foci.
       const tones = [C(0xf9c3d4), C(0xf6a8c1), C(0xfde0e9), C(0xf293b5)];
       const darks = [C(0xef8fb4), C(0xe573a4), C(0xf6b1c9), C(0xec6fa0)];
@@ -1832,31 +1776,52 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         }
         hb.kind = 0;
       }
-      function extTip(pts, amt) {
-        const a = crP(pts, .82), b = pts[pts.length - 1];
-        return [b[0] + (b[0] - a[0]) * amt, b[1] + (b[1] - a[1]) * amt + .06 * s, b[2] + (b[2] - a[2]) * amt];
+      // A real crown is a hierarchy, not a set of copies: six limbs that
+      // differ in height, reach and girth, each forking at uneven places into
+      // thinner, crooked branches, which fork once more. Blossom gathers on
+      // the ends, leaving gaps where the wood shows. All points are offsets
+      // from the trunk foot.
+      const pads = [];
+      const keep = p => [Math.max(p[0], -2.45), Math.min(Math.max(p[1], 1.9), 4.95), p[2]];
+      function grow(pts, r0, r1, depth) {
+        curveTube(pts.map(p => Pt(p[0], p[1], p[2])), [r0, r0 * .5 + r1 * .5, r0 * .2 + r1 * .8, r1],
+          bark, depth > 1 ? 10 : depth ? 7 : 5, depth ? .14 : .08, depth > 1 ? 32 : depth ? 16 : 9);
+        const end = pts[pts.length - 1];
+        const len = pts.reduce((n, p, i) => i ? n + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]) : 0, 0);
+        pads.push({ base: crP(pts, .68), tip: end, spread: [.3, .39, .52][depth] * (.8 + R() * .4) });
+        if (!depth) return;
+        let side = R() < .5 ? 1 : -1, t = .24 + R() * .2;
+        for (let c = 0; c < (depth > 1 ? 3 : 2); c++, side = -side) {
+          const from = crP(pts, t), u = crP(pts, t - .08), v = crP(pts, t + .08);
+          let az = Math.atan2(v[2] - u[2], v[0] - u[0]) + side * (.55 + R() * .75);
+          const cl = len * (.3 + R() * .22) * (1.15 - t * .4), rise = cl * (R() * .7 - .08);
+          const path = [from];
+          let q = from;
+          for (const [step, up] of [[.4, .6], [.34, .34], [.28, .06]]) {
+            q = keep([q[0] + Math.cos(az) * cl * step, q[1] + rise * up + (R() - .5) * cl * .2, q[2] + Math.sin(az) * cl * step]);
+            path.push(q);
+            az += (R() - .5) * 1.1;
+          }
+          const cr = (r0 + (r1 - r0) * t) * (.56 + R() * .14);
+          grow(path, cr, cr * .3, depth - 1);
+          t = Math.min(.86, t + .17 + R() * .17);
+        }
       }
-      for (let i = 0; i < prims.length; i++) {
-        const p = prims[i];
-        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 84, .15, i);
-        const mt = crP(p, .66);
-        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 48, .12, i + 2);
-        const mt2 = crP(p, .8);
-        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 40, .11, i + 1);
-      }
-      for (let i = 0; i < secs.length; i++) {
-        const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 60, .13, i + 1);
-      }
-      for (let i = 0; i < secs2.length; i++) {
-        const sp = secs2[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .6, .36, .58, 46, .12, i + 3);
-      }
-      for (let i = 0; i < ters.length; i++) {
-        const sp = ters[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .65), extTip(sp, .3), .48, .33, .5, 30, .105, i + 2);
-      }
-      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 70, .135, 1);
+      // west sweep (the long low one), heavy east, west-back, leader,
+      // back-east, short front limb
+      grow([[.15, 1.55, .02], [-.42, 2.12, .18], [-1.18, 2.24, .66], [-1.62, 2.72, .62], [-2.3, 2.7, 1.08]], .17, .035, 2);
+      grow([[-.02, 2.15, -.07], [.66, 2.58, -.02], [1.02, 3.1, .46], [1.86, 3.14, .52], [2.42, 2.9, 1.06]], .145, .032, 2);
+      grow([[.09, 2.78, -.17], [-.52, 3.28, -.58], [-1.08, 3.38, -.5], [-1.5, 3.95, -1.1], [-2.1, 3.9, -1.34]], .12, .028, 2);
+      grow([[-.25, 3.72, -.43], [.1, 4.22, -.22], [-.12, 4.64, .2], [.26, 4.95, .46]], .06, .022, 2);
+      grow([[-.11, 3.28, -.3], [.42, 3.66, -.82], [.98, 3.78, -1.02], [1.22, 4.36, -1.66]], .095, .024, 2);
+      grow([[.13, 2.45, .04], [.04, 2.9, .62], [.46, 3.1, 1.14], [.24, 3.42, 1.78]], .085, .022, 2);
+      // Share the blossom twigs by crown area, so the total stays the same.
+      const area = pads.reduce((n, p) => n + p.spread * p.spread, 0);
+      pads.forEach((p, i) => {
+        const tip = keep([p.tip[0] * 1.03, p.tip[1] + .07, p.tip[2] * 1.03]);
+        cluster(Pt(p.base[0], p.base[1], p.base[2]), Pt(tip[0], tip[1], tip[2]), p.spread, p.spread * .46,
+          p.spread * .8, Math.round(2230 * p.spread * p.spread / area), .098 + p.spread * .048, i);
+      });
       // Vivid pink grass tufts among the base rocks, as in the reference.
       hb.kind = 0;
       const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
