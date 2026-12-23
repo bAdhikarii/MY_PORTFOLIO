@@ -709,7 +709,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // every range; each component carries the monument finish delay
   // (0 beam, 1 column, 2 slate, 3 stone, 4 metal, 5 chime, 6 soffit).
   function buildHouse() {
-    const hb = new Builder();
+    const hb = new DetailedBuilder(); // curved leaf blades, like the first island
     const box = (x,y,z,w,h,d,c,angle=0) => hb.box(V(x,y,z),w,h,d,c,angle);
     const line = (x,y,z,xx,yy,zz,r,c,end=r) => hb.line(V(x,y,z),V(xx,yy,zz),r,c,5,end);
     const ball = (x,y,z,w,h,d,c,segments=10) => hb.ball(V(x,y,z),P(w,h,d),c,segments,6);
@@ -1734,9 +1734,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
               const px = I[0] + F[0] * along, py = I[1] + F[1] * along, pz = I[2] + F[2] * along;
               const len = MM * s * (.9 + R() * 1.05);
               const xa = R() * Math.PI * 2, hr = (R() * 1.13 - .36) * len;
-              const dir = [Math.cos(xa) * hr + F[0] * .12, len + F[1] * .12, Math.sin(xa) * hr + F[2] * .12];
-              const hw2 = (R() * .42 - .21) * len;
-              const wid = [Math.cos(xa + 1.57) * hw2, len * (.17 + R() * .15), Math.sin(xa + 1.57) * hw2];
+              const dir = [Math.cos(xa) * len + F[0] * .12, hr * .7 + F[1] * .12, Math.sin(xa) * len + F[2] * .12];
+              const hw2 = (.22 + R() * .12) * len;
+              const wid = [Math.cos(xa + 1.57) * hw2, len * (R() * .3 - .1), Math.sin(xa + 1.57) * hw2];
               hb.leaf(P(X + px, py, pz), P(dir[0], dir[1], dir[2]), P(wid[0], wid[1], wid[2]),
                 baseCol, bright, len * (.07 + R() * .16));
             }

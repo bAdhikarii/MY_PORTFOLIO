@@ -21,7 +21,7 @@
 // enter the water on the drive (rings spread from each catch) and clear it,
 // feathered, on the recovery. The boat surges with every drive, pitches,
 // rolls and bobs on the swell, and settles lower with the rower aboard.
-function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, material = null, wake = null, wakeBox = null, scare = null, env = () => ({ rain: 0, snow: 0, winter: 0, night: 0 }), sound = null, watch = null, url = "assets/visitor.bin" }) {
+function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, material = null, wake = null, wakeBox = null, scare = null, env = () => ({ rain: 0, snow: 0, winter: 0, night: 0 }), sound = null, watch = null, feed = null, url = "assets/visitor.bin" }) {
   const api = { visitors: [], boats: [], water: null, update() {} };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -439,8 +439,256 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       clock: 0, benchAt: rnd(0, 60), tripAt: rnd(15, 90), trip: null, pending: null,
       t: 0, ls: 0, rowT: 0, rowW: 0, prevP: 0, ws: 0, rest: 0, restDone: false, sitT: 0,
       from: { x: 0, y: 0, z: 0, yaw: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0 },
+      eye: null, eyeAt: 0, eyeSide: 0, eyeUp: 0, headYaw: 0, headPitch: 0, stretch: 0, stretchAt: 0, wave: 0,
+      errandAt: rnd(8, 25), last: "", queue: [], home: null, step: null, leg: null, face: null, boatNext: false, inBucket: false, hung: false, act: null, actFor: 0, bite: 0, caught: false, ringAt: 0, tossed: false, side: rnd(0, 9),
     };
     const P0 = {};
+
+    // ---- places to go and things to do
+    const back = (spec.trips || []).find(t => t.boat === 1), front = (spec.trips || []).find(t => t.boat === 0);
+    // (the sitting clip moves the hips .41 back, so he stands that far in front of the seat)
+    const bench = [21.67, -12.25, .35], over = [21.67, -11.86, .7];
+    const errand = (o) => {
+      const from = spec.route[o.junction];
+      return { ...o, land: makePath([from, ...(o.path.length ? o.path : [[from[0], from[1] + .2]])]) };
+    };
+    const errands = [
+      // up the monument stair to sit by the first island's pavilion
+      { id: "pavilion", junction: 0, act: "look", dur: [14, 30], face: [6, 9], night: true,
+        path: [[2.78, 1.4, .66], [2.62, .95, .86], [2.5, .55, 1.1], [2.35, .2, 1.36], [2.1, -.1, 1.62], [1.8, -.3, 1.87], [1.55, -.45, 2.05], [1.25, -.65, 2.32], [.95, -.55, 2.4]] },
+      { id: "flowers1", junction: 2, path: [[4.45, 1.98]], act: "smell", dur: [5, 9], face: [4.5, 3] },
+      { id: "flowers2", junction: 30, path: [[24.45, 6.15]], act: "smell", dur: [5, 9], face: [24.5, 7.4] },
+      { id: "sweep", junction: 17, path: [[18.55, 2.55, 1.079]], act: "sweep", dur: [18, 34], face: [18.5, .5] },
+      { id: "sunset", junction: 8, path: [], act: "look", dur: [20, 40], face: [9.4, 30], night: true },
+      front && { id: "feed", junction: front.junction, path: front.path, act: "feed", dur: [14, 24], face: [15, 12.1] },
+      back && { id: "fishing", junction: back.junction, path: [...back.path, [22.95, -10.4, .35], [22.5, -11.4, .35], [21.67, -11.45, .35], over, bench], act: "fish", dur: [40, 80], face: [21.67, -16], seat: true, night: true },
+      back && { id: "net", junction: back.junction, path: [...back.path.slice(0, 10), [22.2, -6.15], [21.6, -5.12]], act: "mend", dur: [14, 26], face: [21.6, -5.63] },
+    ].filter(Boolean).map(errand);
+    // after a catch: hang it on the drying rack
+    const inner = [21.55, -11.45, .35], atBucket = [22.05, -11.15, .35], atRack = [21.15, -11.35, .35];
+    const sea = [21.67, -16], BUCKET = [22.34, -10.93], HOOK = [20.83, 1.55, -11.35];
+    // after the line comes in: bucket, drying rack, a handful for the koi, then
+    // a rest on the bench or out in the boat. Some days steps get skipped.
+    function afterFishing() {
+      const steps = [];
+      if (st.caught) {
+        steps.push({ path: [bench, over, inner, atBucket], home: [atBucket, inner, over, bench], act: "stow", dur: [3, 3.8], face: BUCKET });
+        if (Math.random() < .85) steps.push({ path: [atBucket, atRack], home: [atRack, inner, over, bench], act: "hang", dur: [4, 5.5], face: [20, -11.35] },
+          { path: [atRack, inner, over, bench] });
+        else steps.push({ path: [atBucket, inner, over, bench] });
+      }
+      if (Math.random() < (st.caught ? .85 : .4)) steps.push({ act: "feed", dur: [9, 15], face: sea });
+      const boat = env().night < .5 && env().winter < .5 && Math.random() < .35;
+      if (boat) st.boatNext = true;
+      else if (Math.random() < .7) steps.push({ act: "rest", dur: [12, 28], face: sea });
+      return steps;
+    }
+    function next() {
+      if (foul()) { st.queue = []; st.boatNext = false; }
+      let q = st.queue.shift();
+      if (!q && st.home) q = { path: st.home };
+      if (!q) { st.mode = "goBack"; st.ls = 0; st.v = 0; return; }
+      st.home = q.home || null;
+      st.step = q;
+      if (q.path) { st.leg = makePath(q.path); st.mode = "leg"; st.ls = 0; st.v = 0; }
+      else { st.face = q.face; begin(q.act, rnd(q.dur[0], q.dur[1])); }
+    }
+
+    // a stick between two points (rod, broom, line)
+    function prop(colour) {
+      const P = [], I = [], seg = 5;
+      for (let i = 0; i < seg; i++) { const q = i / seg * Math.PI * 2; P.push(Math.cos(q), 0, Math.sin(q), Math.cos(q), 1, Math.sin(q)); }
+      for (let i = 0; i < seg; i++) { const u = i * 2, v = (i + 1) % seg * 2; I.push(u, u + 1, v, v, u + 1, v + 1); }
+      const g = new Geometry();
+      g.setAttribute("position", new Attribute(new Float32Array(P), 3));
+      g.setIndex(new Attribute(new Uint16Array(I), 1));
+      const m = makeMaterial();
+      m.vertexShader = `void main(){gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}`;
+      m.fragmentShader = `uniform vec4 lightCycle;void main(){gl_FragColor=vec4(vec3(${colour})*mix(1.,.35,lightCycle.w),1.);}`;
+      m.side = 2;
+      const o = new Mesh(g, m);
+      o.frustumCulled = false; o.layers.set(3); o.visible = false; o.matrixAutoUpdate = false;
+      scene.add(o);
+      return o;
+    }
+    function lay(o, p, q, r) {
+      const y = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], n = norm3([y[0], y[1], y[2]]);
+      const x = norm3(Math.abs(n[1]) > .95 ? [0, -n[2], n[1]] : [n[2], 0, -n[0]]);
+      const z = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]];
+      const e = o.matrix.elements;
+      e[0] = x[0] * r; e[1] = x[1] * r; e[2] = x[2] * r; e[3] = 0;
+      e[4] = y[0]; e[5] = y[1]; e[6] = y[2]; e[7] = 0;
+      e[8] = z[0] * r; e[9] = z[1] * r; e[10] = z[2] * r; e[11] = 0;
+      e[12] = p[0]; e[13] = p[1]; e[14] = p[2]; e[15] = 1;
+      o.matrixWorldNeedsUpdate = true; o.visible = true;
+    }
+    const rod = prop(".36,.22,.1"), thread = prop(".85,.87,.82"), bob = prop(".95,.2,.08"), catchFish = prop(".55,.66,.72"),
+      broom = prop(".42,.27,.13"), bristles = prop(".74,.58,.24"),
+      stored = prop(".55,.66,.72"), hung = prop(".55,.66,.72");
+    const props = [rod, thread, bob, catchFish, broom, bristles, stored, hung];
+
+    // ---- turning single joints, so head, arms and back can act on any clip
+    const bone = n => joint(n);
+    const SPINE = bone("Spine"), CHEST = bone("Spine2"), NECK = bone("Neck"), HEAD = bone("Head");
+    const limbs = ["Right", "Left"].map(s2 => [bone(s2 + "Arm"), bone(s2 + "ForeArm"), bone(s2 + "Hand")]);
+    function skeleton() {
+      mul(M, root, PR);
+      for (let j = 0; j < J; j++) {
+        compose(T, j * 3, Q, j * 4, S, j * 3, L);
+        mul(parents[j] < 0 ? PR : W[parents[j]], L, W[j]);
+      }
+    }
+    const qmul = (p, q) => [p[3] * q[0] + p[0] * q[3] + p[1] * q[2] - p[2] * q[1], p[3] * q[1] - p[0] * q[2] + p[1] * q[3] + p[2] * q[0],
+      p[3] * q[2] + p[0] * q[1] - p[1] * q[0] + p[2] * q[3], p[3] * q[3] - p[0] * q[0] - p[1] * q[1] - p[2] * q[2]];
+    const axis = (v, t) => { const s = Math.sin(t / 2); return [v[0] * s, v[1] * s, v[2] * s, Math.cos(t / 2)]; };
+    function rotationOf(m) {
+      const x = norm3([m[0], m[1], m[2]]), y = norm3([m[4], m[5], m[6]]), z = norm3([m[8], m[9], m[10]]), t = x[0] + y[1] + z[2];
+      if (t > 0) { const s = Math.sqrt(t + 1) * 2; return [(y[2] - z[1]) / s, (z[0] - x[2]) / s, (x[1] - y[0]) / s, s / 4]; }
+      if (x[0] > y[1] && x[0] > z[2]) { const s = Math.sqrt(1 + x[0] - y[1] - z[2]) * 2; return [s / 4, (y[0] + x[1]) / s, (z[0] + x[2]) / s, (y[2] - z[1]) / s]; }
+      if (y[1] > z[2]) { const s = Math.sqrt(1 + y[1] - x[0] - z[2]) * 2; return [(y[0] + x[1]) / s, s / 4, (z[1] + y[2]) / s, (z[0] - x[2]) / s]; }
+      const s = Math.sqrt(1 + z[2] - x[0] - y[1]) * 2; return [(z[0] + x[2]) / s, (z[1] + y[2]) / s, s / 4, (x[1] - y[0]) / s];
+    }
+    // apply a world-space rotation to one joint (skeleton() must be current)
+    function turnJoint(j, qw) {
+      if (j < 0) return;
+      const pr = rotationOf(parents[j] < 0 ? PR : W[parents[j]]), o = j * 4;
+      const q = qmul(qmul(qmul([-pr[0], -pr[1], -pr[2], pr[3]], qw), pr), [Q[o], Q[o + 1], Q[o + 2], Q[o + 3]]);
+      Q[o] = q[0]; Q[o + 1] = q[1]; Q[o + 2] = q[2]; Q[o + 3] = q[3];
+    }
+    // point the bone j -> child along dir (character frame: right, up, ahead)
+    function aim(j, child, dir, w) {
+      if (j < 0 || child < 0 || w <= .001) return;
+      skeleton();
+      const c = Math.cos(st.yaw), s = Math.sin(st.yaw);
+      const to = norm3([-c * dir[0] + s * dir[2], dir[1], s * dir[0] + c * dir[2]]);
+      const from = norm3([W[child][12] - W[j][12], W[child][13] - W[j][13], W[child][14] - W[j][14]]);
+      const x = [from[1] * to[2] - from[2] * to[1], from[2] * to[0] - from[0] * to[2], from[0] * to[1] - from[1] * to[0]], l = Math.hypot(x[0], x[1], x[2]);
+      if (l < 1e-4) return;
+      turnJoint(j, axis([x[0] / l, x[1] / l, x[2] / l], Math.atan2(l, from[0] * to[0] + from[1] * to[1] + from[2] * to[2]) * w));
+    }
+    function arm(side, upper, fore, w) { // side 0 right, 1 left; x is outward
+      const m = side ? -1 : 1, l = limbs[side];
+      aim(l[0], l[1], [upper[0] * m, upper[1], upper[2]], w);
+      aim(l[1], l[2], [fore[0] * m, fore[1], fore[2]], w);
+    }
+    function nod(j, yaw, pitch) {
+      if (j < 0) return;
+      skeleton();
+      turnJoint(j, qmul(axis([0, 1, 0], yaw), axis([-Math.cos(st.yaw), 0, Math.sin(st.yaw)], pitch)));
+    }
+    const hand = side => { const h = W[limbs[side][2]]; return [h[12], h[13], h[14]]; };
+
+    // what the eyes are on: something that moves nearby, changed now and then
+    function glance(dt) {
+      if (st.clock > st.eyeAt) {
+        st.eyeAt = st.clock + rnd(2, 7);
+        const t = watch && Math.random() < .7 && watch(st.x, st.z);
+        st.eye = t || null;
+        st.eyeSide = rnd(-.6, .6); st.eyeUp = rnd(-.2, .25);
+      }
+      let yaw = st.eyeSide, pitch = st.eyeUp;
+      if (st.eye) {
+        yaw = wrapAngle(Math.atan2(st.eye[0] - st.x, st.eye[1] - st.z) - st.yaw);
+        pitch = Math.atan2((st.eye[2] ?? st.y) - (st.y + spec.height * .9), Math.max(.5, Math.hypot(st.eye[0] - st.x, st.eye[1] - st.z)));
+        if (Math.abs(yaw) > 1.9) { yaw = 0; pitch = 0; }
+      }
+      const k = 1 - Math.exp(-dt * 4);
+      st.headYaw = smooth(st.headYaw, clamp(yaw, -1.1, 1.1), k);
+      st.headPitch = smooth(st.headPitch, clamp(pitch, -.45, .5), k);
+    }
+
+    // the arms, back and props of whatever is going on
+    function gestures(dt) {
+      for (const o of props) o.visible = false;
+      glance(dt);
+      const t = st.clock, job = st.mode === "act" || st.mode === "seat" ? st.act : null;
+      const w = job ? ease(Math.min(st.t, st.actFor - st.t) / .9) : 0;
+      const ahead = (r, f) => [st.x + Math.sin(st.yaw) * f - Math.cos(st.yaw) * r, st.y, st.z + Math.cos(st.yaw) * f + Math.sin(st.yaw) * r];
+      const still = st.mode === "stroll" && st.v < .05;
+      // weight shifting from foot to foot, breathing
+      if (still && SPINE >= 0) { skeleton(); turnJoint(SPINE, axis([Math.sin(st.yaw), 0, Math.cos(st.yaw)], .045 * Math.sin(t * .63) + .02 * Math.sin(t * 1.7))); }
+      let headDown = 0;
+      // what has been caught stays where he left it
+      if (st.inBucket) lay(stored, [BUCKET[0] - .06, .56, BUCKET[1]], [BUCKET[0] + .1, .7, BUCKET[1] + .02], .035);
+      if (st.hung) lay(hung, HOOK, [HOOK[0], HOOK[1] - .28, HOOK[2]], .04);
+      if (job === "stow") {
+        aim(SPINE, CHEST, [0, .45, .9], w); headDown = -.3 * w;
+        arm(0, [.1, -.75, .65], [-.1, -.8, .6], w);
+        arm(1, [.1, -.75, .65], [-.3, -.75, .6], w);
+        if (st.t > st.actFor * .5) st.inBucket = true;
+        else if (w > .3) { const h = hand(0); lay(catchFish, h, [h[0], h[1] - .22, h[2]], .035); }
+      } else if (job === "smell") {
+        aim(SPINE, CHEST, [0, .5, .86], w); headDown = -.35 * w;
+        arm(0, [.15, -.7, .7], [-.1, -.6, .8], w);
+      } else if (job === "sweep") {
+        const sw = Math.sin(t * 2.6) * w;
+        aim(SPINE, CHEST, [sw * .1, .9, .42], w); headDown = -.3 * w;
+        arm(0, [.25, -.8, .5], [-.55 + sw * .35, -.45, .7], w);
+        arm(1, [.2, -.55, .75], [-.75 - sw * .35, -.25, .6], w);
+        if (w > .5) {
+          const a0 = hand(1), h = hand(0), tip = ahead(sw * .45, .75);
+          tip[1] += .06;
+          const d = norm3([tip[0] - h[0], tip[1] - h[1], tip[2] - h[2]]), up = [a0[0] - d[0] * .1, a0[1] - d[1] * .1 + .08, a0[2] - d[2] * .1];
+          lay(broom, up, tip, .014);
+          lay(bristles, tip, [tip[0] + d[0] * .12, st.y + .005, tip[2] + d[2] * .12], .06);
+        }
+      } else if (job === "mend") {
+        headDown = -.15 * w;
+        arm(0, [.2, -.5, .8], [-.45 + .18 * Math.sin(t * 3.1), .15 + .2 * Math.sin(t * 2.3), .85], w);
+        arm(1, [.2, -.5, .8], [-.45 - .18 * Math.sin(t * 2.7), .15 + .2 * Math.cos(t * 3.4), .85], w);
+      } else if (job === "feed") {
+        const beat = (t % 3.4) / 3.4, fling = beat < .25 ? Math.sin(beat / .25 * Math.PI) : 0;
+        arm(0, [.25, -.75 + fling * .7, .2 + fling * .7], [0, -.4 + fling * .9, .7], w);
+        arm(1, [.15, -.9, .25], [-.5, -.1, .85], w);
+        headDown = -.25 * w;
+        if (beat > .2 && !st.tossed && w > .6) {
+          st.tossed = true;
+          const x = st.x + Math.sin(st.yaw) * 2 + rnd(-.4, .4), z = st.z + Math.cos(st.yaw) * 2 + rnd(-.4, .4);
+          if (ripple) for (let i = 0; i < 3; i++) ripple(x + rnd(-.3, .3), z + rnd(-.3, .3), .09, i * .12);
+          if (feed) feed(x, z);
+        }
+        if (beat < .2) st.tossed = false;
+      } else if (job === "fish") {
+        const left = st.bite - st.t, bite = left < 0 && left > -1.2, pull = left <= -1.2 ? ease((-1.2 - left) / .8) : 0;
+        arm(0, [.15, -.7, .65], [-.2, -.05 + pull * .9, .98], w);
+        arm(1, [.1, -.7, .65], [-.65, -.1 + pull * .7, .75], w);
+        if (w > .5) {
+          const h = hand(0), tip = ahead(0, 1.25 - pull * .7);
+          tip[1] = st.y + .85 + pull * .7 + (bite ? Math.sin(t * 25) * .05 : 0);
+          lay(rod, h, tip, .013);
+          const water = ahead(.05, 2.25);
+          water[1] = .03 + (bite ? -.07 : Math.sin(t * 2.2) * .012);
+          const end = [smooth(water[0], tip[0], pull), smooth(water[1], tip[1] - .55, pull), smooth(water[2], tip[2], pull)];
+          lay(thread, tip, end, .0035);
+          if (pull < .1) lay(bob, [end[0], end[1], end[2]], [end[0], end[1] + .09, end[2]], .032);
+          else if (st.caught) lay(catchFish, end, [end[0] + Math.sin(t * 14) * .07, end[1] - .24, end[2]], .04);
+          if (ripple && (bite || t > st.ringAt) && pull < .1) { st.ringAt = t + (bite ? .28 : rnd(2.5, 6)); ripple(water[0], water[2], bite ? .22 : .07, 0); }
+        }
+      } else if (job === "hang") {
+        st.inBucket = false;
+        arm(0, [.1, .5, .85], [0, .75 + .1 * Math.sin(t * 3), .65], w);
+        arm(1, [.1, .3, .85], [-.2, .65, .7], w);
+        headDown = .15 * w;
+        if (st.t < st.actFor * .6) { const h = hand(0); lay(catchFish, h, [h[0], h[1] - .25, h[2]], .04); }
+        else st.hung = true;
+      }
+      // morning stretch
+      if (st.stretch > 0) {
+        st.stretch -= dt;
+        const u = ease(Math.min(st.stretch, 3.5 - st.stretch) / 1.1);
+        arm(0, [.55, .8, 0], [.25, 1, -.1], u);
+        arm(1, [.55, .8, 0], [.25, 1, -.1], u);
+        headDown += .25 * u;
+      }
+      // a wave for whoever called
+      if (st.wave > 0) {
+        st.wave -= dt;
+        const u = ease(Math.min(st.wave, 2.6 - st.wave) / .5);
+        arm(0, [.85, .25, .15], [Math.sin(t * 9) * .45, 1, .1], u);
+      }
+      nod(NECK, st.headYaw * .4, st.headPitch * .4 + headDown * .5);
+      nod(HEAD, st.headYaw * .6, st.headPitch * .6 + headDown * .5);
+    }
 
     // ---- placement: in the world, or riding a boat
     function placeWorld(x, y, z, yaw) {
@@ -582,10 +830,25 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     const foul = () => { const e = env(); return e.rain > .08 || e.snow > .001; };
     const SHELTER = main.cum[Math.min(23, main.cum.length - 1)]; // under the gate pavilion's roof
     const LOOKS = () => (watch && Math.random() < .55 && watch(st.x, st.z)) || [st.x + rnd(-9, 9), st.z + rnd(-9, 9)];
-    const GESTURES = ["agree", "headShake", null, null];
+    const GESTURES = ["agree", null, null];
     function halt(dur, look, gesture) {
       st.pause = dur; st.stop = { dur, look, gesture: gesture && clips[gesture] ? gesture : null };
     }
+    function chooseErrand() {
+      const e = env(), night = e.night > .5, dusk = e.dusk > .4;
+      const open = errands.filter(o => o.id !== st.last && (!night || o.night) && (o.id !== "sunset" || dusk || night) &&
+        (e.winter < .5 || (o.id !== "fishing" && o.id !== "flowers1" && o.id !== "flowers2")));
+      if (dusk && st.last !== "sunset" && Math.random() < .6) return errands.find(o => o.id === "sunset");
+      const fishing = open.find(o => o.id === "fishing");
+      if (fishing && Math.random() < .3) return fishing;
+      return open[Math.random() * open.length | 0];
+    }
+    function begin(act, dur) {
+      st.mode = "act"; st.t = 0; st.v = 0; st.act = act; st.actFor = dur; st.tossed = false;
+      if (act === "rest") st.mode = "seat";
+      if (act === "fish") { st.mode = "seat"; st.bite = dur - rnd(7, 12); st.caught = Math.random() < .65; st.hung = st.inBucket = false; }
+    }
+    function faceTo(x, z, dt) { st.yaw += wrapAngle(Math.atan2(x - st.x, z - st.z) - st.yaw) * (1 - Math.exp(-dt * 4)); }
     function strollStep(dt) {
       if (st.clock > st.paceClock) { st.paceClock = st.clock + rnd(3, 9); st.paceT = rnd(.78, 1.16); }
       st.pace = smooth(st.pace, st.paceT, 1 - Math.exp(-dt * .8));
@@ -630,7 +893,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (due && st.pause <= 0) {
         const js = main.cum[due.junction];
         if (Math.abs(js - st.s) < .09 || (due.junction === main.pts.length - 1 && st.s >= main.total - 1e-3)) {
-          st.trip = due; st.pending = null; st.mode = "toBoat"; st.ls = 0; st.stop = null; st.gesture = null;
+          st.trip = due; st.pending = null; st.mode = due.act ? "goOut" : "toBoat"; st.ls = 0; st.stop = null; st.gesture = null;
           return;
         }
       }
@@ -650,6 +913,14 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         }
       }
       main.at(st.s, P0);
+      // never quite the same line twice: drift across the wider paths
+      if (st.s > main.cum[15] + .3) {
+        const seg = main.at(Math.min(main.total, st.s + .1), {}), tx = seg.x - P0.x, tz = seg.z - P0.z, l = Math.hypot(tx, tz);
+        if (l > 1e-4) {
+          const off = (Math.sin(st.s * .9 + st.side) + .5 * Math.sin(st.clock * .11)) * .11 * Math.min(1, (main.total - st.s) / .8, (st.s - main.cum[15] - .3));
+          P0.x += -tz / l * off; P0.z += tx / l * off;
+        }
+      }
       let yawT = st.yaw;
       if (Math.hypot(P0.x - st.x, P0.z - st.z) > 1e-5 && st.v > .02) yawT = Math.atan2(P0.x - st.x, P0.z - st.z);
       if (st.stop && st.stop.look) yawT = Math.atan2(st.stop.look[0] - P0.x, st.stop.look[1] - P0.z);
@@ -676,7 +947,9 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       st.clock += dt;
       for (const B of api.boats) if (B.rider !== st) stepBoat(B, dt);
       if (foul()) st.pending = null;
-      else if (!st.pending && !st.trip && st.mode !== "bench" && trips.length && st.clock > st.tripAt && env().winter < .5) st.pending = trips[Math.floor(Math.random() * trips.length)];
+      else if (!st.pending && !st.trip && st.mode !== "bench" && trips.length && st.clock > st.tripAt && env().winter < .5 && env().night < .5) st.pending = trips[Math.floor(Math.random() * trips.length)];
+      if (!foul() && !st.pending && !st.trip && st.mode === "stroll" && st.clock > st.errandAt) st.pending = chooseErrand() || null;
+      if (env().dawn > .4 && st.mode === "stroll" && st.v < .05 && st.clock > st.stretchAt) { st.stretch = 3.5; st.stretchAt = st.clock + rnd(18, 40); }
 
       const trip = st.trip, B = trip && trip.B;
       let place = "world", sy = 0, sz = 0, pose2 = "walk";
@@ -692,6 +965,43 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           if (st.t > D * 2 + st.sitFor + 1.2) { st.mode = "stroll"; st.dir = -1; st.done.clear(); st.benchAt = st.clock + rnd(60, 180); }
           break;
         }
+        case "goOut":
+          if (foul()) { st.ls = trip.land.total - st.ls; st.mode = "goBack"; break; }
+          if (walkPath(trip.land, true, dt)) { st.face = trip.face; st.queue = []; st.home = null; begin(trip.act, rnd(trip.dur[0], trip.dur[1])); }
+          break;
+        case "act": {
+          faceTo(st.face[0], st.face[1], dt);
+          if (foul() && st.t < st.actFor - 1) st.t = st.actFor - 1;
+          if (st.t >= st.actFor) next();
+          break;
+        }
+        case "seat": { // sit on the dock bench, with or without the rod
+          pose2 = "sit";
+          const D = sitDown.duration;
+          faceTo(st.face[0], st.face[1], dt);
+          if (foul() && st.t < st.actFor - D) st.t = st.actFor - D;
+          st.sitT = Math.max(0, Math.min(D, st.t, st.actFor + D - st.t));
+          if (st.t >= st.actFor + D) {
+            if (st.act === "fish" && !foul()) st.queue = afterFishing();
+            next();
+          }
+          break;
+        }
+        case "leg": // between the bench, the bucket and the rack
+          if (walkPath(st.leg, true, dt)) {
+            const q = st.step;
+            if (q.act && !foul()) { st.face = q.face; begin(q.act, rnd(q.dur[0], q.dur[1])); }
+            else next();
+          }
+          break;
+        case "goBack":
+          if (walkPath(trip.land, false, dt)) {
+            st.mode = "stroll"; st.s = main.cum[trip.junction]; st.trip = null; st.act = null; st.last = trip.id;
+            st.dir = Math.random() < .5 ? -1 : 1; st.done.add(trip.junction + ":" + st.dir);
+            st.errandAt = st.clock + rnd(12, 45);
+            if (st.boatNext) { st.boatNext = false; if (!foul()) st.pending = back; } st.idleAt = st.clock + rnd(4, 15); st.turnAt = st.clock + rnd(20, 70);
+          }
+          break;
         case "toBoat":
           if (walkPath(trip.land, true, dt)) {
             st.mode = "board"; st.t = 0;
@@ -819,8 +1129,11 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       // --- animation
       st.idleT += dt;
       if (pose2 === "walk") {
-        const w = Math.min(1, st.v / nominal);
-        const pace = st.v / nominal;
+        const spin = Math.abs(wrapAngle(st.yaw - (st.lastYaw ?? st.yaw))) / Math.max(dt, 1e-3);
+        st.shuffle = smooth(st.shuffle || 0, st.v < .1 && spin > .6 ? Math.min(.45, spin * .25) : 0, 1 - Math.exp(-dt * 8));
+        st.lastYaw = st.yaw;
+        const w = Math.max(st.shuffle, Math.min(1, st.v / nominal));
+        const pace = Math.max(st.shuffle, st.v / nominal);
         if (pace > .02) st.walkT += dt * pace / Math.max(.3, Math.min(1, pace * 1.25));
         const half = Math.floor(st.walkT / walk.duration * 2);
         if (half !== st.half) { st.half = half; if (sound && pace > .4) sound("step", st.x); }
@@ -861,6 +1174,8 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (place === "boat") placeBoat(B, sy, sz);
       else if (place === "boatStand") placeBoat(B, FLOOR, .41);
       else placeWorld(st.x, st.y, st.z, st.yaw);
+      if (place === "world") { skeleton(); gestures(dt); }
+      else for (const o of props) o.visible = false;
       mul(M, root, PR);
       for (let j = 0; j < J; j++) {
         compose(T, j * 3, Q, j * 4, S, j * 3, L);
@@ -872,7 +1187,9 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       lantern.visible = env().night > .5 && hands[1] >= 0 && place === "world";
       if (lantern.visible) {
         const h = W[hands[1]];
-        lantern.position.set(h[12], h[13] - .11, h[14]);
+        // carried in the hand; set down on the bench while he sits at the dock
+        if (st.mode === "seat" && st.sitT > 1.2) lantern.position.set(22.08, .78, -11.86);
+        else lantern.position.set(h[12], h[13] - .11, h[14]);
         lantern.updateMatrix(); lantern.matrixWorldNeedsUpdate = true;
       }
       if (B && (st.mode === "unship" || st.mode === "row" || st.mode === "tour" || st.mode === "spin" || st.mode === "backIn" || (st.mode === "ship" && st.t < 1.45)))
@@ -896,9 +1213,16 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         if (st.route) { st.route.at(2, P0); B.yaw = Math.atan2(P0.x - B.x, P0.z - B.z); }
       }
     }
-    return { mesh, update, state: st, trips };
+    function poke(at) {
+      if (st.wave > 0 || Math.hypot(at.x - st.x, at.z - st.z) > 7) return;
+      if (st.mode !== "stroll" && st.mode !== "bench") return;
+      if (st.mode === "stroll") halt(3, [st.x + rnd(-1, 1), st.z + 12], null);
+      st.wave = 2.6;
+    }
+    return { mesh, update, state: st, trips, errands, poke };
   }
 
+  api.poke = at => { for (const v of api.visitors) v.poke(at); };
   fetch(url).then(r => { if (!r.ok) throw new Error("visitor: " + r.status); return r.arrayBuffer(); }).then(async buf => {
     const b = new Uint8Array(buf, 0, 2);
     if (b[0] === 0x1f && b[1] === 0x8b)
@@ -978,7 +1302,7 @@ const VISITOR_ROUTES = [
       { at: 1, dur: 5, look: [-1.5, -1.5] },                   // island-1 path, toward the pavilion
       { at: 8, dur: 6.5, look: [9.4, 12], gesture: "agree" },  // bridge crown, facing the viewer
       { at: 19, dur: 5, look: [19.52, 0] },                     // front courtyard, facing the house
-      { at: 23, dur: 7, look: [19.5, 14], gesture: "headShake" }, // gate pavilion, out over the lake
+      { at: 23, dur: 7, look: [19.5, 14], gesture: "agree" }, // gate pavilion, out over the lake
       { at: 32, dur: 5, look: [32, 6] },                        // under the sakura, east shore
     ],
     // Boat trips. path: from the route point `junction` down to the dock
