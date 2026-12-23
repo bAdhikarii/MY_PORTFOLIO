@@ -21,7 +21,7 @@
 // enter the water on the drive (rings spread from each catch) and clear it,
 // feathered, on the recovery. The boat surges with every drive, pitches,
 // rolls and bobs on the swell, and settles lower with the rower aboard.
-function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, material = null, wake = null, wakeBox = null, scare = null, env = () => ({ rain: 0, snow: 0, winter: 0, night: 0 }), sound = null, watch = null, feed = null, url = "assets/visitor.bin" }) {
+function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, material = null, wake = null, wakeBox = null, scare = null, env = () => ({ rain: 0, snow: 0, winter: 0, night: 0 }), sound = null, watch = null, feed = null, fliers = () => [], birds = () => [], lamps = null, voice = () => {}, url = "assets/visitor.bin" }) {
   const api = { visitors: [], boats: [], water: null, update() {} };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -315,6 +315,46 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
   const OF = [0, 1].map(() => ({ o: v3(), ax: v3(), wd: v3() }));
   const OR = [0, 1].map(() => ({ o: v3(), ax: v3(), wd: v3() }));
 
+  // a small bronze bell on a timber frame by the courtyard path
+  function bellStand(x, z) {
+    const floor = 1.079, parts = [
+      [-.3, 0, -.3, .62, .028, ".2,.07,.04"], [.3, 0, .3, .62, .028, ".2,.07,.04"], [-.36, .62, .36, .62, .032, ".12,.05,.03"],
+      [0, .6, 0, .5, .006, ".1,.08,.05"],
+    ];
+    const rings = [[.5, .02], [.49, .07], [.44, .095], [.3, .105], [.24, .13], [.215, .128]];
+    const P = [], C = [], I = [], seg = 10;
+    const tube = (x0, y0, x1, y1, r, rgb) => {
+      const c = rgb.split(",").map(Number), base = P.length / 3, dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l;
+      for (let i = 0; i < seg; i++) {
+        const t = i / seg * Math.PI * 2, u = Math.cos(t), v = Math.sin(t), shade = .75 + .3 * u;
+        P.push(x0 + nx * u * r, y0 + ny * u * r, v * r, x1 + nx * u * r, y1 + ny * u * r, v * r);
+        C.push(c[0] * shade, c[1] * shade, c[2] * shade, c[0] * shade, c[1] * shade, c[2] * shade);
+      }
+      for (let i = 0; i < seg; i++) { const a2 = base + i * 2, b = base + (i + 1) % seg * 2; I.push(a2, a2 + 1, b, b, a2 + 1, b + 1); }
+    };
+    for (const [x0, y0, x1, y1, r, rgb] of parts) tube(x0, y0, x1, y1, r, rgb);
+    const base = P.length / 3;
+    for (const [y, r] of rings) for (let i = 0; i < seg; i++) {
+      const t = i / seg * Math.PI * 2, s = .7 + .45 * Math.max(0, Math.sin(t + .6));
+      P.push(Math.cos(t) * r, y, Math.sin(t) * r); C.push(.42 * s, .27 * s, .08 * s);
+    }
+    for (let k = 0; k < rings.length - 1; k++) for (let i = 0; i < seg; i++) {
+      const p = base + k * seg + i, q = base + k * seg + (i + 1) % seg;
+      I.push(p, q, p + seg, q, q + seg, p + seg);
+    }
+    const g = new Geometry();
+    g.setAttribute("position", new Attribute(new Float32Array(P), 3));
+    g.setAttribute("pigment", new Attribute(new Float32Array(C), 3));
+    g.setIndex(new Attribute(new Uint16Array(I), 1));
+    const m = makeMaterial();
+    m.vertexShader = `attribute vec3 pigment;centroid varying vec3 vC;\nvoid main(){vC=pigment;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}`;
+    m.fragmentShader = `uniform vec4 lightCycle;centroid varying vec3 vC;\nvoid main(){gl_FragColor=vec4(vC*mix(1.,.4,lightCycle.w),1.);}`;
+    m.side = 2;
+    const o = new Mesh(g, m);
+    o.position.set(x, floor, z); o.layers.set(3); o.frustumCulled = false;
+    scene.add(o);
+  }
+
   // ---------------------------------------------------------------- visitor
   function makeVisitor(a, geometry, spec) {
     const { head, J, clips } = a;
@@ -441,6 +481,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       from: { x: 0, y: 0, z: 0, yaw: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0 },
       eye: null, eyeAt: 0, eyeSide: 0, eyeUp: 0, headYaw: 0, headPitch: 0, stretch: 0, stretchAt: 0, wave: 0,
       errandAt: rnd(8, 25), last: "", queue: [], home: null, step: null, leg: null, face: null, boatNext: false, inBucket: false, hung: false, act: null, actFor: 0, bite: 0, caught: false, ringAt: 0, tossed: false, side: rnd(0, 9),
+      orders: [], order: null, job: null, benchJob: null, rush: false, recall: false, skipAfter: false, react: 0, yes: true, fish: 0, noteAt: 0, struck: false, prevS: 0,
     };
     const P0 = {};
 
@@ -463,7 +504,12 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       front && { id: "feed", junction: front.junction, path: front.path, act: "feed", dur: [14, 24], face: [15, 12.1] },
       back && { id: "fishing", junction: back.junction, path: [...back.path, [22.95, -10.4, .35], [22.5, -11.4, .35], [21.67, -11.45, .35], over, bench], act: "fish", dur: [40, 80], face: [21.67, -16], seat: true, night: true },
       back && { id: "net", junction: back.junction, path: [...back.path.slice(0, 10), [22.2, -6.15], [21.6, -5.12]], act: "mend", dur: [14, 26], face: [21.6, -5.63] },
+      { id: "water", junction: 2, path: [[4.45, 1.98]], act: "water", dur: [7, 10], face: [4.5, 3] },
+      { id: "water2", junction: 30, path: [[24.45, 6.15]], act: "water", dur: [7, 10], face: [24.5, 7.4] },
+      { id: "bell", junction: 16, path: [[17.55, 2.86, 1.079]], act: "bell", dur: [6, 8], face: [17.55, 2.3], night: true },
+      { id: "door", junction: 19, path: [[19.55, 2.6, 1.079], [19.58, .8, 1.079], [19.58, -.9, 1.079], [19.58, -1.5, 1.25]], act: "sleep", dur: [50, 80], face: [19.58, -4], night: true, free: false },
     ].filter(Boolean).map(errand);
+    if (errands.some(o => o.id === "bell")) bellStand(17.55, 2.36);
     // after a catch: hang it on the drying rack
     const inner = [21.55, -11.45, .35], atBucket = [22.05, -11.15, .35], atRack = [21.15, -11.35, .35];
     const sea = [21.67, -16], BUCKET = [22.34, -10.93], HOOK = [20.83, 1.55, -11.35];
@@ -485,6 +531,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     }
     function next() {
       if (foul()) { st.queue = []; st.boatNext = false; }
+      if (st.skipAfter) st.queue = [];
       let q = st.queue.shift();
       if (!q && st.home) q = { path: st.home };
       if (!q) { st.mode = "goBack"; st.ls = 0; st.v = 0; return; }
@@ -495,8 +542,8 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     }
 
     // a stick between two points (rod, broom, line)
-    function prop(colour) {
-      const P = [], I = [], seg = 5;
+    function prop(colour, seg = 5) {
+      const P = [], I = [];
       for (let i = 0; i < seg; i++) { const q = i / seg * Math.PI * 2; P.push(Math.cos(q), 0, Math.sin(q), Math.cos(q), 1, Math.sin(q)); }
       for (let i = 0; i < seg; i++) { const u = i * 2, v = (i + 1) % seg * 2; I.push(u, u + 1, v, v, u + 1, v + 1); }
       const g = new Geometry();
@@ -511,21 +558,24 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       scene.add(o);
       return o;
     }
-    function lay(o, p, q, r) {
+    function lay(o, p, q, r, deep = r) {
       const y = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], n = norm3([y[0], y[1], y[2]]);
       const x = norm3(Math.abs(n[1]) > .95 ? [0, -n[2], n[1]] : [n[2], 0, -n[0]]);
       const z = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]];
       const e = o.matrix.elements;
       e[0] = x[0] * r; e[1] = x[1] * r; e[2] = x[2] * r; e[3] = 0;
       e[4] = y[0]; e[5] = y[1]; e[6] = y[2]; e[7] = 0;
-      e[8] = z[0] * r; e[9] = z[1] * r; e[10] = z[2] * r; e[11] = 0;
+      e[8] = z[0] * deep; e[9] = z[1] * deep; e[10] = z[2] * deep; e[11] = 0;
       e[12] = p[0]; e[13] = p[1]; e[14] = p[2]; e[15] = 1;
       o.matrixWorldNeedsUpdate = true; o.visible = true;
     }
     const rod = prop(".36,.22,.1"), thread = prop(".85,.87,.82"), bob = prop(".95,.2,.08"), catchFish = prop(".55,.66,.72"),
       broom = prop(".42,.27,.13"), bristles = prop(".74,.58,.24"),
-      stored = prop(".55,.66,.72"), hung = prop(".55,.66,.72");
-    const props = [rod, thread, bob, catchFish, broom, bristles, stored, hung];
+      stored = prop(".55,.66,.72"), hung = prop(".55,.66,.72"),
+      cup = prop(".82,.86,.88", 9), tea = prop(".33,.2,.04", 9), cover = prop(".36,.05,.07", 4), page = prop(".93,.88,.74", 4),
+      flute = prop(".52,.34,.12", 7), can = prop(".16,.34,.33", 8), spout = prop(".16,.34,.33"), mallet = prop(".34,.18,.08"), malletHead = prop(".5,.12,.06", 7),
+      drops = Array.from({ length: 6 }, () => prop(".62,.8,.95", 4));
+    const props = [rod, thread, bob, catchFish, broom, bristles, stored, hung, cup, tea, cover, page, flute, can, spout, mallet, malletHead, ...drops];
 
     // ---- turning single joints, so head, arms and back can act on any clip
     const bone = n => joint(n);
@@ -601,8 +651,9 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     function gestures(dt) {
       for (const o of props) o.visible = false;
       glance(dt);
-      const t = st.clock, job = st.mode === "act" || st.mode === "seat" ? st.act : null;
-      const w = job ? ease(Math.min(st.t, st.actFor - st.t) / .9) : 0;
+      const t = st.clock, sat = st.mode === "bench" && st.benchJob && sitDown ? st.t - .8 - sitDown.duration : -1;
+      const job = st.mode === "act" || st.mode === "seat" ? st.act : sat > 0 && st.sitFor > sat ? st.benchJob : st.mode === "stroll" && st.job && st.job.on ? st.job.id : null;
+      const w = !job ? 0 : sat > 0 ? ease(Math.min(sat, st.sitFor - sat) / .9) : st.mode === "stroll" ? ease(Math.min(st.job.t, st.job.dur - st.job.t) / .6) : ease(Math.min(st.t, st.actFor - st.t) / .9);
       const ahead = (r, f) => [st.x + Math.sin(st.yaw) * f - Math.cos(st.yaw) * r, st.y, st.z + Math.cos(st.yaw) * f + Math.sin(st.yaw) * r];
       const still = st.mode === "stroll" && st.v < .05;
       // weight shifting from foot to foot, breathing
@@ -615,7 +666,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         aim(SPINE, CHEST, [0, .45, .9], w); headDown = -.3 * w;
         arm(0, [.1, -.75, .65], [-.1, -.8, .6], w);
         arm(1, [.1, -.75, .65], [-.3, -.75, .6], w);
-        if (st.t > st.actFor * .5) st.inBucket = true;
+        if (st.t > st.actFor * .5) { if (!st.inBucket) st.fish++; st.inBucket = true; }
         else if (w > .3) { const h = hand(0); lay(catchFish, h, [h[0], h[1] - .22, h[2]], .035); }
       } else if (job === "smell") {
         aim(SPINE, CHEST, [0, .5, .86], w); headDown = -.35 * w;
@@ -672,6 +723,74 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         if (st.t < st.actFor * .6) { const h = hand(0); lay(catchFish, h, [h[0], h[1] - .25, h[2]], .04); }
         else st.hung = true;
       }
+      if (job === "tea") {
+        const sip = Math.pow(Math.max(0, Math.sin(t * 1.15)), 4);
+        arm(0, [.15, -.85, .5], [-.35, -.05 + sip * .75, .9 - sip * .45], w);
+        arm(1, [.15, -.85, .45], [-.3, -.25, .9], w);
+        headDown = (-.12 + .22 * sip) * w;
+        if (w > .5) { const h = hand(0); h[1] += .015; lay(cup, h, [h[0], h[1] + .085, h[2]], .042); lay(tea, [h[0], h[1] + .083, h[2]], [h[0], h[1] + .088, h[2]], .036); }
+      } else if (job === "read") {
+        const turn = Math.pow(Math.max(0, Math.sin(t * .75)), 24);
+        arm(0, [.2, -.75, .6], [-.55 - turn * .25, .2, .8], w);
+        arm(1, [.2, -.75, .6], [-.5, .15, .85], w);
+        headDown = -.34 * w;
+        if (w > .5) {
+          const r = hand(0), l = hand(1), m = [(r[0] + l[0]) / 2, (r[1] + l[1]) / 2 + .02, (r[2] + l[2]) / 2];
+          const up = [-Math.sin(st.yaw) * .06, .11, -Math.cos(st.yaw) * .06];
+          const over = d => [m[0] + up[0] * d + Math.sin(st.yaw) * .001, m[1] + up[1] * d, m[2] + up[2] * d + Math.cos(st.yaw) * .001];
+          lay(cover, over(-.5), over(.5), .12, .014);
+          const q = [-Math.sin(st.yaw) * .012, .006, -Math.cos(st.yaw) * .012], top = over(.45), foot = over(-.45);
+          lay(page, [foot[0] + q[0], foot[1] + q[1], foot[2] + q[2]], [top[0] + q[0], top[1] + q[1], top[2] + q[2]], .108, .012);
+        }
+      } else if (job === "flute") {
+        const sway = Math.sin(t * 1.3);
+        arm(0, [.45, -.6, .55], [-.6, .72 + .03 * sway, .5], w);
+        arm(1, [.35, -.45, .7], [-.95, .55 - .03 * sway, .2], w);
+        headDown = (-.05 + .05 * sway) * w;
+        if (w > .5) {
+          const r = hand(0), l = hand(1), d = norm3([r[0] - l[0], r[1] - l[1], r[2] - l[2]]);
+          lay(flute, [l[0] - d[0] * .14, l[1] - d[1] * .14 + .03, l[2] - d[2] * .14], [r[0] + d[0] * .09, r[1] + d[1] * .09 + .03, r[2] + d[2] * .09], .013);
+          if (t > st.noteAt) { st.noteAt = t + [.35, .5, .5, .75, 1.1][Math.random() * 5 | 0]; voice("flute", st.x); }
+        }
+      } else if (job === "water") {
+        aim(SPINE, CHEST, [0, .8, .6], w); headDown = -.3 * w;
+        arm(0, [.2, -.6, .75], [-.15, -.2, .97], w);
+        if (w > .5) {
+          const h = hand(0), f = [Math.sin(st.yaw), Math.cos(st.yaw)];
+          const body = [h[0] + f[0] * .03, h[1] - .14, h[2] + f[1] * .03], lip = [h[0] + f[0] * .27, h[1] - .08, h[2] + f[1] * .27];
+          lay(can, body, [body[0], body[1] + .12, body[2]], .065);
+          lay(spout, [body[0] + f[0] * .05, body[1] + .05, body[2] + f[1] * .05], lip, .012);
+          drops.forEach((o, i) => {
+            const u = (t * 1.7 + i / drops.length) % 1;
+            const q = [lip[0] + f[0] * u * .12 + Math.sin(i * 2.4) * .02 * u, lip[1] - u * u * .42, lip[2] + f[1] * u * .12 + Math.cos(i * 2.4) * .02 * u];
+            lay(o, q, [q[0], q[1] - .028, q[2]], .006);
+          });
+        }
+      } else if (job === "bell") {
+        const beat = (t % 1.7) / 1.7, hit = beat < .5 ? Math.sin(beat / .5 * Math.PI) : 0;
+        arm(0, [.25, -.35 + hit * .2, .9], [-.1, .65 - hit * .7, .75], w);
+        headDown = .05 * w;
+        if (w > .5) {
+          const h = hand(0), f = [Math.sin(st.yaw), Math.cos(st.yaw)];
+          const tip = [h[0] + f[0] * (.16 + hit * .08), h[1] + .14 - hit * .14, h[2] + f[1] * (.16 + hit * .08)];
+          lay(mallet, h, tip, .011); lay(malletHead, tip, [tip[0] + f[0] * .06, tip[1], tip[2] + f[1] * .06], .03);
+        }
+        if (beat > .22 && beat < .5 && !st.struck && w > .6) { st.struck = true; voice("bell", st.x); }
+        if (beat > .6) st.struck = false;
+      } else if (job === "exercise") {
+        const n = (st.job.t / 3.2 | 0) % 3, s = Math.sin(st.job.t * Math.PI * 1.25);
+        if (n === 0) { const u = .5 - .5 * Math.cos(st.job.t * Math.PI * 1.25); for (const i of [0, 1]) arm(i, [.75 - u * .5, -.65 + u * 1.6, .05], [.55 - u * .5, -.75 + u * 1.75, .05], w); }
+        else if (n === 1) { aim(SPINE, CHEST, [s * .5, .87, 0], w); arm(0, [.2, .98, 0], [-.1, 1, 0], w * Math.max(0, -s)); arm(1, [.2, .98, 0], [-.1, 1, 0], w * Math.max(0, s)); }
+        else { aim(SPINE, CHEST, [0, .72 + .28 * Math.abs(s), s > 0 ? s * .7 : s * .3], w); for (const i of [0, 1]) arm(i, [.25, -.2 + .9 * s, .9], [.05, -.25 + .95 * s, .9], w); }
+      } else if (job === "pet" || job === "treat") {
+        const stroke = Math.sin(t * 7);
+        aim(SPINE, CHEST, [0, .42, .9], w); headDown = -.25 * w;
+        arm(0, [.12, -.86, .48], [0, -.9, .4 + (job === "pet" ? stroke * .25 : 0)], w);
+        arm(1, [.1, -.9, .4], [-.2, -.85, .45], w);
+      } else if (job === "fetch" && st.job.phase !== "wait") {
+        const u = st.job.phase === "throw" ? st.job.t : 9, back = u < .55 ? ease(u / .55) : 1 - ease((u - .55) / .3);
+        arm(0, [.35, .25 + back * .35, -.1 - back * .7 + (u > .55 ? ease((u - .55) / .3) * 1.1 : 0)], [.1, .8, .6 - back * 1.1], w);
+      }
       // morning stretch
       if (st.stretch > 0) {
         st.stretch -= dt;
@@ -685,6 +804,12 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         st.wave -= dt;
         const u = ease(Math.min(st.wave, 2.6 - st.wave) / .5);
         arm(0, [.85, .25, .15], [Math.sin(t * 9) * .45, 1, .1], u);
+      }
+      if (st.react > 0) {
+        st.react -= dt;
+        const u = ease(Math.min(st.react, 1.3 - st.react) / .3);
+        if (st.yes) headDown -= .3 * u * Math.abs(Math.sin(st.react * 8));
+        else st.headYaw = .5 * u * Math.sin(st.react * 11);
       }
       nod(NECK, st.headYaw * .4, st.headPitch * .4 + headDown * .5);
       nod(HEAD, st.headYaw * .6, st.headPitch * .6 + headDown * .5);
@@ -791,7 +916,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       }
       st.ls = at;
       const left = path.total - st.ls, home = Math.hypot(st.trip.goal[0] - B.x, st.trip.goal[1] - B.z);
-      if (!st.hurry && foul()) { // caught by the weather: row straight back
+      if (!st.hurry && (foul() || st.recall)) { // caught by the weather: row straight back
         st.hurry = true;
         const plan = api.water.tour([B.x, B.z], st.trip.goal, Math.random, true);
         if (plan) { st.route = makePath(plan.points.map(([x, z]) => [x, z, 0])); st.rests = []; st.rest = 0; st.glide = 0; st.ls = 0; st.best = 0; return; }
@@ -836,15 +961,15 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     }
     function chooseErrand() {
       const e = env(), night = e.night > .5, dusk = e.dusk > .4;
-      const open = errands.filter(o => o.id !== st.last && (!night || o.night) && (o.id !== "sunset" || dusk || night) &&
-        (e.winter < .5 || (o.id !== "fishing" && o.id !== "flowers1" && o.id !== "flowers2")));
+      const open = errands.filter(o => o.id !== st.last && o.free !== false && (!night || o.night) && (o.id !== "sunset" || dusk || night) &&
+        (e.winter < .5 || (o.id !== "fishing" && o.id !== "flowers1" && o.id !== "flowers2" && o.id !== "water" && o.id !== "water2")));
       if (dusk && st.last !== "sunset" && Math.random() < .6) return errands.find(o => o.id === "sunset");
       const fishing = open.find(o => o.id === "fishing");
       if (fishing && Math.random() < .3) return fishing;
       return open[Math.random() * open.length | 0];
     }
     function begin(act, dur) {
-      st.mode = "act"; st.t = 0; st.v = 0; st.act = act; st.actFor = dur; st.tossed = false;
+      st.rush = false; st.mode = "act"; st.t = 0; st.v = 0; st.act = act; st.actFor = dur; st.tossed = false;
       if (act === "rest") st.mode = "seat";
       if (act === "fish") { st.mode = "seat"; st.bite = dur - rnd(7, 12); st.caught = Math.random() < .65; st.hung = st.inBucket = false; }
     }
@@ -852,7 +977,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     function strollStep(dt) {
       if (st.clock > st.paceClock) { st.paceClock = st.clock + rnd(3, 9); st.paceT = rnd(.78, 1.16); }
       st.pace = smooth(st.pace, st.paceT, 1 - Math.exp(-dt * .8));
-      let target = nominal * st.pace;
+      let target = nominal * st.pace * (st.rush ? 1.8 : 1);
       const wet = foul();
       if (wet && !st.pending) { // make for the roof and wait it out
         const d = SHELTER - st.s;
@@ -892,16 +1017,20 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       const due = st.pending;
       if (due && st.pause <= 0) {
         const js = main.cum[due.junction];
-        if (Math.abs(js - st.s) < .09 || (due.junction === main.pts.length - 1 && st.s >= main.total - 1e-3)) {
+        if (Math.abs(js - st.s) < .09 || (js - st.prevS) * (js - st.s) < 0 || (due.junction === main.pts.length - 1 && st.s >= main.total - 1e-3)) {
+          if (due.bench) { st.s = js; st.pending = null; st.rush = false; st.mode = "bench"; st.benchJob = due.bench; st.t = 0; st.v = 0; st.gesture = null; st.stop = null; st.pause = 0; st.sitFor = rnd(20, 32); st.sitT = 0; return; }
+          if (due.lanterns) { st.pending = null; st.rush = false; st.job = { id: "lit", t: 0, dur: 2.5, on: true }; return; }
+          st.skipAfter = false;
           st.trip = due; st.pending = null; st.mode = due.act ? "goOut" : "toBoat"; st.ls = 0; st.stop = null; st.gesture = null;
           return;
         }
       }
       // at the end of the path there is a seat under the blossom
       if (!wet && !st.pending && st.clock > st.benchAt && st.s >= main.total - .02 && env().winter < .5) {
-        st.mode = "bench"; st.t = 0; st.v = 0; st.gesture = null; st.stop = null; st.pause = 0; st.sitFor = rnd(18, 55); st.sitT = 0;
+        st.mode = "bench"; st.benchJob = null; st.t = 0; st.v = 0; st.gesture = null; st.stop = null; st.pause = 0; st.sitFor = rnd(18, 55); st.sitT = 0;
         return;
       }
+      st.prevS = st.s;
       st.v = smooth(st.v, target, 1 - Math.exp(-dt * 3.2));
       if (st.v < 1e-3 && st.pause <= 0) st.v = 0;
       st.s += st.dir * st.v * dt;
@@ -931,7 +1060,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     // walk along a path (forward or back), easing in and to a stop at the end
     function walkPath(path, forward, dt) {
       const left = path.total - st.ls;
-      const target = left > .02 ? nominal * Math.min(1, Math.max(.22, left / .7)) : 0;
+      const target = left > .02 ? nominal * (st.rush ? 1.8 : 1) * Math.min(1, Math.max(.22, left / .7)) : 0;
       st.v = smooth(st.v, target, 1 - Math.exp(-dt * 3.2));
       st.ls = Math.min(path.total, st.ls + st.v * dt);
       path.at(forward ? st.ls : path.total - st.ls, P0);
@@ -942,20 +1071,190 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       return left <= .02 && st.v < .05;
     }
 
+    // ---- orders: what the visitor is asked to do, one at a time, up to three waiting
+    const AT = { fish: "fishing", feed: "feed", sweep: "sweep", mend: "net", pavilion: "pavilion", sunset: "sunset", bell: "bell", sleep: "door" };
+    const NEAR = { smell: ["flowers1", "flowers2"], water: ["water", "water2"] };
+    const BENCH = ["bench", "tea", "read", "flute"];
+    const dog = () => api.dog;
+    const nearest = ids => errands.filter(o => ids.includes(o.id)).sort((a2, b) => Math.abs(main.cum[a2.junction] - st.s) - Math.abs(main.cum[b.junction] - st.s))[0];
+    const afloat = () => ["board", "sit", "pushOff", "unship", "row", "backIn", "tour", "spin", "ship", "stand", "alight"].includes(st.mode);
+    const asleep = () => st.mode === "act" && st.act === "sleep" && st.t > 1.5;
+    function refuse(id) {
+      const e = env(), night = e.night > .5;
+      if (foul() && !["wave", "sleep", "pet", "treat"].includes(id)) return "Not in this weather.";
+      if (e.winter > .5 && ["fish", "boatFront", "boatBack", "smell", "water"].includes(id)) return "Too cold for that in winter.";
+      if (night && ["boatFront", "boatBack", "sweep", "smell", "water", "mend", "read", "fetch"].includes(id)) return "It is too dark for that.";
+      if (id === "lanterns" && e.night < .3 && e.dusk < .3) return "It is still light out. Try after dusk.";
+      if ((id === "pet" || id === "treat" || id === "fetch") && !dog()) return "Roro is not here yet.";
+      if ((id === "boatFront" || id === "boatBack") && !trips.some(t => t.boat === (id === "boatFront" ? 0 : 1))) return "That boat is not ready.";
+      return null;
+    }
+    function order(id) {
+      const why = refuse(id) || (st.orders.length >= 3 ? "Three things are already waiting." : null);
+      st.react = 1.3; st.yes = !why;
+      if (!why) st.orders.push(id);
+      return why;
+    }
+    function interrupt() {
+      st.pending = null; st.boatNext = false; st.job = null;
+      const D = sitDown ? sitDown.duration : 1;
+      switch (st.mode) {
+        case "stroll": st.pause = 0; st.stop = null; break;
+        case "act": st.queue = []; st.skipAfter = true; st.actFor = Math.min(st.actFor, st.t + .9); break;
+        case "seat": st.queue = []; st.skipAfter = true; st.actFor = Math.min(st.actFor, st.t); break;
+        case "leg": st.queue = []; st.skipAfter = true; break;
+        case "goOut": st.ls = st.trip.land.total - st.ls; st.mode = "goBack"; st.skipAfter = true; break;
+        case "toBoat": st.ls = st.trip.land.total - st.ls; st.mode = "fromBoat"; break;
+        case "bench": st.sitFor = Math.min(st.sitFor, Math.max(0, st.t - .8 - D)); break;
+        case "goBack": case "fromBoat": break;
+        default: st.recall = true; // out on the water: row home
+      }
+    }
+    function cancel(i = -1) {
+      if (i >= 0) { st.orders.splice(i, 1); return; }
+      if (!st.order) return;
+      const p = dog();
+      if (p && st.job && ["pet", "treat", "fetch"].includes(st.job.id)) { const d = p.state; d.hold = false; d.order = null; d.carry = false; p.ball.visible = p.biscuit.visible = false; p.set("stand", 1); }
+      if (st.order === "lanterns" && lamps) lamps.restore();
+      st.order = null; st.rush = false; interrupt(); st.errandAt = st.clock + rnd(10, 20);
+    }
+    function start(id) {
+      st.pause = 0; st.stop = null; st.gesture = null; st.pending = null;
+      if (AT[id]) st.pending = errands.find(o => o.id === AT[id]) || null;
+      else if (NEAR[id]) st.pending = nearest(NEAR[id]) || null;
+      else if (BENCH.includes(id)) st.pending = { junction: main.pts.length - 1, bench: id };
+      else if (id === "boatFront" || id === "boatBack") st.pending = trips.find(t => t.boat === (id === "boatFront" ? 0 : 1)) || null;
+      else if (id === "lanterns") { if (lamps) lamps.dim(); st.pending = { junction: st.s < main.cum[22] ? 32 : 8, lanterns: true }; }
+      else if (id === "wave") { st.wave = 2.6; st.job = { id, t: 0, dur: 2.8, on: true }; }
+      else if (id === "exercise") st.job = { id, t: 0, dur: 9.6, on: true };
+      else st.job = { id, t: 0, dur: id === "fetch" ? 40 : id === "pet" ? 4.5 : 3, on: false, wait: 0, phase: "call" };
+      st.rush = !!st.pending && id !== "lanterns";
+      // a second trip to where he already stands
+      if (st.pending && !st.pending.bench && !st.pending.lanterns && Math.abs(main.cum[st.pending.junction] - st.s) < .1) st.prevS = st.s;
+    }
+    // the things done on the spot, some of them with Roro
+    function jobStep(dt) {
+      const j = st.job, d = dog() && dog().state, p = dog();
+      st.v = smooth(st.v, 0, 1 - Math.exp(-dt * 6));
+      const turn = (x, z) => { st.yaw += wrapAngle(Math.atan2(x - st.x, z - st.z) - st.yaw) * (1 - Math.exp(-dt * 4)); };
+      if (j.id === "pet" || j.id === "treat") {
+        turn(d.x, d.z);
+        if (j.phase === "call") { d.order = j.id; d.hold = true; p.go(p.beside(.45), 1.9, () => p.set("stand", 30), "coming to you"); j.phase = "wait"; }
+        if (!j.on) {
+          j.wait += dt;
+          if ((d.act !== "move" && p.nearMan() < 1) || j.wait > 45) { j.on = true; j.t = 0; p.set(j.id === "treat" ? "sit" : "wag", 12, j.id === "treat" ? "waiting for his biscuit" : "being petted"); }
+          return;
+        }
+        p.face(st.x, st.z, dt);
+        if (j.id === "pet") d.petted = .2;
+        else {
+          const at = j.t < 1.6 ? [st.x + Math.sin(st.yaw) * .35, st.y + .5, st.z + Math.cos(st.yaw) * .35] : p.mouth();
+          p.biscuit.visible = j.t < 2.3; p.biscuit.position.set(at[0], at[1], at[2]);
+          if (j.t > 2.3) d.petted = .2;
+        }
+        j.t += dt;
+        if (j.t >= j.dur) { st.job = null; d.hold = false; d.order = null; p.biscuit.visible = false; d.fun = Math.min(100, d.fun + 25); p.set("wag", 3, "very pleased"); }
+        return;
+      }
+      if (j.id === "fetch") {
+        if (j.phase === "call") {
+          d.order = "fetch"; d.hold = true;
+          const ahead = main.total - st.s > 3.5 ? 1 : -1;
+          j.to = { spur: null, s: clamp(st.s + ahead * 3.4, 0, main.total) };
+          p.go(p.beside(.45), 1.9, () => p.set("sit", 30), "ready to play"); j.phase = "wait";
+        }
+        const aimAt = p.posOf(j.to), next = main.at(Math.min(main.total, st.s + (j.to.s > st.s ? .5 : -.5)), {});
+        if (j.phase === "wait") {
+          turn(next.x, next.z); j.wait += dt;
+          if ((d.act !== "move" && p.nearMan() < 1) || j.wait > 45) { j.phase = "throw"; j.on = true; j.t = 0; }
+          return;
+        }
+        turn(j.phase === "throw" ? next.x : d.x, j.phase === "throw" ? next.z : d.z);
+        j.wait += dt;
+        if (j.phase === "throw") {
+          j.t += dt;
+          const u = clamp((j.t - .65) / 1.1, 0, 1), y1 = aimAt[2] ?? groundAt(aimAt[0], aimAt[1]);
+          p.ball.visible = true;
+          if (u <= 0) { const h = hand(0); p.ball.position.set(h[0], h[1], h[2]); }
+          else p.ball.position.set(smooth(st.x, aimAt[0], u), smooth(st.y + 1, y1 + .045, u) + Math.sin(u * Math.PI) * .9, smooth(st.z, aimAt[1], u));
+          if (j.t > 1) j.on = false;
+          if (j.t > 1.15 && !j.ran) { j.ran = true; j.phase = "fly"; j.t = 1.15; p.go(j.to, 2.3, () => { d.carry = true; j.phase = "back"; p.go(p.beside(.45), 1.7, () => { d.carry = false; j.phase = "done"; p.set("wag", 5, "brought it back!"); }, "bringing it back"); }, "after the ball!"); }
+          return;
+        }
+        if (j.phase === "fly") {
+          j.t += dt;
+          const u = clamp((j.t - .65) / 1.1, 0, 1), y1 = aimAt[2] ?? groundAt(aimAt[0], aimAt[1]);
+          p.ball.position.set(smooth(st.x, aimAt[0], u), smooth(st.y + 1, y1 + .045, u) + Math.sin(u * Math.PI) * .9, smooth(st.z, aimAt[1], u));
+        }
+        if (d.carry) { const m = p.mouth(); p.ball.position.set(m[0], m[1], m[2]); }
+        if (j.phase === "done" || j.wait > 70) {
+          st.job = null; d.hold = false; d.order = null; d.carry = false; d.fun = Math.min(100, d.fun + 30);
+          if (j.phase === "done") p.ball.position.set(d.x + Math.sin(d.yaw) * .3, d.y + .045, d.z + Math.cos(d.yaw) * .3); else p.ball.visible = false;
+          st.ballFor = 5;
+        }
+        return;
+      }
+      if (j.id === "wave") turn(st.x, st.z + 20);
+      j.t += dt;
+      if (j.t >= j.dur) { if (j.id === "lit" && lamps) lamps.restore(); st.job = null; }
+    }
+    function obey() {
+      if (st.order && st.mode === "stroll" && !st.pending && !st.trip && !st.job && !st.boatNext) {
+        st.order = null; st.rush = false; st.recall = false; st.errandAt = st.clock + rnd(14, 30);
+      }
+      if (st.order && foul() && !["wave", "sleep", "pet", "treat"].includes(st.order)) { if (st.order === "lanterns" && lamps) lamps.restore(); st.order = null; st.rush = false; st.pending = null; }
+      if (st.order === "sleep" && st.orders.length && asleep()) st.actFor = Math.min(st.actFor, st.t + .5);
+      // nothing to wait for while he is only pottering about
+      if (!st.order && st.orders.length) {
+        if (st.mode === "stroll" && !st.trip && !st.job) { st.order = st.orders.shift(); if (!refuse(st.order)) start(st.order); }
+        else interrupt();
+      }
+    }
+    // for Roro and the on-screen panel
+    function where() {
+      const t = st.trip;
+      if (!t) return { spur: null, s: st.s };
+      const spur = t.act ? t.id : "boat" + t.boat, line = api.nav && api.nav.spurs[spur];
+      if (!line) return { spur: null, s: st.s };
+      const along = st.mode === "goOut" || st.mode === "toBoat" ? st.ls : st.mode === "goBack" || st.mode === "fromBoat" ? t.land.total - st.ls : t.land.total;
+      return { spur, s: Math.max(0, Math.min(line.path.total, along)) };
+    }
+    const DOING = { fish: "Fishing", stow: "Putting the catch in the bucket", hang: "Hanging the fish to dry", feed: "Feeding the koi", sweep: "Sweeping", smell: "Smelling the flowers", mend: "Mending the net", look: "Taking in the view", rest: "Resting", water: "Watering the flowers", bell: "Ringing the bell", sleep: "Sleeping indoors", bench: "Sitting on the bench", tea: "Drinking tea", read: "Reading", flute: "Playing the flute", wave: "Waving", exercise: "Exercising", pet: "Petting Roro", treat: "Giving Roro a biscuit", fetch: "Playing fetch with Roro", lit: "Admiring the lanterns", lanterns: "Lighting the lanterns" };
+    const WAY = { fish: "the fishing dock", feed: "the front landing", sweep: "the courtyard", smell: "the flowers", water: "the flowers", mend: "the net rack", pavilion: "the pavilion", sunset: "the bridge", bell: "the bell", sleep: "bed", bench: "the garden bench", tea: "the garden bench", read: "the garden bench", flute: "the garden bench", boatFront: "the front boat", boatBack: "the back boat", pet: "Roro", treat: "Roro", fetch: "Roro" };
+    function status() {
+      const m = st.mode;
+      if (afloat()) return st.recall ? "Rowing home" : "Out rowing";
+      if (st.job) return st.job.on || st.job.id === "fetch" && st.job.phase !== "wait" ? DOING[st.job.id] : "Waiting for Roro";
+      if (m === "act" || m === "seat") return DOING[st.act] || "Busy";
+      if (m === "bench") return DOING[st.benchJob || "bench"];
+      if (st.order) return st.order === "lanterns" ? DOING.lanterns : (m === "goOut" || m === "toBoat" || st.pending) && WAY[st.order] ? "Walking to " + WAY[st.order] : "Finishing up";
+      return m === "goOut" || m === "toBoat" ? "Off to do something" : "Strolling";
+    }
+    const man = {
+      state: st, order, cancel, refuse, status, where, asleep,
+      busy: () => !!st.job || st.mode === "act" || st.mode === "seat" || st.mode === "bench",
+      away: () => afloat() || asleep(),
+      // in a boat he is wherever the boat is, not where he left the shore
+      chest: () => { const B = st.trip && st.trip.B; return B && B.rider === st && afloat() ? [B.x, .8, B.z] : [st.x, st.y + spec.height * .62, st.z]; },
+    };
+
     function update(dt) {
       dt = Math.min(dt, .1);
       st.clock += dt;
+      obey();
+      if (st.job && st.job.id !== "fetch" && dog()) dog().ball.visible = false;
+      if (st.ballFor > 0 && (st.ballFor -= dt) <= 0 && dog()) dog().ball.visible = false;
       for (const B of api.boats) if (B.rider !== st) stepBoat(B, dt);
       if (foul()) st.pending = null;
-      else if (!st.pending && !st.trip && st.mode !== "bench" && trips.length && st.clock > st.tripAt && env().winter < .5 && env().night < .5) st.pending = trips[Math.floor(Math.random() * trips.length)];
-      if (!foul() && !st.pending && !st.trip && st.mode === "stroll" && st.clock > st.errandAt) st.pending = chooseErrand() || null;
+      else if (!st.order && !st.orders.length && !st.job && !st.pending && !st.trip && st.mode !== "bench" && trips.length && st.clock > st.tripAt && env().winter < .5 && env().night < .5) st.pending = trips[Math.floor(Math.random() * trips.length)];
+      if (!foul() && !st.order && !st.orders.length && !st.job && !st.pending && !st.trip && st.mode === "stroll" && st.clock > st.errandAt) st.pending = chooseErrand() || null;
       if (env().dawn > .4 && st.mode === "stroll" && st.v < .05 && st.clock > st.stretchAt) { st.stretch = 3.5; st.stretchAt = st.clock + rnd(18, 40); }
 
       const trip = st.trip, B = trip && trip.B;
       let place = "world", sy = 0, sz = 0, pose2 = "walk";
       st.t += dt;
       switch (st.mode) {
-        case "stroll": strollStep(dt); break;
+        case "stroll": if (st.job) jobStep(dt); else strollStep(dt); break;
         case "bench": { // turn to the water, sit a while, stand and move on
           pose2 = "sit";
           const D = sitDown.duration;
@@ -967,6 +1266,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         }
         case "goOut":
           if (foul()) { st.ls = trip.land.total - st.ls; st.mode = "goBack"; break; }
+          if (st.order === "lanterns" && lamps) lamps.near(st.x, st.z);
           if (walkPath(trip.land, true, dt)) { st.face = trip.face; st.queue = []; st.home = null; begin(trip.act, rnd(trip.dur[0], trip.dur[1])); }
           break;
         case "act": {
@@ -982,7 +1282,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           if (foul() && st.t < st.actFor - D) st.t = st.actFor - D;
           st.sitT = Math.max(0, Math.min(D, st.t, st.actFor + D - st.t));
           if (st.t >= st.actFor + D) {
-            if (st.act === "fish" && !foul()) st.queue = afterFishing();
+            if (st.act === "fish" && !foul() && !st.skipAfter) st.queue = afterFishing();
             next();
           }
           break;
@@ -996,10 +1296,10 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           break;
         case "goBack":
           if (walkPath(trip.land, false, dt)) {
-            st.mode = "stroll"; st.s = main.cum[trip.junction]; st.trip = null; st.act = null; st.last = trip.id;
+            st.mode = "stroll"; st.s = main.cum[trip.junction]; st.prevS = st.s; st.trip = null; st.act = null; st.last = trip.id;
             st.dir = Math.random() < .5 ? -1 : 1; st.done.add(trip.junction + ":" + st.dir);
             st.errandAt = st.clock + rnd(12, 45);
-            if (st.boatNext) { st.boatNext = false; if (!foul()) st.pending = back; } st.idleAt = st.clock + rnd(4, 15); st.turnAt = st.clock + rnd(20, 70);
+            if (st.boatNext) { st.boatNext = false; if (!foul() && !st.orders.length) st.pending = trips.find(t => t.boat === 1) || null; } st.idleAt = st.clock + rnd(4, 15); st.turnAt = st.clock + rnd(20, 70);
           }
           break;
         case "toBoat":
@@ -1118,7 +1418,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         case "fromBoat":
           if (walkPath(trip.land, false, dt)) {
             // back on the garden route, heading up to the house
-            st.mode = "stroll"; st.s = main.cum[trip.junction]; st.dir = -1; st.trip = null;
+            st.mode = "stroll"; st.s = main.cum[trip.junction]; st.dir = -1; st.trip = null; st.recall = false; st.prevS = st.s;
             st.dir = Math.random() < .5 ? -1 : 1; st.done.add(trip.junction + ":" + st.dir); st.tripAt = st.clock + rnd(90, 240);
             st.idleAt = st.clock + rnd(4, 15); st.turnAt = st.clock + rnd(20, 70);
           }
@@ -1194,8 +1494,10 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       }
       if (B && (st.mode === "unship" || st.mode === "row" || st.mode === "tour" || st.mode === "spin" || st.mode === "backIn" || (st.mode === "ship" && st.t < 1.45)))
         rowOars(B, st.mode === "unship" || st.mode === "ship" ? st.rowW : 1, (st.rowT / ROW_D % 1 + 1) % 1);
-      const onLand = place === "world";
-      shadow.visible = onLand;
+      if (st.order === "lanterns" && lamps) lamps.near(st.x, st.z);
+      const onLand = place === "world", indoors = asleep() && st.actFor - st.t > .6;
+      mesh.visible = !indoors; if (indoors) lantern.visible = false;
+      shadow.visible = onLand && !indoors;
       if (onLand) {
         shadow.position.set(st.x, st.y + .012, st.z);
         shadow.scale.set(spec.height * .26, 1, spec.height * .26);
@@ -1219,6 +1521,15 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (st.mode === "stroll") halt(3, [st.x + rnd(-1, 1), st.z + 12], null);
       st.wave = 2.6;
     }
+    const spurs = {};
+    for (const o of errands) spurs[o.id] = { junction: o.junction, path: o.land };
+    for (const t of trips) spurs["boat" + t.boat] = { junction: t.junction, path: t.land };
+    if (spurs.fishing) { // Roro stops short of the bench rather than climbing it
+      const o = errands.find(e => e.id === "fishing"), pts = [spec.route[o.junction], ...o.path.slice(0, -2)];
+      spurs.fishing = { junction: o.junction, path: makePath(pts) };
+    }
+    api.nav = isleNav(main, spurs, makePath);
+    api.man = man;
     return { mesh, update, state: st, trips, errands, poke };
   }
 
@@ -1236,10 +1547,13 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       boats.forEach((bt, i) => api.boats.push(makeBoat(bt, i, oarGeo)));
     }
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
+    api.dog = createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, vertexShader: VS, makePath, contactShadow, groundAt, nav: api.nav, man: api.man, env, ripple,
+      sound: (kind, x) => voice(kind, x), fliers, birds });
     const trail = wake && wakeBox && createWake(wake, wakeBox);
     let scareAt = 0;
     api.update = dt => {
       for (const v of api.visitors) v.update(dt);
+      if (api.dog) api.dog.update(Math.min(dt, .1));
       if (trail) trail(api.boats, Math.min(dt, .1));
       if (scare && (scareAt -= dt) <= 0) { // fish dart away from a moving hull
         scareAt = .5;
