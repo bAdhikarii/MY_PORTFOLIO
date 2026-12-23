@@ -13,16 +13,18 @@
 //
 // Now and then the visitor takes one of the two dinghies out (picked at
 // random): walks down to its dock, steps in (the boat dips and rocks), sits,
-// unships the oars and rows a loop of the lake, rests on the oars, comes
-// back, spins the boat and backs it into its berth, ships the oars, climbs
+// unships the oars and rows a freshly planned tour of the lake (boating.js),
+// resting or gliding as the mood takes them, comes back, spins the boat and backs it into its berth, ships the oars, climbs
 // out and walks back up to the house. The rowing stroke is the studio's IK
 // rig baked against these boats' rowlocks (scripts/export-studio-clips.mjs);
 // each oar is drawn from the rower's hand through its rowlock, so the blades
 // enter the water on the drive (rings spread from each catch) and clear it,
 // feathered, on the recovery. The boat surges with every drive, pitches,
 // rolls and bobs on the swell, and settles lower with the rower aboard.
-function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, url = "assets/visitor.bin" }) {
-  const api = { visitors: [], boats: [], update() {} };
+function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, groundAt, boats = [], ripple = null, material = null, wake = null, wakeBox = null, scare = null, env = () => ({ rain: 0, snow: 0, winter: 0, night: 0 }), sound = null, watch = null, url = "assets/visitor.bin" }) {
+  const api = { visitors: [], boats: [], water: null, update() {} };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   if (typeof fetch !== "function" || typeof DecompressionStream === "undefined") return api;
 
   const VARY = `centroid varying vec2 vGlbUv;
@@ -273,7 +275,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       home: { x: b.x, z: b.z, yaw: b.yaw },
       x: b.x, z: b.z, yaw: b.yaw, v: 0, rider: null, M: new Float64Array(16),
       heave: 0, hv: 0, roll: 0, rv: 0, pitch: 0, pv: 0, load: 0, thrust: 0, t: i * 3.7,
-      moored: true, rowing: false,
+      moored: true, rowing: false, w: 0,
       // the rower's left oar works the lock on the boat's -x side (rower faces the stern)
       locks: [[-.49 * u, .61 * u, .22 * u], [.49 * u, .61 * u, .22 * u]],
       shipped: [[-.2, .29, -.86], [.2, .29, -.86]],
@@ -292,6 +294,11 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
   function stepBoat(B, dt) {
     B.t += dt;
     const t = B.t;
+    for (const o of api.boats) {
+      if (o === B || Math.abs(o.v) < .1) continue;
+      const near = 1 - Math.hypot(o.x - B.x, o.z - B.z) / 7;
+      if (near > 0) { const push = near * Math.abs(o.v) * dt; B.rv += .5 * push * Math.sin(t * 4.7); B.hv += .25 * push * Math.sin(t * 6.1); }
+    }
     const heaveT = -.024 * B.load + .005 * Math.sin(t * 1.31) + .003 * Math.sin(t * 2.17 + 1);
     B.hv += (-30 * (B.heave - heaveT) - 3.4 * B.hv) * dt; B.heave += B.hv * dt;
     const rollT = .011 * Math.sin(t * .93 + .5) + .004 * Math.sin(t * 1.7);
@@ -331,6 +338,29 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     const joint = n => (head.names || []).findIndex(x => x.split(":").pop().replace(/^mixamorig/, "") === n);
     const hands = [joint("LeftHand"), joint("RightHand")];
 
+    const ARMS = ["Left", "Right"].map(s2 => ["Shoulder", "Arm", "ForeArm", "Hand"].map(n => joint(s2 + n)).filter(j => j >= 0));
+
+    // a paper lantern, carried after dark
+    const lantern = (() => {
+      const P = [], I = [], seg = 8, ring = [[0, .045], [.03, .075], [.09, .075], [.12, .045]];
+      for (const [y, r] of ring) for (let i = 0; i < seg; i++) { const a2 = i / seg * Math.PI * 2; P.push(Math.cos(a2) * r, y - .06, Math.sin(a2) * r); }
+      for (let k2 = 0; k2 < ring.length - 1; k2++) for (let i = 0; i < seg; i++) {
+        const p = k2 * seg + i, q = k2 * seg + (i + 1) % seg;
+        I.push(p, q, p + seg, q, q + seg, p + seg);
+      }
+      const g = new Geometry();
+      g.setAttribute("position", new Attribute(new Float32Array(P), 3));
+      g.setIndex(new Attribute(new Uint16Array(I), 1));
+      const m = makeMaterial();
+      m.vertexShader = `centroid varying float vH;\nvoid main(){vH=position.y;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}`;
+      m.fragmentShader = `centroid varying float vH;\nvoid main(){gl_FragColor=vec4(mix(vec3(1.35,.72,.24),vec3(.3,.14,.08),step(.045,abs(vH))),1.);}`;
+      m.side = 2;
+      const o = new Mesh(g, m);
+      o.frustumCulled = false; o.layers.set(3); o.visible = false; o.matrixAutoUpdate = false;
+      scene.add(o);
+      return o;
+    })();
+
     const main = makePath(spec.route);
     const stops = (spec.stops || []).map(st => ({ ...st, s: main.cum[st.at] }));
     const trips = (spec.trips || []).filter(t => api.boats[t.boat] && sitDown && row && hands[0] >= 0 && hands[1] >= 0).map(t => {
@@ -340,7 +370,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       const end = t.path[t.path.length - 1], nx = B.home.x - end[0], nz = B.home.z - end[1], nl = Math.hypot(nx, nz) || 1;
       const off = { x: B.home.x + nx / nl * .75, z: B.home.z + nz / nl * .75 };
       const water = [[off.x, off.z], ...t.water.slice(1)];
-      return { ...t, B, off, land: makePath([spec.route[t.junction], ...t.path]), loop: makePath(water), back: makePath(water.slice(0, t.turn + 1).reverse()) };
+      return { ...t, B, off, land: makePath([spec.route[t.junction], ...t.path]), goal: water[t.turn], channel: makePath(water.slice(0, t.turn + 1)), back: makePath(water.slice(0, t.turn + 1).reverse()) };
     });
 
     const T = new Float32Array(J * 3), Q = new Float32Array(J * 4), S = new Float32Array(J * 3);
@@ -402,9 +432,11 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     }
 
     const st = {
-      mode: "stroll", s: spec.start || 0, dir: 1, v: 0, yaw: 0, y: null, x: 0, z: 0,
+      route: null, rests: [], slip: null, effort: 1, effortT: 1, effortClock: 0, glide: 0, glideAt: 10, stuck: 0, best: 0,
+      pace: 1, paceT: 1, paceClock: 0, idleAt: rnd(6, 20), turnAt: rnd(20, 70),
+      mode: "stroll", s: rnd(0, main.total), dir: Math.random() < .5 ? -1 : 1, v: 0, yaw: 0, y: null, x: 0, z: 0,
       walkT: 0, idleT: Math.random() * 3, pause: 0, stop: null, gestureT: 0, gesture: null, done: new Set(),
-      clock: 0, tripAt: 18 + Math.random() * 14, trip: null, pending: null,
+      clock: 0, benchAt: rnd(0, 60), tripAt: rnd(15, 90), trip: null, pending: null,
       t: 0, ls: 0, rowT: 0, rowW: 0, prevP: 0, ws: 0, rest: 0, restDone: false, sitT: 0,
       from: { x: 0, y: 0, z: 0, yaw: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0 },
     };
@@ -462,38 +494,150 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     function splash(B, strength) {
       if (!ripple) return;
       for (let s2 = 0; s2 < 2; s2++) {
+        if (Math.abs(B.w) > .22 && s2 !== (B.w > 0 ? 0 : 1)) continue; // turning: the outer oar does the work
         const o = OR[s2];
         ripple(o.o[0] + o.ax[0] * OAR.blade, o.o[2] + o.ax[2] * OAR.blade, strength, s2 * .05);
       }
+      if (sound) sound("oar", B.x, strength > .2 ? 1 : .55);
     }
     // Drive force over the stroke (0..1), peaking mid-drive.
     const DRIVE = p => p > .03 && p < .37 ? Math.sin(Math.PI * (p - .03) / .34) : 0;
-    const DRAG = .85, PUSH = 2.0, ROW_D = row ? row.duration : 3.2;
+    const GLIDE = .35, DRAG = .85, PUSH = 2.0, ROW_D = row ? row.duration : 3.2;
+
+    // advance the stroke clock, splashing at the catch and finish
+    function stroke(B, dt, dir, pull) {
+      if (st.clock > st.effortClock) { st.effortClock = st.clock + rnd(4, 11); st.effortT = rnd(.82, 1.18); }
+      st.effort = smooth(st.effort, st.effortT, 1 - Math.exp(-dt * .7));
+      const p0 = (st.rowT / ROW_D % 1 + 1) % 1;
+      // not pulling: hold the hands at the recovery, blades out and feathered
+      const hold = !pull && p0 > .44 && p0 < .6;
+      if (!hold) st.rowT += dir * dt * st.effort;
+      const p = (st.rowT / ROW_D % 1 + 1) % 1;
+      for (const edge of [.04, .38]) {
+        const crossed = dir < 0 ? st.prevP > edge && p <= edge : st.prevP < edge && p >= edge;
+        if (crossed && Math.abs(st.prevP - p) < .5) splash(B, edge < .1 ? .3 : .16);
+      }
+      st.prevP = p;
+      B.thrust = hold || !pull ? 0 : DRIVE(p);
+      return p;
+    }
+    function startTour(B, trip) {
+      const plan = api.water && api.water.tour([B.x, B.z], trip.goal);
+      st.route = plan && makePath(plan.points.map(([x, z]) => [x, z, 0]));
+      st.rests = plan ? plan.rests : [];
+      st.mode = "tour"; st.hurry = false; st.ls = 0; st.rest = 0; st.glide = 0; st.glideAt = st.clock + rnd(8, 25); st.stuck = 0; st.best = 0;
+    }
+    function tourStep(B, dt) {
+      const path = st.route, end = trip => {
+        st.mode = "spin"; st.t = 0;
+        const a = trip.back.at(0, {}), b2 = trip.back.at(.5, {});
+        st.spinTo = Math.atan2(a.x - b2.x, a.z - b2.z); // face down the course we'll back along
+      };
+      if (!path) return end(st.trip);
+      // progress = nearest point of the course just ahead of the last one
+      let near = 1e9, at = st.ls;
+      for (let s2 = st.ls; s2 <= Math.min(path.total, st.ls + 2.4); s2 += .2) {
+        path.at(s2, P0);
+        const d = Math.hypot(P0.x - B.x, P0.z - B.z);
+        if (d < near) { near = d; at = s2; }
+      }
+      st.ls = at;
+      const left = path.total - st.ls, home = Math.hypot(st.trip.goal[0] - B.x, st.trip.goal[1] - B.z);
+      if (!st.hurry && foul()) { // caught by the weather: row straight back
+        st.hurry = true;
+        const plan = api.water.tour([B.x, B.z], st.trip.goal, Math.random, true);
+        if (plan) { st.route = makePath(plan.points.map(([x, z]) => [x, z, 0])); st.rests = []; st.rest = 0; st.glide = 0; st.ls = 0; st.best = 0; return; }
+      }
+      if (left < 1 && (home < 1 || left < .15)) return end(st.trip);
+      if (st.ls > st.best + .5) { st.best = st.ls; st.stuck = 0; } else if (st.rest <= 0) st.stuck += dt;
+      path.at(st.ls + 1.7, P0);
+      let err = wrapAngle(Math.atan2(P0.x - B.x, P0.z - B.z) - B.yaw);
+      // too near a bank: lean toward whichever side is more open
+      const look = a => api.water.clearance(B.x + Math.sin(B.yaw + a) * 1.5, B.z + Math.cos(B.yaw + a) * 1.5);
+      if (look(0) < 1.3) err += look(.7) > look(-.7) ? .7 : -.7;
+      B.w += (clamp(err * .9, -.48, .48) - B.w) * (1 - Math.exp(-dt * 1.5));
+      B.yaw = wrapAngle(B.yaw + B.w * dt);
+      // now and then: rest at a chosen spot, or just let her glide
+      for (let i = st.rests.length - 1; i >= 0; i--)
+        if (Math.hypot(st.rests[i].x - B.x, st.rests[i].z - B.z) < 1.6) { st.rest = st.rests[i].time; st.rests.splice(i, 1); }
+      if (st.clock > st.glideAt) { st.glideAt = st.clock + rnd(14, 40); st.glide = rnd(1.5, 4); }
+      if (st.rest > 0) st.rest -= dt;
+      if (st.glide > 0) st.glide -= dt;
+      const pull = st.rest <= 0 && (st.glide <= 0 || Math.abs(err) > .5) && left > B.v / GLIDE;
+      stroke(B, dt, 1, pull);
+      const throttle = 1 - Math.min(.7, Math.abs(err) * .5);
+      B.v += (PUSH * .55 * B.thrust * throttle - GLIDE * B.v) * dt; // a hull carries its way between strokes
+      if (left < 3) B.v = Math.min(B.v, .18 + left * .2);
+      const nx = B.x + Math.sin(B.yaw) * B.v * dt, nz = B.z + Math.cos(B.yaw) * B.v * dt;
+      const here = api.water.clearance(B.x, B.z), there = api.water.clearance(nx, nz);
+      if (there >= 1 || there >= here) { B.x = nx; B.z = nz; } else B.v *= Math.exp(-dt * 4);
+      if (st.stuck > 6) { // wedged: ease back onto the planned course
+        path.at(st.ls + .6, P0);
+        const k = 1 - Math.exp(-dt * .8);
+        B.x = smooth(B.x, P0.x, k); B.z = smooth(B.z, P0.z, k);
+      }
+    }
 
     // ---- behaviour
+    const foul = () => { const e = env(); return e.rain > .08 || e.snow > .001; };
+    const SHELTER = main.cum[Math.min(23, main.cum.length - 1)]; // under the gate pavilion's roof
+    const LOOKS = () => (watch && Math.random() < .55 && watch(st.x, st.z)) || [st.x + rnd(-9, 9), st.z + rnd(-9, 9)];
+    const GESTURES = ["agree", "headShake", null, null];
+    function halt(dur, look, gesture) {
+      st.pause = dur; st.stop = { dur, look, gesture: gesture && clips[gesture] ? gesture : null };
+    }
     function strollStep(dt) {
-      let target = nominal;
+      if (st.clock > st.paceClock) { st.paceClock = st.clock + rnd(3, 9); st.paceT = rnd(.78, 1.16); }
+      st.pace = smooth(st.pace, st.paceT, 1 - Math.exp(-dt * .8));
+      let target = nominal * st.pace;
+      const wet = foul();
+      if (wet && !st.pending) { // make for the roof and wait it out
+        const d = SHELTER - st.s;
+        st.stop = st.stop || { dur: 2, look: [st.x, st.z + 9], gesture: null };
+        if (Math.abs(d) < .09) { target = 0; st.pause = Math.max(st.pause, .5); }
+        else { st.dir = Math.sign(d); st.pause = 0; st.stop = null; target = nominal * 1.3 * Math.max(.2, Math.min(1, Math.abs(d))); }
+      }
       if (st.pause > 0) {
         st.pause -= dt; target = 0;
-        if (st.stop && st.stop.gesture && !st.gesture && st.pause < st.stop.dur - .9) { st.gesture = clips[st.stop.gesture]; st.gestureT = 0; }
+        if (st.stop && st.stop.gesture && !st.gesture && st.pause < st.stop.dur - .9) { st.gesture = clips[st.stop.gesture]; st.gestureT = 0; st.stop.gesture = null; }
         if (st.pause <= 0) st.stop = null;
-      } else {
+      } else if (!wet) {
         const ahead = st.s + st.dir * Math.max(st.v, .3) * .9;
         for (const sp of stops) {
           const key = sp.at + ":" + st.dir;
-          if (st.done.has(key) || (st.pending && st.pending.junction === sp.at)) continue;
-          if ((sp.s - st.s) * st.dir >= 0 && (sp.s - ahead) * st.dir <= 0) target = Math.min(target, nominal * Math.max(.15, Math.abs(sp.s - st.s) / .9));
-          if (Math.abs(sp.s - st.s) < .05) { st.done.add(key); st.pause = sp.dur; st.stop = sp; target = 0; }
+          if (st.done.has(key) || st.pending) continue;
+          if (sp.skip === undefined) sp.skip = Math.random() < .4; // not every view, every time
+          if (!sp.skip && (sp.s - st.s) * st.dir >= 0 && (sp.s - ahead) * st.dir <= 0) target = Math.min(target, nominal * Math.max(.15, Math.abs(sp.s - st.s) / .9));
+          if (Math.abs(sp.s - st.s) < .07) {
+            st.done.add(key);
+            if (!sp.skip) { halt(sp.dur * rnd(.5, 1.5), [sp.look[0] + rnd(-3, 3), sp.look[1] + rnd(-3, 3)], GESTURES[Math.random() * GESTURES.length | 0]); target = 0; }
+            sp.skip = undefined;
+          }
         }
+        if (!st.pending && st.clock > st.idleAt) { // pause wherever something catches the eye
+          st.idleAt = st.clock + rnd(10, 28);
+          halt(rnd(1.5, 5), LOOKS(), Math.random() < .25 ? "agree" : null);
+        } else if (!st.pending && st.clock > st.turnAt) { // change of mind: stroll back
+          st.turnAt = st.clock + rnd(30, 90);
+          halt(rnd(1, 2.5), LOOKS(), null);
+          st.dir = -st.dir; st.done.clear();
+        }
+        // heading for a boat: make sure we are walking toward its path
+        if (st.pending && Math.abs(main.cum[st.pending.junction] - st.s) > .2) st.dir = main.cum[st.pending.junction] > st.s ? 1 : -1;
       }
       // a boat trip is due: leave the stroll where its dock path begins
       const due = st.pending;
       if (due && st.pause <= 0) {
         const js = main.cum[due.junction];
-        if (Math.abs(js - st.s) < .06 || (due.junction === main.pts.length - 1 && st.s >= main.total - 1e-3)) {
+        if (Math.abs(js - st.s) < .09 || (due.junction === main.pts.length - 1 && st.s >= main.total - 1e-3)) {
           st.trip = due; st.pending = null; st.mode = "toBoat"; st.ls = 0; st.stop = null; st.gesture = null;
           return;
         }
+      }
+      // at the end of the path there is a seat under the blossom
+      if (!wet && !st.pending && st.clock > st.benchAt && st.s >= main.total - .02 && env().winter < .5) {
+        st.mode = "bench"; st.t = 0; st.v = 0; st.gesture = null; st.stop = null; st.pause = 0; st.sitFor = rnd(18, 55); st.sitT = 0;
+        return;
       }
       st.v = smooth(st.v, target, 1 - Math.exp(-dt * 3.2));
       if (st.v < 1e-3 && st.pause <= 0) st.v = 0;
@@ -531,13 +675,23 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       dt = Math.min(dt, .1);
       st.clock += dt;
       for (const B of api.boats) if (B.rider !== st) stepBoat(B, dt);
-      if (!st.pending && !st.trip && trips.length && st.clock > st.tripAt) st.pending = trips[Math.floor(Math.random() * trips.length)];
+      if (foul()) st.pending = null;
+      else if (!st.pending && !st.trip && st.mode !== "bench" && trips.length && st.clock > st.tripAt && env().winter < .5) st.pending = trips[Math.floor(Math.random() * trips.length)];
 
       const trip = st.trip, B = trip && trip.B;
       let place = "world", sy = 0, sz = 0, pose2 = "walk";
       st.t += dt;
       switch (st.mode) {
         case "stroll": strollStep(dt); break;
+        case "bench": { // turn to the water, sit a while, stand and move on
+          pose2 = "sit";
+          const D = sitDown.duration;
+          st.yaw += wrapAngle(Math.PI / 2 - st.yaw) * (1 - Math.exp(-dt * 4));
+          if (foul() && st.t < D + st.sitFor) st.t = D + st.sitFor;
+          st.sitT = st.t < .8 ? 0 : st.t < .8 + D ? st.t - .8 : Math.max(0, Math.min(D, D * 2 + .8 + st.sitFor - st.t));
+          if (st.t > D * 2 + st.sitFor + 1.2) { st.mode = "stroll"; st.dir = -1; st.done.clear(); st.benchAt = st.clock + rnd(60, 180); }
+          break;
+        }
         case "toBoat":
           if (walkPath(trip.land, true, dt)) {
             st.mode = "board"; st.t = 0;
@@ -561,7 +715,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         }
         case "sit": // sit down on the rowing thwart, then reach for the oars
           pose2 = "sit"; place = "boat"; st.sitT = Math.min(sitDown.duration, st.t);
-          if (st.t > sitDown.duration + .25) { st.mode = "pushOff"; st.t = 0; B.moored = false; B.rv += .12; }
+          if (st.t > sitDown.duration + .25) { st.mode = "pushOff"; st.t = 0; B.moored = false; st.slip = [0, 0]; B.rv += .12; }
           break;
         case "pushOff": { // a shove off the dock: the boat drifts clear, slowing
           pose2 = "sit"; place = "boat"; st.sitT = sitDown.duration;
@@ -572,59 +726,49 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         }
         case "unship":
           pose2 = "row"; place = "boat"; st.rowW = ease(st.t / 1.3);
-          if (st.t >= 1.3) { st.mode = "row"; st.t = 0; st.ls = 0; st.restDone = false; st.prevP = .6; }
+          if (st.t >= 1.3) { st.mode = "row"; st.t = 0; st.ls = 0; st.prevP = .6; }
           break;
-        case "row": case "spin": case "backIn": {
+        case "row": case "backIn": { // the berth channel, out and (stern first) home again
           pose2 = "row"; place = "boat"; st.rowW = 1;
-          const path = st.mode === "backIn" ? trip.back : trip.loop;
-          const left = path.total - st.ls;
-          const p0 = (st.rowT / ROW_D % 1 + 1) % 1;
-          let rate = 1, pull = true;
-          if (st.mode === "row") {
-            // rest on the oars once, far out; stop pulling to glide in to the turn
-            if (!st.restDone && st.ls > path.cum[trip.rest]) { st.rest = 4.5; st.restDone = true; }
-            if (st.rest > 0 || left < B.v / DRAG + .25) pull = false;
-          } else if (st.mode === "spin") rate = .75;
-          else if (left < Math.abs(B.v) / DRAG + .12) pull = false;
-          if (st.rest > 0) st.rest -= dt;
-          // hold the hands at the recovery (blades out, feathered) when not pulling
-          const hold = !pull && st.mode !== "spin" && p0 > .44 && p0 < .6;
-          if (!hold) st.rowT += (st.mode === "backIn" ? -1 : 1) * dt * rate;
-          const p = (st.rowT / ROW_D % 1 + 1) % 1;
-          for (const edge of [.04, .38]) {
-            const crossed = st.mode === "backIn" ? st.prevP > edge && p <= edge : st.prevP < edge && p >= edge;
-            if (crossed && Math.abs(st.prevP - p) < .5) splash(B, edge < .1 ? .3 : .16);
-          }
-          st.prevP = p;
-          B.thrust = st.mode === "spin" || hold ? 0 : DRIVE(p);
-          const dir = st.mode === "backIn" ? -1 : 1;
-          if (st.mode === "spin") B.v *= Math.exp(-dt * 2);
-          else B.v += (dir * PUSH * B.thrust - DRAG * B.v) * dt;
-          // follow the course; the boat's heading lags its track a little
-          if (st.mode !== "spin") {
-            st.ls = Math.min(path.total, st.ls + Math.abs(B.v) * dt);
-            if (left < .3 && Math.abs(B.v) < .08) st.ls = Math.min(path.total, st.ls + .1 * dt);
-            path.at(st.ls, P0);
-            path.at(Math.min(path.total, st.ls + .45), P0.ahead || (P0.ahead = {}));
-            B.x = P0.x; B.z = P0.z;
-            let h = Math.atan2(P0.ahead.x - P0.x, P0.ahead.z - P0.z);
-            if (st.mode === "backIn") h = wrapAngle(h + Math.PI);
-            // leave and arrive square to the berth
-            const fromHome = Math.hypot(B.x - B.home.x, B.z - B.home.z);
-            if (fromHome < 1) h = B.home.yaw + wrapAngle(h - B.home.yaw) * ease(fromHome / 1);
-            B.yaw += wrapAngle(h - B.yaw) * (1 - Math.exp(-dt * (1.2 + 2.5 * Math.abs(B.v))));
-          }
-          if (st.mode === "row" && st.ls >= path.total - 1e-3 && Math.abs(B.v) < .12) {
-            st.mode = "spin"; st.t = 0;
-            const a = trip.back.at(0, {}), b2 = trip.back.at(.5, {});
-            st.spinTo = Math.atan2(a.x - b2.x, a.z - b2.z); // face down the course we'll back along
-          } else if (st.mode === "spin") {
-            const err = wrapAngle(st.spinTo - B.yaw);
-            B.yaw += Math.sign(err) * Math.min(Math.abs(err), dt * .42 * (.4 + DRIVE(p) * 1.6));
-            B.thrust = 0;
-            if (Math.abs(err) < .01) { st.mode = "backIn"; st.ls = 0; }
-          } else if (st.mode === "backIn" && st.ls >= trip.back.total - 1e-3 && Math.abs(B.v) < .05) {
+          const out = st.mode === "row", path = out ? trip.channel : trip.back;
+          const left = path.total - st.ls, pull = out || left > Math.abs(B.v) / DRAG + .12;
+          const p = stroke(B, dt, out ? 1 : -1, pull);
+          B.v += ((out ? 1 : -1) * PUSH * B.thrust - DRAG * B.v) * dt;
+          st.ls = Math.min(path.total, st.ls + Math.abs(B.v) * dt);
+          if (left < .3 && Math.abs(B.v) < .08) st.ls = Math.min(path.total, st.ls + .1 * dt);
+          path.at(st.ls, P0);
+          path.at(Math.min(path.total, st.ls + .45), P0.ahead || (P0.ahead = {}));
+          let h = Math.atan2(P0.ahead.x - P0.x, P0.ahead.z - P0.z);
+          if (!out) h = wrapAngle(h + Math.PI);
+          // leave and arrive square to the berth
+          const fromHome = Math.hypot(P0.x - B.home.x, P0.z - B.home.z);
+          if (fromHome < 1) h = B.home.yaw + wrapAngle(h - B.home.yaw) * ease(fromHome / 1);
+          st.slip[0] *= Math.exp(-dt * .7); st.slip[1] *= Math.exp(-dt * .7);
+          B.x = P0.x + st.slip[0]; B.z = P0.z + st.slip[1];
+          if (left > .05) B.yaw += wrapAngle(h - B.yaw) * (1 - Math.exp(-dt * (1 + 2 * Math.abs(B.v))));
+          B.w = 0;
+          if (out && st.ls >= path.total - .05) startTour(B, trip);
+          else if (!out && st.ls >= path.total - 1e-3 && Math.abs(B.v) < .05) {
             B.v = 0; st.mode = "ship"; st.t = 0; st.from = { x: B.x, z: B.z, yaw: B.yaw };
+          }
+          break;
+        }
+        case "tour": { // open water: steer a fresh course, with momentum
+          pose2 = "row"; place = "boat"; st.rowW = 1;
+          tourStep(B, dt);
+          break;
+        }
+        case "spin": { // one oar pulls, one backs: swing the stern toward the berth
+          pose2 = "row"; place = "boat"; st.rowW = 1;
+          const p = stroke(B, dt * .8, 1, true);
+          const err = wrapAngle(st.spinTo - B.yaw);
+          B.w += (clamp(err * .9, -.5, .5) - B.w) * (1 - Math.exp(-dt * 1.8));
+          B.yaw += B.w * dt * (.6 + DRIVE(p) * .7);
+          B.thrust = 0; B.v *= Math.exp(-dt * 1.6);
+          B.x += Math.sin(B.yaw) * B.v * dt; B.z += Math.cos(B.yaw) * B.v * dt;
+          if (Math.abs(err) < .04 && Math.abs(B.w) < .09) {
+            const a = trip.back.at(0, {});
+            st.slip = [B.x - a.x, B.z - a.z]; st.mode = "backIn"; st.ls = 0; B.w = 0;
           }
           break;
         }
@@ -665,7 +809,8 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           if (walkPath(trip.land, false, dt)) {
             // back on the garden route, heading up to the house
             st.mode = "stroll"; st.s = main.cum[trip.junction]; st.dir = -1; st.trip = null;
-            st.done.add(trip.junction + ":-1"); st.tripAt = st.clock + 55 + Math.random() * 50;
+            st.dir = Math.random() < .5 ? -1 : 1; st.done.add(trip.junction + ":" + st.dir); st.tripAt = st.clock + rnd(90, 240);
+            st.idleAt = st.clock + rnd(4, 15); st.turnAt = st.clock + rnd(20, 70);
           }
           break;
       }
@@ -675,7 +820,10 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       st.idleT += dt;
       if (pose2 === "walk") {
         const w = Math.min(1, st.v / nominal);
-        st.walkT += dt * Math.max(.35, w);
+        const pace = st.v / nominal;
+        if (pace > .02) st.walkT += dt * pace / Math.max(.3, Math.min(1, pace * 1.25));
+        const half = Math.floor(st.walkT / walk.duration * 2);
+        if (half !== st.half) { st.half = half; if (sound && pace > .4) sound("step", st.x); }
         sample(idle, st.idleT, T, Q);
         if (w > 1e-3) { sample(walk, st.walkT, T2, Q2); blend(Math.min(1, w * 1.25)); }
         if (st.gesture) {
@@ -692,6 +840,16 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         sample(sitDown, sitDown.duration, T, Q, false);
         sample(row, st.rowT, T2, Q2);
         blend(st.rowW);
+        const turn = st.mode === "tour" ? Math.min(1, Math.abs(B.w) / .35) : 0;
+        st.trail = smooth(st.trail || 0, turn * .75, 1 - Math.exp(-dt * 2));
+        if (st.trail > .01) { // ease the inside arm toward a held, resting reach
+          sample(row, ROW_D * .5, T2, Q2);
+          const side = B.w > 0 ? 1 : 0;
+          for (const j of ARMS[side]) {
+            const o = j * 4, d = Q[o] * Q2[o] + Q[o + 1] * Q2[o + 1] + Q[o + 2] * Q2[o + 2] + Q[o + 3] * Q2[o + 3] < 0 ? -1 : 1;
+            for (let e = 0; e < 4; e++) Q[o + e] = smooth(Q[o + e], Q2[o + e] * d, st.trail);
+          }
+        }
         sy = smooth(-.013, 0, st.rowW); sz = smooth(.41, 0, st.rowW);
       }
       for (let j = 0; j < J; j++) {
@@ -711,7 +869,13 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
         data.set(B16, j * 16);
       }
       tex.needsUpdate = true;
-      if (B && (st.mode === "unship" || st.mode === "row" || st.mode === "spin" || st.mode === "backIn" || (st.mode === "ship" && st.t < 1.45)))
+      lantern.visible = env().night > .5 && hands[1] >= 0 && place === "world";
+      if (lantern.visible) {
+        const h = W[hands[1]];
+        lantern.position.set(h[12], h[13] - .11, h[14]);
+        lantern.updateMatrix(); lantern.matrixWorldNeedsUpdate = true;
+      }
+      if (B && (st.mode === "unship" || st.mode === "row" || st.mode === "tour" || st.mode === "spin" || st.mode === "backIn" || (st.mode === "ship" && st.t < 1.45)))
         rowOars(B, st.mode === "unship" || st.mode === "ship" ? st.rowW : 1, (st.rowT / ROW_D % 1 + 1) % 1);
       const onLand = place === "world";
       shadow.visible = onLand;
@@ -722,6 +886,16 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       }
     }
     shadow.matrixAutoUpdate = false;
+    if (trips.length && api.water && Math.random() < .4) {
+      const trip = trips[Math.random() * trips.length | 0], B = trip.B;
+      const spot = api.water.around(rnd(-Math.PI, Math.PI), rnd(.85, 1.1));
+      if (spot) {
+        B.x = spot[0]; B.z = spot[1]; B.v = .3; B.load = 1; B.heave = -.024; B.rider = st; B.moored = false; B.rowing = true;
+        st.trip = trip; st.slip = [0, 0]; st.rowW = 1; st.rowT = .6 * ROW_D; st.sitT = sitDown.duration;
+        startTour(B, trip);
+        if (st.route) { st.route.at(2, P0); B.yaw = Math.atan2(P0.x - B.x, P0.z - B.z); }
+      }
+    }
     return { mesh, update, state: st, trips };
   }
 
@@ -734,10 +908,20 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     const geometry = buildGeometry(a);
     if (a.clips.row && a.clips.sit_down) {
       const oarGeo = oarGeometry();
+      if (material) api.water = await buildWaterMap(scene, material, new Set(boats.flatMap(bt => [bt.hull, bt.oars, bt.ropes])));
       boats.forEach((bt, i) => api.boats.push(makeBoat(bt, i, oarGeo)));
     }
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
-    api.update = dt => { for (const v of api.visitors) v.update(dt); };
+    const trail = wake && wakeBox && createWake(wake, wakeBox);
+    let scareAt = 0;
+    api.update = dt => {
+      for (const v of api.visitors) v.update(dt);
+      if (trail) trail(api.boats, Math.min(dt, .1));
+      if (scare && (scareAt -= dt) <= 0) { // fish dart away from a moving hull
+        scareAt = .5;
+        for (const B of api.boats) if (Math.abs(B.v) > .2) scare(B.x + Math.sin(B.yaw) * .7, B.z + Math.cos(B.yaw) * .7);
+      }
+    };
   }).catch(e => console.warn(e && e.message || e));
   return api;
 }
@@ -747,11 +931,17 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
 const VISITOR_ROUTES = [
   {
     height: 1.25,
-    start: 0,
-    // island-1 end of the bridge deck -> bridge -> island 2: landing path, front
+    // island-1 stepping stones -> bridge -> island 2: landing path, front
     // courtyard, through the gate pavilion to the lake, then east under
-    // the sakura along the back path. Ping-pong, pausing at the stops.
+    // the sakura along the back path. Where the visit starts, which views it
+    // lingers over and when it turns back are all chosen at random.
     route: [
+      [3.3, 1.56],
+      [3.86, 1.48],
+      [4.42, 1.62],
+      [4.92, 1.5],
+      [5.15, 1.5, .56],
+      [5.55, 1.36, .28],
       [5.85, 1.35],
       [7, 1.35],
       [9.4, 1.35],
@@ -785,10 +975,11 @@ const VISITOR_ROUTES = [
       [26.89, 1.392],
     ],
     stops: [
-      { at: 2, dur: 6.5, look: [9.4, 12], gesture: "agree" },  // bridge crown, facing the viewer
-      { at: 13, dur: 5, look: [19.52, 0] },                     // front courtyard, facing the house
-      { at: 17, dur: 7, look: [19.5, 14], gesture: "headShake" }, // gate pavilion, out over the lake
-      { at: 26, dur: 5, look: [32, 6] },                        // under the sakura, east shore
+      { at: 1, dur: 5, look: [-1.5, -1.5] },                   // island-1 path, toward the pavilion
+      { at: 8, dur: 6.5, look: [9.4, 12], gesture: "agree" },  // bridge crown, facing the viewer
+      { at: 19, dur: 5, look: [19.52, 0] },                     // front courtyard, facing the house
+      { at: 23, dur: 7, look: [19.5, 14], gesture: "headShake" }, // gate pavilion, out over the lake
+      { at: 32, dur: 5, look: [32, 6] },                        // under the sakura, east shore
     ],
     // Boat trips. path: from the route point `junction` down to the dock
     // edge beside the boat ([x, z, y]; y measured on steps and decks).
@@ -797,7 +988,7 @@ const VISITOR_ROUTES = [
     // along the first `turn` legs. rest: rest on the oars after this point.
     trips: [
       { // front boat yard: down the terrace steps, along the walkway to the landing
-        boat: 0, junction: 17, turn: 2, rest: 5,
+        boat: 0, junction: 23, turn: 2, rest: 5,
         path: [[19.547, 6.728, 1.079], [19.524, 6.93, 1.079], [19.524, 7.03, .858], [19.524, 7.169, .638], [19.524, 7.308, .418],
           [19.524, 7.65, .418], [19.524, 8.1, .39], [19.524, 10.09, .345], [19.41, 11.136, .354], [19.29, 12.2, .354],
           [18.48, 12.21, .354], [17.86, 12.145, .354]],
@@ -805,7 +996,7 @@ const VISITOR_ROUTES = [
           [11.7, 12.9], [12.9, 12.4], [14.6, 12.7], [16.0, 13.6], [17.15, 14.3]],
       },
       { // back fishing dock: round the east side, down the new steps onto the dock
-        boat: 1, junction: 29, turn: 3, rest: 9,
+        boat: 1, junction: 35, turn: 3, rest: 9,
         path: [[26.832, .406], [26.716, -.638], [26.6, -1.682], [26.484, -2.726], [26.368, -3.77], [26.078, -4.698],
           [25.498, -5.452], [24.686, -5.974], [23.758, -6.322], [22.83, -6.496], [22.308, -6.635, 1.028], [22.308, -6.937, .99],
           [22.308, -7.053, .79], [22.308, -7.215, .59], [22.308, -7.424, .387], [22.656, -8.468, .378], [23.12, -9.512, .369]],
