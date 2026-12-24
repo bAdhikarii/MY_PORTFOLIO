@@ -11264,8 +11264,11 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   function frame() {
     const now = performance.now(), dt = Math.min(.1, (now - last) / 1000 || 0);
     last = now;
+    // the tap markers would clutter the wide default view (zoom about 2),
+    // so they appear only once the camera has been brought closer
+    const close = view.vn.zoom < 1.6;
     if (coarse) for (const p of PLACES) if (p.dot) {
-      const w = sheet.hidden && p.at(), s = w && screen(w), key = s ? Math.round(s[0]) + "," + Math.round(s[1]) : "";
+      const w = close && sheet.hidden && p.at(), s = w && screen(w), key = s ? Math.round(s[0]) + "," + Math.round(s[1]) : "";
       if (key === p.key) continue;
       p.key = key; p.dot.style.display = s ? "block" : "none";
       if (s) p.dot.style.transform = "translate(" + Math.round(s[0]) + "px," + Math.round(s[1]) + "px)";
