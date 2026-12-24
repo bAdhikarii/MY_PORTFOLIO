@@ -50,7 +50,7 @@ def main() -> None:
         # Paint the #loading screen first: the synchronous scene build
         # starts only after its picture has loaded (see head.html) and
         # the browser has presented one frame.
-        + ";function go(){var s=document.createElement('script');s.textContent=a;"
+        + ";window.__islePrefetch=new Map();window.__isleDogPicture=null;['assets/visitor.bin','assets/dog.bin','assets/dog.jpg'].forEach(function(u){try{var p=fetch(u).then(function(r){if(!r.ok)throw new Error(u+' '+r.status);return r.arrayBuffer();}).then(function(b){var m=new Uint8Array(b,0,2);return m[0]===31&&m[1]===139&&window.DecompressionStream?new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():b;});p.catch(function(){});window.__islePrefetch.set(u,p);if(u.slice(-3)==='jpg'&&typeof createImageBitmap==='function'){window.__isleDogPicture=p.then(function(b){return createImageBitmap(new Blob([b],{type:'image/jpeg'}));});window.__isleDogPicture.catch(function(){});}}catch(e){}});function go(){var s=document.createElement('script');s.textContent=a;"
         "document.body.appendChild(s);s.remove();}"
         "(window.__still||Promise.resolve()).then(function(){"
         "requestAnimationFrame(function(){setTimeout(go,0);});});})();\n"

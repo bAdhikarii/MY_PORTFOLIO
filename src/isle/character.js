@@ -26,6 +26,8 @@ function createVisitors({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTe
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   if (typeof fetch !== "function" || typeof DecompressionStream === "undefined") return api;
+  const waterReady = material ? buildWaterMap(scene, material, new Set(boats.flatMap(bt => [bt.hull, bt.oars, bt.ropes]))) : Promise.resolve(null);
+  waterReady.catch(() => {}); // handled below; silences early rejection. Rowing starts only once api.water lands.
 
   const VARY = `centroid varying vec2 vGlbUv;
 centroid varying vec4 vGlbRect;
@@ -239,6 +241,8 @@ void main(){
     g.setAttribute("aJoint", new Attribute(blob("jnt", Uint8Array), 4));
     g.setAttribute("aWeight", new Attribute(blob("wgt", Uint8Array), 4, true));
     g.setIndex(new Attribute(blob("idx", Uint16Array), 1));
+    // GPU-only attributes: drop the CPU copies after first upload.
+    for (const n of ["normal", "pigment", "aJoint", "aWeight"]) { const a = g.getAttribute(n); if (a) a.onUpload(() => { a.array = null; }); }
     return g;
   }
 
@@ -1605,7 +1609,9 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
   }
 
   api.poke = at => { for (const v of api.visitors) v.poke(at); };
-  fetch(url).then(r => { if (!r.ok) throw new Error("visitor: " + r.status); return r.arrayBuffer(); }).then(async buf => {
+  const roroAsset = loadRoro(url.replace(/[^/]*$/, "")); // download/decompress in parallel; created below once the man exists
+  roroAsset.catch(() => {}); // real handler below; this only silences an early rejection until then
+  ((window.__islePrefetch && window.__islePrefetch.get(url)) || fetch(url).then(r => { if (!r.ok) throw new Error("visitor: " + r.status); return r.arrayBuffer(); })).then(async buf => {
     const b = new Uint8Array(buf, 0, 2);
     if (b[0] === 0x1f && b[1] === 0x8b)
       buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
@@ -1614,12 +1620,12 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     const geometry = buildGeometry(a);
     if (a.clips.row && a.clips.sit_down) {
       const oarGeo = oarGeometry();
-      if (material) api.water = await buildWaterMap(scene, material, new Set(boats.flatMap(bt => [bt.hull, bt.oars, bt.ropes])));
       boats.forEach((bt, i) => api.boats.push(makeBoat(bt, i, oarGeo)));
+      if (material) waterReady.then(w => { api.water = w; }).catch(e => console.warn(e && e.message || e));
     }
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
     // Roro arrives when his model has: the man does not wait for him
-    loadRoro(url.replace(/[^/]*$/, "")).then(asset => {
+    roroAsset.then(asset => {
       api.dog = createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, footing: (x, z, y) => footing ? footing(x, z, y) : undefined, nav: api.nav, man: api.man, env, ripple,
         sound: (kind, x) => voice(kind, x), fliers, birds });
     }).catch(e => console.warn(e && e.message || e));

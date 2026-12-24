@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "npm run build:isle && vite build",
     "preview": "vite preview",
     "build:isle": "python scripts/build-isle.py || python3 scripts/build-isle.py",
     "build:character": "python scripts/build-character.py",

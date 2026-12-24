@@ -41,15 +41,20 @@ function isleNav(main, spurs, makePath) {
 
 // the two downloads: the packed model and its coat
 async function loadRoro(base = "assets/") {
-  const get = async name => { const r = await fetch(base + name); if (!r.ok) throw new Error("roro: " + name + " " + r.status); return r; };
-  const [bin, coat] = await Promise.all([get("dog.bin").then(r => r.arrayBuffer()), get("dog.jpg").then(r => r.blob())]);
+  const getBuf = async name => {
+    const hit = window.__islePrefetch && window.__islePrefetch.get(base + name);
+    if (hit) return hit;
+    const r = await fetch(base + name); if (!r.ok) throw new Error("roro: " + name + " " + r.status); return r.arrayBuffer();
+  };
+  const [bin, coatBuf] = await Promise.all([getBuf("dog.bin"), getBuf("dog.jpg")]);
+  const coat = new Blob([coatBuf], { type: "image/jpeg" });
   let buf = bin;
   const magic = new Uint8Array(buf, 0, 2);
   if (magic[0] === 0x1f && magic[1] === 0x8b)
     buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
   const blob = (name, Type) => new Type(buf, 4 + n + head.blobs[name][0], head.blobs[name][1] / Type.BYTES_PER_ELEMENT);
-  const picture = await createImageBitmap(coat);
+  const picture = await (window.__isleDogPicture || createImageBitmap(coat));
   const canvas = document.createElement("canvas"); canvas.width = picture.width; canvas.height = picture.height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true }); ctx.drawImage(picture, 0, 0);
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -88,7 +93,28 @@ function createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, Dat
       for (let c = 0; c < 3; c++) { deltas[o + c] = dp[i * 3 + c] / 32767 * m.scale; deltas[o + 4 + c] = dn[i * 3 + c] / 127; }
     }
   });
-  const morphTex = new DataTexture(deltas, WIDE, tall, 1023, 1015);
+  // float32 -> float16 bits (round-to-nearest-even). Morph deltas are small
+  // offsets, so half precision is ample and halves CPU + VRAM for the texture.
+  const _f32 = new Float32Array(1), _u32 = new Uint32Array(_f32.buffer);
+  function toHalfBits(v) {
+    _f32[0] = v;
+    const x = _u32[0], sign = (x >>> 16) & 0x8000, exp = ((x >>> 23) & 0xff) - 127, frac = x & 0x7fffff;
+    if (exp === 128) return sign | 0x7c00 | (frac ? 0x200 : 0); // inf / nan
+    if (exp > 15) return sign | 0x7c00;
+    if (exp >= -14) {
+      let h = sign | ((exp + 15) << 10) | (frac >> 13); const rem = frac & 0x1fff;
+      if (rem > 0x1000 || (rem === 0x1000 && (h & 1))) h++;
+      return h;
+    }
+    if (exp < -25) return sign;
+    const m = frac | 0x800000, shift = -exp - 1;
+    let h = sign | (m >> shift); const rem = m & ((1 << shift) - 1), half = 1 << (shift - 1);
+    if (rem > half || (rem === half && (h & 1))) h++;
+    return h;
+  }
+  const halfDeltas = new Uint16Array(deltas.length);
+  for (let i = 0; i < deltas.length; i++) halfDeltas[i] = toHalfBits(deltas[i]);
+  const morphTex = new DataTexture(halfDeltas, WIDE, tall, 1023, 1016); // HalfFloatType
   morphTex.needsUpdate = true;
   const coat = new DataTexture(asset.coat.data, asset.coat.width, asset.coat.height, 1023, 1009);
   coat.magFilter = 1006; coat.minFilter = 1008; coat.generateMipmaps = true; coat.anisotropy = 4; coat.needsUpdate = true;
