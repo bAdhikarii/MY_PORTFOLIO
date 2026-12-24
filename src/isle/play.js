@@ -148,8 +148,15 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
     if (mode === "dog" && dog()) { const s = dog().state; return [s.x, s.y + .3, s.z]; }
     return null;
   }
+  let pending = null; // follow requested before he/Roro finished loading; starts on arrival (see frame())
   function follow(next) {
-    if (next && !(next === "man" ? man() : dog())) return say("Not here yet.");
+    if (next && !(next === "man" ? man() : dog())) {
+      if (pending === next) { pending = null; say("Okay — not following."); }
+      else { pending = next; say(next === "man" ? "He is still arriving — following when he gets here." : "Roro is still arriving — following when he gets here."); }
+      for (const b of card.querySelectorAll("[data-follow]")) b.setAttribute("aria-pressed", String(b.dataset.follow === pending));
+      return;
+    }
+    pending = null;
     const { re } = view;
     if (next) {
       if (!mode) saved = { zoom: re.zoom, tilt: re.tilt };
@@ -346,6 +353,7 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
       if (s) p.dot.style.transform = "translate(" + Math.round(s[0]) + "px," + Math.round(s[1]) + "px)";
     }
     const m = man();
+    if (pending && (pending === "man" ? m : dog())) follow(pending);
     if (!m) return;
     const status = m.status(), st = m.state, p = dog();
     const resting = /Resting|Sitting|Drinking|Reading|Sleeping/.test(status), playing = /Roro|flute|view|rowing|flowers|bench|tea/i.test(status);

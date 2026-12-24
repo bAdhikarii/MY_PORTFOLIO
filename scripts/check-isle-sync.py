@@ -20,8 +20,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 FILES = [ROOT / "src" / "isle" / "app.txt", ROOT / "src" / "isle" / "bundle.js", ROOT / "index.html"]
 BUDGETS_KB = {
     ROOT / "src" / "isle" / "app.txt": 1040,
-    ROOT / "src" / "isle" / "bundle.js": 1060,
-    ROOT / "index.html": 1070,
+    ROOT / "src" / "isle" / "bundle.js": 1062,  # +2 KB for the 2026-12-24 prefetch/water overlap pass
+    ROOT / "index.html": 1074,  # +2 KB (2026-12-24 P0) +2 KB (character prefetch/decompress/decode pass)
 }
 
 
