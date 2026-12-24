@@ -39,7 +39,7 @@ function createVoice(audio) {
   };
 }
 
-function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster, Vector2, solids, vis, lamps, birds, voice, prefs, cycle, onTap }) {
+function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster, Vector2, solids, vis, lamps, birds, voice, prefs, onTap }) {
   const coarse = matchMedia("(pointer:coarse)").matches;
   const narrow = () => coarse || innerWidth < 700;
   const HIM = [["fish", "Go fishing"], ["feed", "Feed the koi"], ["sweep", "Sweep"], ["water", "Water flowers"], ["smell", "Smell flowers"], ["mend", "Mend the net"],
@@ -135,23 +135,6 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   document.addEventListener("pointerdown", e => {
     if (!sheet.hidden && e.target === canvas) { shut(); e.preventDefault(); e.stopPropagation(); }
   }, true);
-
-  // ------------------------------------------------------- time and weather
-  const switches = document.querySelector(".tools .switches");
-  const chips = ["clock", "weather"].map(key => {
-    const b = el("button", "play-chip");
-    b.type = "button"; b.title = key === "clock" ? "Change the time of day" : "Change the weather";
-    b.addEventListener("click", () => { cycle(key); label(); say((key === "clock" ? "Time: " : "Weather: ") + b.textContent); });
-    return [key, b];
-  });
-  if (switches) switches.prepend(...chips.map(c => c[1]));
-  function label() {
-    for (const [key, b] of chips) {
-      const v = String(prefs[key] || ""), text = v === "local" ? "Live" : v === "auto" ? "Auto sky" : v.charAt(0).toUpperCase() + v.slice(1);
-      if (b.textContent !== text) b.textContent = text;
-      b.setAttribute("aria-label", b.title + ", now " + text);
-    }
-  }
 
   // ----------------------------------------------------------- follow camera
   let mode = null, blend = 0, saved = null;
@@ -384,9 +367,7 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
         "<li" + (i < 0 ? ' class="on"' : "") + ">" + NAMES[id] + '<button type="button" data-cancel="' + i + '" aria-label="Cancel ' + NAMES[id] + '">&#10005;</button></li>').join("");
     }
     if (!sheet.hidden) refreshMenu();
-    label();
   }
-  label();
 
   return { tap, aim, frame, follow, following: () => !!mode, moving: () => !!mode || blend > .002, menu,
     sorted: () => ({ done: !!meshes && mesh >= meshes.length, mesh, meshes: meshes && meshes.length, triangles: meshes && meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0), cells: cells.size }) };
