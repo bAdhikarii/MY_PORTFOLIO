@@ -178,8 +178,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const und = .06 * noise2(lx * .45 + 9, lz * .45 - 3, 5) * sm01((Math.hypot(lx + .4, lz + .3) - 3) / 3);
     let h = lerpN(naturalHeight(lx, lz), .78 + und, plateauWeight(lx, lz));
     if (lz > 4.2 && lz < 7.6) {
-      const cw = (1 - sm01((Math.abs(lx + .25) - .55) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
-      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2.7)), cw);
+      // the ramp spans the whole width of the steps and stays below their treads
+      const cw = (1 - sm01(Math.max(-1.8 - lx, lx - .3) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
+      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2)), cw);
     }
     return h;
   }
@@ -203,6 +204,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
   const distPath = (x, z) => { let m = 1e9; for (const line of pathLines) for (let i = 0; i < line.length-1; i++) { const d = segDist2(x, z, line[i][0], line[i][1], line[i+1][0], line[i+1][1]); if (d < m) m = d; } return Math.sqrt(m); };
   const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
+  // paving that must stay walkable [x0, x1, z0, z1]: no rocks or plants on it
+  const walkways = [
+    [-3.75, 1.55, 2.05, 3.66],   // courtyard behind the gate
+    [-1.78, -.42, 3.6, 4.2],     // paved crossing up to the gate
+    [-1.85, -.35, 5.9, 6.75],    // steps down to the boat yard
+  ];
+  const onWalkway = (x, z, pad = 0) => walkways.some(r => x > r[0] - pad && x < r[1] + pad && z > r[2] - pad && z < r[3] + pad);
   {
     const tb = new Builder();
     tb.kind = 1;
@@ -357,6 +365,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     // === ROCKPORT END ===
     function rockAt(lx, cy, lz, sx, sy, sz, rot, hex, disp, level, flat, register = false) {
+      // fine gravel may lie on a path; anything bigger must not
+      const size = Math.max(sx, sz);
+      if (size > .08 && onWalkway(lx, lz, size * .8)) return;
       rockQn(tb, point(X + lx, cy, lz), { x: sx, y: sy, z: sz }, rot, hex, disp, level, flat);
       if (register) rockCentres.push([lx, lz, sx, sz, cy + sy * 1.15]);
     }
@@ -371,7 +382,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       [8.35, -2.7, 1.2, .85, 1.0, 5], [7.55, 3.55, .62, .44, .55, 4],
       [8.4, -.4, .7, .55, .65, 4], [7.6, -3.1, .55, .42, .55, 4],
       [5.5, -5.4, .8, .52, .7, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
-      [3.85, 2.95, .5, .38, .45, 4], [-1.6, 6.3, .5, .35, .5, 4],
+      [3.85, 2.95, .5, .38, .45, 4], [-2.5, 6.3, .5, .35, .5, 4],
     ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
     // shoreline ring on the far arc only, like N1 (its 67 ring rocks cover
     // the far half; the near shore is sand, path and pebbles meeting the
@@ -537,7 +548,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [-4.15, 1.95, 4.05, 6.15],   // front gate apron
     [5.45, 7.55, 2.95, 4.85],      // sakura garden base
   ];
-  const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+  const inPlantRect = (x, z) => onWalkway(x, z) || plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
@@ -709,7 +720,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   // every range; each component carries the monument finish delay
   // (0 beam, 1 column, 2 slate, 3 stone, 4 metal, 5 chime, 6 soffit).
   function buildHouse() {
-    const hb = new Builder();
+    const hb = new DetailedBuilder(); // curved leaf blades, like the first island
     const box = (x,y,z,w,h,d,c,angle=0) => hb.box(V(x,y,z),w,h,d,c,angle);
     const line = (x,y,z,xx,yy,zz,r,c,end=r) => hb.line(V(x,y,z),V(xx,yy,zz),r,c,5,end);
     const ball = (x,y,z,w,h,d,c,segments=10) => hb.ball(V(x,y,z),P(w,h,d),c,segments,6);
@@ -1539,21 +1550,109 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     ball(-1.65,.945,-.55,.17,.02,.17,water,14);
     line(-1.92,.83,-.72,-1.92,1.22,-.72,.025,bamboo);
     line(-1.92,1.22,-.72,-1.70,.99,-.57,.03,bamboo);
-    // ikebana flower vases (hanaire) as the courtyard's few accents
+    // ikebana flower vases (hanaire) as the courtyard's few accents. The
+    // flowers are built petal by petal: cupped, shaded blades on curved stems.
+    const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+    const unit=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l];};
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    // one petal or leaf: from base along dir, its face toward up; cup lifts the
+    // edges and curl bends the tip (negative curl droops)
+    function blade(base,dir,up,len,wide,c0,c1,cup=.3,curl=.2,point=.5) {
+      const side=unit(cross(dir,up)), N=6, grid=[];
+      for(let i=0;i<=N;i++) {
+        const t=i/N, w=wide*Math.pow(Math.sin(Math.PI*Math.min(.98,.06+t*(.94-.06*point))),point+.25);
+        for(let j=-2;j<=2;j++) { const u=j/2;
+          grid.push(add(add(add(base,dir,len*t),side,w*u),up,cup*w*u*u+curl*len*t*t)); }
+      }
+      let first=null;
+      grid.forEach((q,k)=>{
+        const i=k/5|0, j=k%5, t=i/N;
+        const along=add(grid[Math.min(N,i+1)*5+j],grid[Math.max(0,i-1)*5+j],-1);
+        let n=unit(cross(along,side));
+        if(n[0]*up[0]+n[1]*up[1]+n[2]*up[2]<0) n=[-n[0],-n[1],-n[2]];
+        n=unit(add(n,side,(j-2)*.22*cup));
+        const m=Math.min(1,t*1.25), rib=j===2?1.1:j===1||j===3?1:.93;
+        const v=hb.vert(V(...q),V(...n).sub(V(0,0,0)),[0,1,2].map(e=>(c0[e]+(c1[e]-c0[e])*m)*rib),t);
+        if(first===null) first=v;
+        if(i&&j) hb.quad(v-6,v-5,v,v-1);
+      });
+    }
+    // a head of petals round an axis: rings of [count, opening angle, length, width]
+    function bloom(at,axis,size,c0,c1,rings,cup,curl,turn=0) {
+      const a=unit(axis), e1=unit(cross(a,Math.abs(a[1])<.9?[0,1,0]:[1,0,0])), e2=cross(a,e1);
+      rings.forEach(([n,open,len,wide],r)=>{
+        for(let i=0;i<n;i++) {
+          const k=rnd(i*3.1+r*17.3+turn*5.7), th=(i+r*.5+k*.3)*6.283/n+turn, op=open+(k-.5)*.22;
+          const out=add([e1[0]*Math.cos(th),e1[1]*Math.cos(th),e1[2]*Math.cos(th)],e2,Math.sin(th));
+          const dir=unit(add([out[0]*Math.sin(op),out[1]*Math.sin(op),out[2]*Math.sin(op)],a,Math.cos(op)));
+          const up=unit(add([a[0]*Math.sin(op),a[1]*Math.sin(op),a[2]*Math.sin(op)],out,-Math.cos(op)));
+          blade(add(at,a,r*size*.045),dir,up,size*len*(.92+k*.16),size*wide,sc(c0,1-.04*r),sc(c1,.96+k*.1),cup,curl,.15);
+        }
+      });
+    }
+    function seeds(at,size,c,n,lift) {
+      for(let i=0;i<n;i++) { const th=i*2.4, r=size*Math.sqrt((i+.5)/n);
+        ball(at[0]+Math.cos(th)*r,at[1]+lift*(1-r/size*.5),at[2]+Math.sin(th)*r,size*.17,size*.2,size*.17,sc(c,.85+rnd(i)*.3),6); }
+    }
     function flowerVase(x,z,baseY,seedOff) {
       delay(3);
+      hb.kind=0;
       tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.13,z],[x,baseY+.23,z],[x,baseY+.32,z],[x,baseY+.39,z],[x,baseY+.45,z]],
-        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 10);
+        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 24);
       delay(0);
-      ball(x,baseY+.435,z,.075,.012,.075,water,12);
-      const blooms=[C(0xe58aa8),C(0xc94f6a),C(0xf1e6d2),C(0xe8a15c),C(0xd96a8a)];
-      const stems=[[0,.95,0],[.16,.78,.06],[-.15,.70,-.04],[.07,.58,-.14],[-.08,.52,.13]];
-      stems.forEach(([dx,hh,dz],i) => {
-        const tx=x+dx*1.6, tz=z+dz*1.6, ty=baseY+.42+hh*.55;
-        line(x,baseY+.40,z,tx,ty,tz,.008,C(0x4a6b3a));
-        ball(tx,ty+.02,tz,.055,.05,.055,blooms[(i+seedOff)%blooms.length],8);
-        ball(tx-dx*.55,ty-.10,tz-dz*.55,.05,.018,.03,C(0x55763f),8);
+      ball(x,baseY+.435,z,.075,.012,.075,water,16);
+      const mouth=[x,baseY+.40,z], stem=C(0x4f7338), green=C(0x3f6a30), pale=C(0x7c9c48), gold=C(0xf2b632);
+      const turn=seedOff*1.9+.4;
+      // a stem that leaves the neck upright and leans out to its head
+      function reach(out,h,th,leaves,r=.009) {
+        const dx=Math.cos(th+turn), dz=Math.sin(th+turn);
+        const pts=[0,.25,.5,.75,1].map(t=>[x+dx*out*t*t,mouth[1]+h*(t*1.25-t*t*.25),z+dz*out*t*t]);
+        tube(pts,[r,r*.92,r*.84,r*.76,r*.68],stem,6);
+        for(let i=0;i<leaves;i++) {
+          const q=pts[1+i%3], b=th+turn+(i%2?1.7:-1.7)+i*.35, d=unit([Math.cos(b),.45,Math.sin(b)]);
+          blade(q,d,unit([-d[0]*.4,1,-d[2]*.4]),.17+rnd(i+th*9)*.07,.038,sc(green,.9),pale,.5,-.35,.9);
+        }
+        return {tip:pts[4],axis:unit([dx*(.35+out),1,dz*(.35+out)])};
+      }
+      const tones=[[C(0xc4446f),C(0xf6b8cb)],[C(0x9e1f33),C(0xe2606a)],[C(0xd9913f),C(0xf8d9a0)]];
+      // two full peony-like blooms, one high and one spilling forward
+      [[.11,.47,0,.135,seedOff?1:0],[.23,.24,2.5,.115,seedOff?2:0]].forEach(([o,h,th,size,tone],i)=>{
+        const {tip,axis}=reach(o,h,th,3,.011);
+        bloom(tip,axis,size,...tones[tone],[[8,1.42,1,.52],[7,1.05,.88,.45],[6,.68,.7,.34],[5,.34,.52,.24]],.55,.16,i+seedOff);
+        seeds(tip,size*.2,gold,10,size*.34);
       });
+      // white and cream daisies
+      [[.2,.55,4.1,.085],[.27,.33,5.3,.075],[.14,.3,1.3,.07]].forEach(([o,h,th,size],i)=>{
+        const {tip,axis}=reach(o,h,th,1,.007);
+        bloom(tip,axis,size,C(0xd9d3a8),C(seedOff&&i?0xfbe9c4:0xfbf7ee),[[11,1.45,1,.17],[9,1.2,.82,.15]],.35,.1,i+2);
+        seeds(tip,size*.27,gold,14,size*.1);
+      });
+      // a closed bud or two
+      [[.24,.52,3.3],[.3,.16,.7]].forEach(([o,h,th])=>{
+        const {tip,axis}=reach(o,h,th,2,.006);
+        bloom(tip,axis,.07,...tones[0],[[5,.42,.95,.4],[4,.16,.82,.3]],.8,.22,th);
+        bloom(tip,axis,.05,green,pale,[[5,.62,.85,.2]],.5,.1,th);
+      });
+      // the tall line of the arrangement: a woody plum spray
+      const top=reach(.13,.86,3.9+seedOff*.3,0,.012);
+      [.5,.64,.77,.9,1].forEach((t,i)=>{
+        const th=3.9+seedOff*.3+turn, q=[x+Math.cos(th)*.13*t*t,mouth[1]+.86*(t*1.25-t*t*.25),z+Math.sin(th)*.13*t*t];
+        const g=th+i*2.4, e=i===4?top.tip:[q[0]+Math.cos(g)*.08,q[1]+.05,q[2]+Math.sin(g)*.08];
+        tube([q,e],[.006,.003],C(0x5a4032),5);
+        bloom(e,[Math.cos(g),.6,Math.sin(g)],.043,C(0xd86a90),C(0xfbe3ea),[[5,1.28,1,.55]],.45,.12,i);
+        seeds(e,.008,gold,4,.012);
+        if(i<4) ball(q[0]-Math.cos(g)*.022,q[1]+.02,q[2]-Math.sin(g)*.022,.012,.015,.012,C(0xc9557c),6);
+      });
+      // leaves breaking the rim
+      for(let i=0;i<7;i++) {
+        const th=i*.9+turn, d=unit([Math.cos(th),.5+rnd(i+seedOff)*.5,Math.sin(th)]);
+        blade([x+d[0]*.05,baseY+.44,z+d[2]*.05],d,unit([-d[0]*.5,1,-d[2]*.5]),.2+rnd(i*5+seedOff)*.08,.047,sc(green,.82),sc(pale,.9),.45,-.45,.9);
+      }
+      // a few petals let fall
+      for(let i=0;i<6;i++) {
+        const th=rnd(i*7+seedOff)*6.283, r=.18+rnd(i*11+seedOff)*.2, d=[Math.cos(th*3),0,Math.sin(th*3)];
+        blade([x+Math.cos(th)*r,baseY+.012,z+Math.sin(th)*r],d,[0,1,0],.06,.026,...tones[seedOff?1:0],.4,.1,.15);
+      }
     }
     flowerVase(-1.30,-0.28,.825,0);
     flowerVase(-0.35,0.62,.825,2);
@@ -1705,63 +1804,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
                    [ex, gradedGroundY(ex, ez) - .03, ez]],
           [.08, .045, .012], darkBark, 8, .2, 12);
       }
-      // Primary limbs from five different trunk heights, then secondaries
-      // diverging from the outer half of each primary.
-      // Five-point spines spread around the full circle (south, south-east,
-      // south-west, west-north-west, north, north-north-east, east leader)
-      // instead of radiating left/right in one plane: steep rise from the
-      // trunk, an elbowed arc with a sideways kink, then a tip that droops
-      // under the blossom load (lowest limbs droop most).
-      const prims = [
-        [Pt(0.15, 1.60, 0.02), Pt(0.17, 1.98, 0.53), Pt(0.01, 2.38, 1.22), Pt(0.11, 2.46, 1.82), Pt(0.23, 2.28, 2.32)],
-        [Pt(-0.03, 2.20, -0.07), Pt(-0.53, 2.65, -0.30), Pt(-1.30, 3.12, -0.42), Pt(-1.85, 3.20, -0.79), Pt(-2.30, 3.02, -1.13)],
-        [Pt(0.14, 2.45, 0.05), Pt(0.57, 2.85, 0.35), Pt(1.02, 3.25, 0.97), Pt(1.63, 3.33, 1.19), Pt(2.11, 3.19, 1.43)],
-        [Pt(0.09, 2.80, -0.17), Pt(-0.42, 3.22, 0.10), Pt(-1.02, 3.65, 0.62), Pt(-1.77, 3.72, 0.66), Pt(-2.21, 3.58, 1.05)],
-        [Pt(-0.11, 3.30, -0.30), Pt(0.06, 3.75, -0.73), Pt(0.48, 4.15, -1.24), Pt(0.45, 4.25, -1.84), Pt(0.68, 4.15, -2.25)],
-        [Pt(-0.11, 3.30, -0.30), Pt(-0.24, 3.70, -0.77), Pt(-0.64, 4.10, -1.34), Pt(-0.51, 4.20, -1.97), Pt(-0.68, 4.10, -2.43)],
-        [Pt(-0.26, 3.75, -0.43), Pt(0.01, 4.05, -0.54), Pt(0.42, 4.33, -0.55), Pt(0.76, 4.43, -0.62), Pt(0.95, 4.37, -0.92)],
-      ];
-      const primR = [[.11, .09, .068, .045, .028], [.105, .086, .064, .042, .026], [.10, .082, .06, .04, .024],
-                     [.115, .094, .07, .046, .028], [.09, .074, .055, .036, .022], [.085, .07, .052, .034, .02],
-                     [.07, .058, .044, .03, .018]];
-      for (let i = 0; i < prims.length; i++)
-        curveTube(prims[i], primR[i], bark, 10, .13, 36);
-      const secs = [
-        [[0.03, 2.40, 1.34], [-0.22, 2.62, 1.66], [-0.53, 2.72, 1.92], [-0.68, 2.66, 2.25]],
-        [[-1.30, 3.12, -0.42], [-1.71, 3.34, -0.33], [-2.14, 3.44, -0.32], [-2.47, 3.38, -0.15]],
-        [[1.14, 3.27, 1.01], [1.21, 3.49, 1.39], [1.19, 3.59, 1.79], [1.33, 3.53, 2.10]],
-        [[-1.02, 3.65, 0.62], [-1.17, 3.87, 1.03], [-1.40, 3.97, 1.42], [-1.45, 3.91, 1.80]],
-        [[0.48, 4.17, -1.36], [0.80, 4.39, -1.53], [1.17, 4.49, -1.62], [1.40, 4.43, -1.85]],
-        [[-0.64, 4.10, -1.34], [-0.97, 4.32, -1.54], [-1.26, 4.42, -1.81], [-1.59, 4.36, -1.89]],
-        [[0.55, 4.37, -0.58], [0.82, 4.59, -0.44], [1.04, 4.69, -0.22], [1.30, 4.63, -0.18]],
-      ];
-      for (const sp of secs)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.05, .038, .024, .011], bark, 10, .1, 26);
-      // Second tier of sub-branches: another secondary off each primary,
-      // rotated to the opposite side from the first, plus a smaller third
-      // tier off the first secondaries — filling the gaps between limbs.
-      const secs2 = [
-        [[0.06, 2.42, 1.51], [0.29, 2.62, 1.75], [0.46, 2.71, 2.04], [0.72, 2.65, 2.19]],
-        [[-1.70, 3.18, -0.69], [-1.85, 3.38, -1.02], [-1.93, 3.47, -1.39], [-2.14, 3.41, -1.64]],
-        [[1.22, 3.28, 1.04], [1.52, 3.48, 0.97], [1.85, 3.57, 0.98], [2.09, 3.51, 0.84]],
-        [[-1.50, 3.69, 0.65], [-1.87, 3.89, 0.54], [-2.22, 3.98, 0.36], [-2.56, 3.92, 0.34]],
-        [[0.47, 4.19, -1.48], [0.37, 4.39, -1.80], [0.34, 4.48, -2.14], [0.18, 4.42, -2.38]],
-        [[-0.57, 4.16, -1.69], [-0.39, 4.36, -1.99], [-0.14, 4.45, -2.25], [-0.05, 4.39, -2.55]],
-        [[0.69, 4.41, -0.61], [0.77, 4.61, -0.88], [0.92, 4.70, -1.12], [0.91, 4.64, -1.38]],
-      ];
-      for (const sp of secs2)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.042, .032, .02, .009], bark, 10, .1, 24);
-      const ters = [
-        [[-0.42, 2.69, 1.83], [-0.72, 2.85, 1.92], [-1.00, 2.81, 2.06]],
-        [[-1.93, 3.39, -0.33], [-2.17, 3.55, -0.09], [-2.38, 3.51, 0.18]],
-        [[1.19, 3.57, 1.71], [1.03, 3.73, 1.96], [0.91, 3.69, 2.24]],
-        [[-1.30, 3.93, 1.25], [-1.25, 4.09, 1.60], [-1.15, 4.05, 1.93]],
-        [[1.07, 4.46, -1.60], [1.38, 4.62, -1.53], [1.69, 4.58, -1.51]],
-        [[-1.11, 4.37, -1.68], [-1.45, 4.53, -1.65], [-1.77, 4.49, -1.58]],
-        [[1.01, 4.68, -0.25], [1.09, 4.84, 0.01], [1.21, 4.80, 0.26]],
-      ];
-      for (const sp of ters)
-        curveTube(sp.map(p => Pt(p[0], p[1], p[2])), [.03, .019, .008], bark, 8, .09, 18);
+      // Limbs and forks are grown after cluster() is defined, below.
       // Blossom palettes: reference pinks with deep-pink foci.
       const tones = [C(0xf9c3d4), C(0xf6a8c1), C(0xfde0e9), C(0xf293b5)];
       const darks = [C(0xef8fb4), C(0xe573a4), C(0xf6b1c9), C(0xec6fa0)];
@@ -1790,9 +1833,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
               const px = I[0] + F[0] * along, py = I[1] + F[1] * along, pz = I[2] + F[2] * along;
               const len = MM * s * (.9 + R() * 1.05);
               const xa = R() * Math.PI * 2, hr = (R() * 1.13 - .36) * len;
-              const dir = [Math.cos(xa) * hr + F[0] * .12, len + F[1] * .12, Math.sin(xa) * hr + F[2] * .12];
-              const hw2 = (R() * .42 - .21) * len;
-              const wid = [Math.cos(xa + 1.57) * hw2, len * (.17 + R() * .15), Math.sin(xa + 1.57) * hw2];
+              const dir = [Math.cos(xa) * len + F[0] * .12, hr * .7 + F[1] * .12, Math.sin(xa) * len + F[2] * .12];
+              const hw2 = (.22 + R() * .12) * len;
+              const wid = [Math.cos(xa + 1.57) * hw2, len * (R() * .3 - .1), Math.sin(xa + 1.57) * hw2];
               hb.leaf(P(X + px, py, pz), P(dir[0], dir[1], dir[2]), P(wid[0], wid[1], wid[2]),
                 baseCol, bright, len * (.07 + R() * .16));
             }
@@ -1832,31 +1875,52 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
         }
         hb.kind = 0;
       }
-      function extTip(pts, amt) {
-        const a = crP(pts, .82), b = pts[pts.length - 1];
-        return [b[0] + (b[0] - a[0]) * amt, b[1] + (b[1] - a[1]) * amt + .06 * s, b[2] + (b[2] - a[2]) * amt];
+      // A real crown is a hierarchy, not a set of copies: six limbs that
+      // differ in height, reach and girth, each forking at uneven places into
+      // thinner, crooked branches, which fork once more. Blossom gathers on
+      // the ends, leaving gaps where the wood shows. All points are offsets
+      // from the trunk foot.
+      const pads = [];
+      const keep = p => [Math.max(p[0], -2.45), Math.min(Math.max(p[1], 1.9), 4.95), p[2]];
+      function grow(pts, r0, r1, depth) {
+        curveTube(pts.map(p => Pt(p[0], p[1], p[2])), [r0, r0 * .5 + r1 * .5, r0 * .2 + r1 * .8, r1],
+          bark, depth > 1 ? 10 : depth ? 7 : 5, depth ? .14 : .08, depth > 1 ? 32 : depth ? 16 : 9);
+        const end = pts[pts.length - 1];
+        const len = pts.reduce((n, p, i) => i ? n + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1], p[2] - pts[i - 1][2]) : 0, 0);
+        pads.push({ base: crP(pts, .68), tip: end, spread: [.3, .39, .52][depth] * (.8 + R() * .4) });
+        if (!depth) return;
+        let side = R() < .5 ? 1 : -1, t = .24 + R() * .2;
+        for (let c = 0; c < (depth > 1 ? 3 : 2); c++, side = -side) {
+          const from = crP(pts, t), u = crP(pts, t - .08), v = crP(pts, t + .08);
+          let az = Math.atan2(v[2] - u[2], v[0] - u[0]) + side * (.55 + R() * .75);
+          const cl = len * (.3 + R() * .22) * (1.15 - t * .4), rise = cl * (R() * .7 - .08);
+          const path = [from];
+          let q = from;
+          for (const [step, up] of [[.4, .6], [.34, .34], [.28, .06]]) {
+            q = keep([q[0] + Math.cos(az) * cl * step, q[1] + rise * up + (R() - .5) * cl * .2, q[2] + Math.sin(az) * cl * step]);
+            path.push(q);
+            az += (R() - .5) * 1.1;
+          }
+          const cr = (r0 + (r1 - r0) * t) * (.56 + R() * .14);
+          grow(path, cr, cr * .3, depth - 1);
+          t = Math.min(.86, t + .17 + R() * .17);
+        }
       }
-      for (let i = 0; i < prims.length; i++) {
-        const p = prims[i];
-        cluster(crP(p, .72), extTip(p, .35), .85, .42, .72, 84, .15, i);
-        const mt = crP(p, .66);
-        cluster(crP(p, .38), [mt[0] + .1 * s, mt[1] + .32 * s, mt[2] + .08 * s], .55, .3, .6, 48, .12, i + 2);
-        const mt2 = crP(p, .8);
-        cluster(crP(p, .52), [mt2[0] + .05 * s, mt2[1] + .3 * s, mt2[2] + .05 * s], .5, .28, .58, 40, .11, i + 1);
-      }
-      for (let i = 0; i < secs.length; i++) {
-        const sp = secs[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .68, .38, .62, 60, .13, i + 1);
-      }
-      for (let i = 0; i < secs2.length; i++) {
-        const sp = secs2[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .7), extTip(sp, .3), .6, .36, .58, 46, .12, i + 3);
-      }
-      for (let i = 0; i < ters.length; i++) {
-        const sp = ters[i].map(p => Pt(p[0], p[1], p[2]));
-        cluster(crP(sp, .65), extTip(sp, .3), .48, .33, .5, 30, .105, i + 2);
-      }
-      cluster(crP(prims[6], .55), extTip(prims[6], .5), .7, .36, .65, 70, .135, 1);
+      // west sweep (the long low one), heavy east, west-back, leader,
+      // back-east, short front limb
+      grow([[.15, 1.55, .02], [-.42, 2.12, .18], [-1.18, 2.24, .66], [-1.62, 2.72, .62], [-2.3, 2.7, 1.08]], .17, .035, 2);
+      grow([[-.02, 2.15, -.07], [.66, 2.58, -.02], [1.02, 3.1, .46], [1.86, 3.14, .52], [2.42, 2.9, 1.06]], .145, .032, 2);
+      grow([[.09, 2.78, -.17], [-.52, 3.28, -.58], [-1.08, 3.38, -.5], [-1.5, 3.95, -1.1], [-2.1, 3.9, -1.34]], .12, .028, 2);
+      grow([[-.25, 3.72, -.43], [.1, 4.22, -.22], [-.12, 4.64, .2], [.26, 4.95, .46]], .06, .022, 2);
+      grow([[-.11, 3.28, -.3], [.42, 3.66, -.82], [.98, 3.78, -1.02], [1.22, 4.36, -1.66]], .095, .024, 2);
+      grow([[.13, 2.45, .04], [.04, 2.9, .62], [.46, 3.1, 1.14], [.24, 3.42, 1.78]], .085, .022, 2);
+      // Share the blossom twigs by crown area, so the total stays the same.
+      const area = pads.reduce((n, p) => n + p.spread * p.spread, 0);
+      pads.forEach((p, i) => {
+        const tip = keep([p.tip[0] * 1.03, p.tip[1] + .07, p.tip[2] * 1.03]);
+        cluster(Pt(p.base[0], p.base[1], p.base[2]), Pt(tip[0], tip[1], tip[2]), p.spread, p.spread * .46,
+          p.spread * .8, Math.round(2230 * p.spread * p.spread / area), .098 + p.spread * .048, i);
+      });
       // Vivid pink grass tufts among the base rocks, as in the reference.
       hb.kind = 0;
       const tuftCols = [C(0xe7548c), C(0xf06292), C(0xd6336c)];
@@ -1985,14 +2049,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       box(gx,1.09,-1.50,.07,.03,.18,floorB);
       box(gx,1.115,-1.50,.02,.02,.11,C(0x7a3b36));
     }
-    // veranda bench with the household cat asleep in the sun
+    // veranda bench
     box(1.55,1.235,-1.55,.78,.05,.27,floorB);
     for(const bx of [1.24,1.86]) box(bx,1.15,-1.55,.06,.16,.22,dark);
-    ball(1.50,1.335,-1.55,.34,.13,.25,C(0xb07a45),12);
-    ball(1.66,1.32,-1.47,.14,.115,.13,C(0xb07a45),10);
-    ball(1.62,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
-    ball(1.70,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
-    tube([[1.34,1.29,-1.66],[1.36,1.27,-1.42],[1.52,1.27,-1.40]],[.026,.02,.012],C(0x8a5c34),8);
     // futon aired over the pavilion deck rail (tagged cloth, finish 6:
     // the hanging panels breathe gently in the wind, pinned at the rail)
     box(1.05,1.765,3.62,.56,.06,.20,C(0xd9d2bd));
@@ -2534,13 +2593,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // boat-yard stores on the west shore: crates and a barrel
   {
-    box(-0.55,1.14,5.85,.42,.42,.42,timber);
-    box(-0.55,1.05,6.06,.44,.06,.03,timberDark);
-    box(-0.55,1.24,6.06,.44,.06,.03,timberDark);
-    box(-0.53,1.56,5.83,.40,.42,.40,timberLight,.16);
-    b.tube([V(-1.85,.93,5.85),V(-1.85,1.21,5.85),V(-1.85,1.48,5.85)],[.15,.185,.15],timber,12);
-    b.tube([V(-1.85,1.06,5.85),V(-1.85,1.12,5.85)],[.19,.19],timberDark,12);
-    b.tube([V(-1.85,1.31,5.85),V(-1.85,1.37,5.85)],[.185,.185],timberDark,12);
+    box(-0.30,1.14,5.85,.42,.42,.42,timber);
+    box(-0.30,1.05,6.06,.44,.06,.03,timberDark);
+    box(-0.30,1.24,6.06,.44,.06,.03,timberDark);
+    box(-0.28,1.56,5.83,.40,.42,.40,timberLight,.16);
+    b.tube([V(-2.02,.93,5.85),V(-2.02,1.21,5.85),V(-2.02,1.48,5.85)],[.15,.185,.15],timber,12);
+    b.tube([V(-2.02,1.06,5.85),V(-2.02,1.12,5.85)],[.19,.19],timberDark,12);
+    b.tube([V(-2.02,1.31,5.85),V(-2.02,1.37,5.85)],[.185,.185],timberDark,12);
   }
   // coiled rope and a bucket on the landing; oars racked on its west edge
   for(const [ccx,ccz] of [[-1.57,9.80]]) {

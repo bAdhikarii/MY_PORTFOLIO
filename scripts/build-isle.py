@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build pipeline for the isle garden.
 
-1. Splice src/isle/second-island.js, character.js, boating.js and trim.js into src/isle/app.txt between the
+1. Splice src/isle/second-island.js, character.js, boating.js, trim.js, nature.js, life.js, roro.js and play.js into src/isle/app.txt between the
    "companion island" comment and the bridge comment (verbatim replace).
 2. Wrap app.txt as a JSON-escaped string inside the bootstrap IIFE
    (canvas/notice injection + script textContent) -> src/isle/bundle.js.
@@ -29,10 +29,14 @@ def main() -> None:
 
     bo = (ISLE / "boating.js").read_text(encoding="utf-8")
     na = (ISLE / "nature.js").read_text(encoding="utf-8")
+    li = (ISLE / "life.js").read_text(encoding="utf-8")
+
+    ro = (ISLE / "roro.js").read_text(encoding="utf-8")
+    pl = (ISLE / "play.js").read_text(encoding="utf-8")
 
     i = app.index(START_MARKER) + len(START_MARKER)
     j = app.index(END_MARKER, i)
-    app = app[:i] + si + "\n" + ch + "\n" + bo + "\n" + tr + "\n" + na + "\n" + app[j:]
+    app = app[:i] + si + "\n" + ch + "\n" + bo + "\n" + tr + "\n" + na + "\n" + li + "\n" + ro + "\n" + pl + "\n" + app[j:]
     (ISLE / "app.txt").write_text(app, encoding="utf-8")
 
     body = (ISLE / "body.html").read_text(encoding="utf-8")
@@ -44,10 +48,12 @@ def main() -> None:
         + ";var a="
         + esc(app)
         # Paint the #loading screen first: the synchronous scene build
-        # starts only after the browser has presented one frame.
+        # starts only after its picture has loaded (see head.html) and
+        # the browser has presented one frame.
         + ";function go(){var s=document.createElement('script');s.textContent=a;"
         "document.body.appendChild(s);s.remove();}"
-        "requestAnimationFrame(function(){setTimeout(go,0);});})();\n"
+        "(window.__still||Promise.resolve()).then(function(){"
+        "requestAnimationFrame(function(){setTimeout(go,0);});});})();\n"
     )
     (ISLE / "bundle.js").write_text(bundle, encoding="utf-8")
 
