@@ -1547,8 +1547,11 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       boats.forEach((bt, i) => api.boats.push(makeBoat(bt, i, oarGeo)));
     }
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
-    api.dog = createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, vertexShader: VS, makePath, contactShadow, groundAt, nav: api.nav, man: api.man, env, ripple,
-      sound: (kind, x) => voice(kind, x), fliers, birds });
+    // Roro arrives when his model has: the man does not wait for him
+    loadRoro(url.replace(/[^/]*$/, "")).then(asset => {
+      api.dog = createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, nav: api.nav, man: api.man, env, ripple,
+        sound: (kind, x) => voice(kind, x), fliers, birds });
+    }).catch(e => console.warn(e && e.message || e));
     const trail = wake && wakeBox && createWake(wake, wakeBox);
     let scareAt = 0;
     api.update = dt => {

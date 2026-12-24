@@ -13,3 +13,11 @@ textures baked to vertex colour.
 - Body, trousers and boots: Ready Player Me example avatars, MIT licence
   (licenses/visage.txt).  https://github.com/readyplayerme/visage
 - Renderer: three.js, MIT licence (licenses/three.txt).
+
+Roro the dog (assets/dog.bin, assets/dog.jpg)
+
+"Barry — PetFlow team, the University of Hong Kong", licensed under
+Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Source: https://github.com/jackysywk/barry
+Changes (scripts/build-dog.py): skin weights smoothed, geometry and animation
+quantised and resampled, coat texture resized, some maps and clips left out.

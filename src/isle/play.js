@@ -62,7 +62,8 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   const sheet = el("section", "play-sheet");
   sheet.hidden = true; sheet.setAttribute("aria-label", "Activities");
   const grid = (items, who) => '<div class="play-grid" data-who="' + who + '">' + items.map(([id, label]) => '<button type="button" data-do="' + id + '">' + label + "</button>").join("") + "</div>";
-  sheet.innerHTML = '<header><button type="button" data-tab="him">Him</button><button type="button" data-tab="roro">Roro</button><button type="button" data-shut aria-label="Close">&#10005;</button></header>' + grid(HIM, "him") + grid(RORO, "roro");
+  sheet.innerHTML = '<header><button type="button" data-tab="him">Him</button><button type="button" data-tab="roro">Roro</button><button type="button" data-shut aria-label="Close">&#10005;</button></header>' + grid(HIM, "him") + grid(RORO, "roro") +
+    '<p class="play-credit" data-who="roro">Dog model: <a href="https://github.com/jackysywk/barry" target="_blank" rel="noopener">Barry</a> by the PetFlow team, University of Hong Kong, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, adapted.</p>';
   const toast = el("div", "play-toast"), tag = el("div", "play-tag"), marks = el("div", "play-marks");
   toast.hidden = tag.hidden = true; toast.setAttribute("role", "status");
   marks.setAttribute("aria-hidden", "true");
@@ -80,7 +81,7 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   function showTab(name) {
     tab = name;
     for (const b of sheet.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
-    for (const g of sheet.querySelectorAll(".play-grid")) g.hidden = g.dataset.who !== name;
+    for (const g of sheet.querySelectorAll(".play-grid,.play-credit")) g.hidden = g.dataset.who !== name;
     refreshMenu();
   }
   function refreshMenu() {
