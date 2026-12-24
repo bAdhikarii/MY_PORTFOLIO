@@ -5314,8 +5314,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const und = .06 * noise2(lx * .45 + 9, lz * .45 - 3, 5) * sm01((Math.hypot(lx + .4, lz + .3) - 3) / 3);
     let h = lerpN(naturalHeight(lx, lz), .78 + und, plateauWeight(lx, lz));
     if (lz > 4.2 && lz < 7.6) {
-      const cw = (1 - sm01((Math.abs(lx + .25) - .55) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
-      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2.7)), cw);
+      // the ramp spans the whole width of the steps and stays below their treads
+      const cw = (1 - sm01(Math.max(-1.8 - lx, lx - .3) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
+      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2)), cw);
     }
     return h;
   }
@@ -5339,6 +5340,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
   const distPath = (x, z) => { let m = 1e9; for (const line of pathLines) for (let i = 0; i < line.length-1; i++) { const d = segDist2(x, z, line[i][0], line[i][1], line[i+1][0], line[i+1][1]); if (d < m) m = d; } return Math.sqrt(m); };
   const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
+  // paving that must stay walkable [x0, x1, z0, z1]: no rocks or plants on it
+  const walkways = [
+    [-3.75, 1.55, 2.05, 3.66],   // courtyard behind the gate
+    [-1.78, -.42, 3.6, 4.2],     // paved crossing up to the gate
+    [-1.85, -.35, 5.9, 6.75],    // steps down to the boat yard
+  ];
+  const onWalkway = (x, z, pad = 0) => walkways.some(r => x > r[0] - pad && x < r[1] + pad && z > r[2] - pad && z < r[3] + pad);
   {
     const tb = new Builder();
     tb.kind = 1;
@@ -5493,6 +5501,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     // === ROCKPORT END ===
     function rockAt(lx, cy, lz, sx, sy, sz, rot, hex, disp, level, flat, register = false) {
+      // fine gravel may lie on a path; anything bigger must not
+      const size = Math.max(sx, sz);
+      if (size > .08 && onWalkway(lx, lz, size * .8)) return;
       rockQn(tb, point(X + lx, cy, lz), { x: sx, y: sy, z: sz }, rot, hex, disp, level, flat);
       if (register) rockCentres.push([lx, lz, sx, sz, cy + sy * 1.15]);
     }
@@ -5507,7 +5518,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       [8.35, -2.7, 1.2, .85, 1.0, 5], [7.55, 3.55, .62, .44, .55, 4],
       [8.4, -.4, .7, .55, .65, 4], [7.6, -3.1, .55, .42, .55, 4],
       [5.5, -5.4, .8, .52, .7, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
-      [3.85, 2.95, .5, .38, .45, 4], [-1.6, 6.3, .5, .35, .5, 4],
+      [3.85, 2.95, .5, .38, .45, 4], [-2.5, 6.3, .5, .35, .5, 4],
     ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
     // shoreline ring on the far arc only, like N1 (its 67 ring rocks cover
     // the far half; the near shore is sand, path and pebbles meeting the
@@ -5673,7 +5684,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [-4.15, 1.95, 4.05, 6.15],   // front gate apron
     [5.45, 7.55, 2.95, 4.85],      // sakura garden base
   ];
-  const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+  const inPlantRect = (x, z) => onWalkway(x, z) || plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
@@ -7630,13 +7641,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // boat-yard stores on the west shore: crates and a barrel
   {
-    box(-0.55,1.14,5.85,.42,.42,.42,timber);
-    box(-0.55,1.05,6.06,.44,.06,.03,timberDark);
-    box(-0.55,1.24,6.06,.44,.06,.03,timberDark);
-    box(-0.53,1.56,5.83,.40,.42,.40,timberLight,.16);
-    b.tube([V(-1.85,.93,5.85),V(-1.85,1.21,5.85),V(-1.85,1.48,5.85)],[.15,.185,.15],timber,12);
-    b.tube([V(-1.85,1.06,5.85),V(-1.85,1.12,5.85)],[.19,.19],timberDark,12);
-    b.tube([V(-1.85,1.31,5.85),V(-1.85,1.37,5.85)],[.185,.185],timberDark,12);
+    box(-0.30,1.14,5.85,.42,.42,.42,timber);
+    box(-0.30,1.05,6.06,.44,.06,.03,timberDark);
+    box(-0.30,1.24,6.06,.44,.06,.03,timberDark);
+    box(-0.28,1.56,5.83,.40,.42,.40,timberLight,.16);
+    b.tube([V(-2.02,.93,5.85),V(-2.02,1.21,5.85),V(-2.02,1.48,5.85)],[.15,.185,.15],timber,12);
+    b.tube([V(-2.02,1.06,5.85),V(-2.02,1.12,5.85)],[.19,.19],timberDark,12);
+    b.tube([V(-2.02,1.31,5.85),V(-2.02,1.37,5.85)],[.185,.185],timberDark,12);
   }
   // coiled rope and a bucket on the landing; oars racked on its west edge
   for(const [ccx,ccz] of [[-1.57,9.80]]) {
@@ -7893,6 +7904,75 @@ void main(){
         o.dx = b.x - a.x; o.dz = b.z - a.z;
         return o;
       },
+    };
+  }
+
+  // ---------------------------------------------------------------- footing
+  // groundAt is only the lie of the land: the slabs, steps and planks are drawn
+  // on top of it. Index the upward faces along the walking lines, once, so feet
+  // can stand on what is actually there.
+  let footing = null;
+  const stand = (x, z, y) => footing ? footing(x, z, y) ?? y : y;
+  async function buildFooting(lines) {
+    const C = .25, key = (i, k) => (i + 2048) * 4096 + k + 2048, cells = new Map(), o = {};
+    for (const path of lines) for (let at = 0; ; at += .2) {
+      path.at(at, o);
+      const i = Math.floor(o.x / C), k = Math.floor(o.z / C);
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { // and how high the path runs there
+        let cell = cells.get(key(i + a, k + b));
+        if (!cell) cells.set(key(i + a, k + b), cell = { lo: o.y, hi: o.y, faces: [] });
+        cell.lo = Math.min(cell.lo, o.y); cell.hi = Math.max(cell.hi, o.y);
+      }
+      if (at >= path.total) break;
+    }
+    scene.updateMatrixWorld();
+    const meshes = [];
+    scene.traverse(m => { if (m.isMesh && m.material === material && m.geometry.index && m.geometry.attributes.traits) meshes.push(m); });
+    const v = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let slice = performance.now();
+    for (const mesh of meshes) {
+      const P = mesh.geometry.attributes.position, T = mesh.geometry.attributes.traits, idx = mesh.geometry.index.array, m = mesh.matrixWorld.elements;
+      for (let t = 0; t < idx.length; t += 3) {
+        if (t % 30000 === 0 && performance.now() - slice > 6) { await new Promise(done => setTimeout(done)); slice = performance.now(); }
+        if (T.getX(idx[t]) > 2) continue; // building, land and stones (kinds 0-2): no leaves, grass or water
+        for (let c = 0; c < 3; c++) {
+          const n = idx[t + c], x = P.getX(n), y = P.getY(n), z = P.getZ(n);
+          for (let e = 0; e < 3; e++) v[c * 3 + e] = m[e] * x + m[4 + e] * y + m[8 + e] * z + m[12 + e];
+        }
+        const low = Math.min(v[1], v[4], v[7]), high = Math.max(v[1], v[4], v[7]);
+        if (high < -.2 || low > 3) continue;
+        const ux = v[3] - v[0], uy = v[4] - v[1], uz = v[5] - v[2], wx = v[6] - v[0], wy = v[7] - v[1], wz = v[8] - v[2];
+        const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+        if (ny * ny <= .36 * (nx * nx + ny * ny + nz * nz)) continue; // too steep to stand on
+        const i1 = Math.floor(Math.max(v[0], v[3], v[6]) / C), k1 = Math.floor(Math.max(v[2], v[5], v[8]) / C);
+        let tri = null;
+        for (let i = Math.floor(Math.min(v[0], v[3], v[6]) / C); i <= i1; i++)
+          for (let k = Math.floor(Math.min(v[2], v[5], v[8]) / C); k <= k1; k++) {
+            const cell = cells.get(key(i, k));
+            if (cell && high > cell.lo - .4 && low < cell.hi + .5) cell.faces.push(tri = tri || v.slice());
+          }
+      }
+    }
+    const height = (x, z, lo, hi) => { // the highest face at (x, z) between lo and hi
+      let best = null;
+      const cell = cells.get(key(Math.floor(x / C), Math.floor(z / C)));
+      for (const q of cell ? cell.faces : []) {
+        const det = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]);
+        if (Math.abs(det) < 1e-9) continue;
+        const a = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (z - q[8])) / det, b = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (z - q[8])) / det;
+        if (a < -1e-4 || b < -1e-4 || a + b > 1.0001) continue;
+        const h = a * q[1] + b * q[4] + (1 - a - b) * q[7];
+        if (h >= lo && h <= hi && (best === null || h > best)) best = h;
+      }
+      return best;
+    };
+    // a foot is not a point: the highest of a few spots under it, within a step
+    // of the lie of the land (so never up onto a bench or a rail)
+    const R = .06, SPOTS = [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]];
+    footing = (x, z, y) => {
+      let best = null;
+      for (const [dx, dz] of SPOTS) { const h = height(x + dx, z + dz, y - .2, y + .26); if (h !== null && (best === null || h > best)) best = h; }
+      return best;
     };
   }
 
@@ -8818,7 +8898,8 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (st.stop && st.stop.look) yawT = Math.atan2(st.stop.look[0] - P0.x, st.stop.look[1] - P0.z);
       st.yaw += wrapAngle(yawT - st.yaw) * (1 - Math.exp(-dt * 4.5));
       st.x = P0.x; st.z = P0.z;
-      st.y = st.y === null ? P0.y : smooth(st.y, P0.y, 1 - Math.exp(-dt * 12));
+      const floor = stand(P0.x, P0.z, P0.y);
+      st.y = st.y === null ? floor : smooth(st.y, floor, 1 - Math.exp(-dt * 14));
     }
     // walk along a path (forward or back), easing in and to a stop at the end
     function walkPath(path, forward, dt) {
@@ -8830,7 +8911,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (Math.hypot(P0.x - st.x, P0.z - st.z) > 1e-5 && st.v > .02)
         st.yaw += wrapAngle(Math.atan2(P0.x - st.x, P0.z - st.z) - st.yaw) * (1 - Math.exp(-dt * 5));
       st.x = P0.x; st.z = P0.z;
-      st.y = smooth(st.y, P0.y, 1 - Math.exp(-dt * 14));
+      st.y = smooth(st.y, stand(P0.x, P0.z, P0.y), 1 - Math.exp(-dt * 14));
       return left <= .02 && st.v < .05;
     }
 
@@ -8902,7 +8983,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       const turn = (x, z) => { st.yaw += wrapAngle(Math.atan2(x - st.x, z - st.z) - st.yaw) * (1 - Math.exp(-dt * 4)); };
       if (j.id === "pet" || j.id === "treat") {
         turn(d.x, d.z);
-        if (j.phase === "call") { d.order = j.id; d.hold = true; p.go(p.beside(.45), 1.9, () => p.set("stand", 30), "coming to you"); j.phase = "wait"; }
+        if (j.phase === "call") { d.order = j.id; d.hold = true; p.go(p.beside(.5), 1.9, () => p.set("stand", 30), "coming to you"); j.phase = "wait"; }
         if (!j.on) {
           j.wait += dt;
           if ((d.act !== "move" && p.nearMan() < 1) || j.wait > 45) { j.on = true; j.t = 0; p.set(j.id === "treat" ? "sit" : "wag", 12, j.id === "treat" ? "waiting for his biscuit" : "being petted"); }
@@ -8924,7 +9005,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           d.order = "fetch"; d.hold = true;
           const ahead = main.total - st.s > 3.5 ? 1 : -1;
           j.to = { spur: null, s: clamp(st.s + ahead * 3.4, 0, main.total) };
-          p.go(p.beside(.45), 1.9, () => p.set("sit", 30), "ready to play"); j.phase = "wait";
+          p.go(p.beside(.5), 1.9, () => p.set("sit", 30), "ready to play"); j.phase = "wait";
         }
         const aimAt = p.posOf(j.to), next = main.at(Math.min(main.total, st.s + (j.to.s > st.s ? .5 : -.5)), {});
         if (j.phase === "wait") {
@@ -8941,7 +9022,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           if (u <= 0) { const h = hand(0); p.ball.position.set(h[0], h[1], h[2]); }
           else p.ball.position.set(smooth(st.x, aimAt[0], u), smooth(st.y + 1, y1 + .045, u) + Math.sin(u * Math.PI) * .9, smooth(st.z, aimAt[1], u));
           if (j.t > 1) j.on = false;
-          if (j.t > 1.15 && !j.ran) { j.ran = true; j.phase = "fly"; j.t = 1.15; p.go(j.to, 2.3, () => { d.carry = true; j.phase = "back"; p.go(p.beside(.45), 1.7, () => { d.carry = false; j.phase = "done"; p.set("wag", 5, "brought it back!"); }, "bringing it back"); }, "after the ball!"); }
+          if (j.t > 1.15 && !j.ran) { j.ran = true; j.phase = "fly"; j.t = 1.15; p.go(j.to, 2.3, () => { d.carry = true; j.phase = "back"; p.go(p.beside(.5), 1.7, () => { d.carry = false; j.phase = "done"; p.set("wag", 5, "brought it back!"); }, "bringing it back"); }, "after the ball!"); }
           return;
         }
         if (j.phase === "fly") {
@@ -9164,7 +9245,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
             st.mode = "alight"; st.t = 0;
             boatStanding(B, st.from);
             trip.land.at(trip.land.total, P0);
-            st.to = { x: P0.x, y: P0.y, z: P0.z, yaw: Math.atan2(P0.x - st.from.x, P0.z - st.from.z) };
+            st.to = { x: P0.x, y: stand(P0.x, P0.z, P0.y), z: P0.z, yaw: Math.atan2(P0.x - st.from.x, P0.z - st.from.z) };
           }
           break;
         case "alight": {
@@ -9292,6 +9373,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       spurs.fishing = { junction: o.junction, path: makePath(pts) };
     }
     api.nav = isleNav(main, spurs, makePath);
+    api.lines = [main, ...errands.map(o => o.land), ...trips.map(t => t.land), makePath([over, inner, atBucket, atRack])];
     api.man = man;
     return { mesh, update, state: st, trips, errands, poke };
   }
@@ -9310,8 +9392,12 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       boats.forEach((bt, i) => api.boats.push(makeBoat(bt, i, oarGeo)));
     }
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
-    api.dog = createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, vertexShader: VS, makePath, contactShadow, groundAt, nav: api.nav, man: api.man, env, ripple,
-      sound: (kind, x) => voice(kind, x), fliers, birds });
+    // Roro arrives when his model has: the man does not wait for him
+    loadRoro(url.replace(/[^/]*$/, "")).then(asset => {
+      api.dog = createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, footing: (x, z, y) => footing ? footing(x, z, y) : undefined, nav: api.nav, man: api.man, env, ripple,
+        sound: (kind, x) => voice(kind, x), fliers, birds });
+    }).catch(e => console.warn(e && e.message || e));
+    if (material) buildFooting(api.lines).then(() => { api.stand = stand; }).catch(e => console.warn(e && e.message || e));
     const trail = wake && wakeBox && createWake(wake, wakeBox);
     let scareAt = 0;
     api.update = dt => {
@@ -10186,9 +10272,12 @@ function fishRoam(data, at) {
   data.hx = w[0]; data.hz = w[1]; data.hrx = w[2]; data.hrz = w[3];
 }
 
-// Roro, a white Japanese Spitz. One skinned mesh (one draw call) shaded by the
-// same garden fragment shader as the visitor, so sun, night lamps, weather and
-// lake mist fall on him like on everything else. He walks only the garden's
+// Roro, a white Japanese Spitz. His body and movements are the "Barry" model by
+// the PetFlow team (CC BY 4.0, see assets/CREDITS.txt), reshaped into a Spitz
+// and packed by scripts/build-dog.py. One
+// skinned mesh (one draw call) shaded by the same garden fragment shader as the
+// visitor, so sun, night lamps, weather and lake mist fall on him like on
+// everything else. He walks only the garden's
 // own paths (the visitor's route and its spurs), so he never crosses water or
 // walls, and he has a life of his own when nobody is asking anything of him.
 
@@ -10224,142 +10313,95 @@ function isleNav(main, spurs, makePath) {
   return { main, spurs, point, route, end };
 }
 
-function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, vertexShader, makePath, contactShadow, groundAt, nav, man, env, sound, ripple, fliers, birds }) {
+// the two downloads: the packed model and its coat
+async function loadRoro(base = "assets/") {
+  const get = async name => { const r = await fetch(base + name); if (!r.ok) throw new Error("roro: " + name + " " + r.status); return r; };
+  const [bin, coat] = await Promise.all([get("dog.bin").then(r => r.arrayBuffer()), get("dog.jpg").then(r => r.blob())]);
+  let buf = bin;
+  const magic = new Uint8Array(buf, 0, 2);
+  if (magic[0] === 0x1f && magic[1] === 0x8b)
+    buf = await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const n = new DataView(buf).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n)));
+  const blob = (name, Type) => new Type(buf, 4 + n + head.blobs[name][0], head.blobs[name][1] / Type.BYTES_PER_ELEMENT);
+  const picture = await createImageBitmap(coat);
+  const canvas = document.createElement("canvas"); canvas.width = picture.width; canvas.height = picture.height;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true }); ctx.drawImage(picture, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  return { head, blob, coat: { data: new Uint8Array(pixels.buffer), width: canvas.width, height: canvas.height } };
+}
+
+function createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, footing, nav, man, env, sound, ripple, fliers, birds }) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-  const SCALE = 1.15;
+  const SCALE = .76; // model units to garden units: a small-to-medium dog beside him
 
-  // ---------------------------------------------------------------- anatomy
-  // joints: [parent, x, y, z] in model space, standing, facing +z, paws at y 0
-  const JOINTS = [
-    [-1, 0, .215, 0], // 0 hips-to-chest body
-    [0, 0, .235, .09], // 1 chest
-    [1, 0, .285, .15], // 2 neck
-    [2, 0, .35, .185], // 3 head
-    [3, 0, .325, .215], // 4 jaw
-    [3, .045, .395, .175], [3, -.045, .395, .175], // 5 6 ears
-    [0, 0, .255, -.15], [7, 0, .33, -.175], [8, 0, .375, -.125], // 7 8 9 tail, curling forward over the back
-    [1, .062, .19, .105], [10, .062, .098, .11], // 10 11 front left
-    [1, -.062, .19, .105], [12, -.062, .098, .11], // 12 13 front right
-    [0, .065, .19, -.105], [14, .065, .1, -.12], // 14 15 hind left
-    [0, -.065, .19, -.105], [16, -.065, .1, -.12], // 16 17 hind right
-    [4, 0, .318, .255], // 18 tongue
-  ];
-  const J = JOINTS.length;
-  const COAT = [.86, .85, .82], SHADE = [.74, .73, .71], BLACK = [.012, .011, .012], PINK = [.62, .16, .19], RED = [.42, .025, .02], GOLD = [.75, .48, .06];
-  const P = [], N = [], C = [], BJ = [], I = [];
-  let seed = 9173;
-  const sr = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  function vert(j, p, n, c) {
-    P.push(p[0], p[1], p[2]); const l = Math.hypot(n[0], n[1], n[2]) || 1; N.push(n[0] / l, n[1] / l, n[2] / l);
-    C.push(c[0], c[1], c[2]); BJ.push(j, 0, 0, 0); return P.length / 3 - 1;
-  }
-  function oval(j, c, r, col, seg = 14, rings = 9) {
-    const base = P.length / 3;
-    for (let a = 0; a <= rings; a++) {
-      const v = a / rings * Math.PI - Math.PI / 2;
-      for (let b = 0; b <= seg; b++) {
-        const u = b / seg * Math.PI * 2, d = [Math.cos(v) * Math.cos(u), Math.sin(v), Math.cos(v) * Math.sin(u)];
-        vert(j, [c[0] + d[0] * r[0], c[1] + d[1] * r[1], c[2] + d[2] * r[2]], [d[0] / r[0], d[1] / r[1], d[2] / r[2]], col);
-      }
-    }
-    for (let a = 0; a < rings; a++) for (let b = 0; b < seg; b++) {
-      const p = base + a * (seg + 1) + b, q = p + seg + 1;
-      I.push(p, q, p + 1, p + 1, q, q + 1);
-    }
-  }
-  // locks of fur: slim blades lifting off an oval, swept toward `sweep`
-  function fur(j, c, r, count, len, sweep, col = COAT, keep = null) {
-    for (let k = 0; k < count; k++) {
-      const y = 1 - 2 * (k + .5) / count, h = Math.sqrt(1 - y * y), u = k * 2.39996 + sr() * .5;
-      const d = [h * Math.cos(u), y, h * Math.sin(u)];
-      if (keep && !keep(d)) continue;
-      const root = [c[0] + d[0] * r[0] * .94, c[1] + d[1] * r[1] * .94, c[2] + d[2] * r[2] * .94];
-      const out = [d[0] * .55 + sweep[0] + (sr() - .5) * .35, d[1] * .55 + sweep[1] + (sr() - .5) * .35, d[2] * .55 + sweep[2] + (sr() - .5) * .35];
-      const ol = Math.hypot(...out) || 1, L = len * (.7 + sr() * .7);
-      let sx = out[1] * d[2] - out[2] * d[1], sy = out[2] * d[0] - out[0] * d[2], sz = out[0] * d[1] - out[1] * d[0];
-      const sl = Math.hypot(sx, sy, sz) || 1, w = L * .26;
-      sx *= w / sl; sy *= w / sl; sz *= w / sl;
-      const tint = .93 + sr() * .1, c2 = [col[0] * tint, col[1] * tint, col[2] * tint];
-      const n = [d[0] / r[0], d[1] / r[1], d[2] / r[2]];
-      const a = vert(j, [root[0] + sx, root[1] + sy, root[2] + sz], n, c2), b = vert(j, [root[0] - sx, root[1] - sy, root[2] - sz], n, c2);
-      const tip = vert(j, [root[0] + out[0] / ol * L, root[1] + out[1] / ol * L, root[2] + out[2] / ol * L], n, c2);
-      I.push(a, b, tip);
-    }
-  }
-  function cone(j, base, tip, r, col, seg = 7) {
-    const axis = [tip[0] - base[0], tip[1] - base[1], tip[2] - base[2]];
-    const al = Math.hypot(...axis) || 1, a = axis.map(v => v / al);
-    let u = Math.abs(a[1]) > .9 ? [1, 0, 0] : [a[2], 0, -a[0]]; const ul = Math.hypot(...u) || 1; u = u.map(v => v / ul);
-    const v = [a[1] * u[2] - a[2] * u[1], a[2] * u[0] - a[0] * u[2], a[0] * u[1] - a[1] * u[0]];
-    const start = P.length / 3;
-    for (let i = 0; i < seg; i++) {
-      const t = i / seg * Math.PI * 2, d = [0, 1, 2].map(k => u[k] * Math.cos(t) + v[k] * Math.sin(t));
-      vert(j, [base[0] + d[0] * r, base[1] + d[1] * r, base[2] + d[2] * r], d, col);
-    }
-    const top = vert(j, tip, a, col);
-    for (let i = 0; i < seg; i++) I.push(start + i, start + (i + 1) % seg, top);
-  }
-  // body, deep chest and the Spitz's thick neck ruff
-  oval(0, [0, .222, -.045], [.098, .095, .14], COAT);
-  fur(0, [0, .222, -.045], [.098, .095, .14], 340, .045, [0, -.15, -.8]);
-  oval(1, [0, .232, .07], [.11, .11, .105], COAT);
-  fur(1, [0, .232, .07], [.11, .11, .105], 300, .058, [0, -.45, -.45]);
-  oval(2, [0, .29, .14], [.082, .085, .072], COAT);
-  fur(2, [0, .28, .135], [.092, .095, .08], 260, .068, [0, -.55, -.3]);
-  // head, cheeks, the short fox muzzle
-  oval(3, [0, .358, .195], [.066, .062, .062], COAT);
-  fur(3, [0, .355, .188], [.064, .06, .056], 170, .028, [0, -.2, -.7], COAT, d => d[2] < .55);
-  for (const s of [-1, 1]) fur(3, [s * .038, .335, .2], [.032, .03, .032], 36, .036, [s * .7, -.25, -.45]);
-  oval(3, [0, .343, .258], [.031, .027, .042], COAT, 10, 7);
-  oval(4, [0, .318, .246], [.025, .012, .036], SHADE, 8, 5);
-  oval(3, [0, .353, .301], [.014, .012, .011], BLACK, 8, 6); // nose
-  for (const s of [-1, 1]) {
-    oval(3, [s * .028, .374, .247], [.0105, .0095, .008], BLACK, 8, 6); // eyes
-    oval(3, [s * .0255, .377, .2545], [.0028, .0028, .002], [1, 1, 1], 5, 3); // glint
-  }
-  oval(3, [0, .333, .288], [.017, .0026, .006], BLACK, 6, 3); // lips
-  // pointed, upright ears
-  for (const [j, s] of [[5, 1], [6, -1]]) {
-    cone(j, [s * .044, .392, .178], [s * .066, .472, .166], .028, COAT);
-    cone(j, [s * .044, .398, .192], [s * .062, .452, .179], .014, PINK, 5);
-    fur(j, [s * .046, .398, .174], [.026, .018, .02], 18, .022, [s * .4, .6, -.3]);
-  }
-  // collar and tag
-  for (let k = 0; k < 22; k++) {
-    const t = k / 22 * Math.PI * 2;
-    oval(2, [Math.cos(t) * .086, .272 - .022 * Math.sin(t), .148 + Math.sin(t) * .074], [.015, .0085, .015], RED, 6, 4);
-  }
-  oval(2, [0, .236, .228], [.013, .015, .006], GOLD, 7, 5);
-  // the plume tail, curled over the back
-  for (const [j, c, r, n, sweep] of [[7, [0, .288, -.176], [.04, .05, .04], 110, [0, .55, -.6]],
-    [8, [0, .362, -.158], [.044, .044, .048], 130, [0, .7, -.1]], [9, [0, .372, -.092], [.042, .036, .052], 120, [0, .3, .6]]]) {
-    oval(j, c, r, COAT, 10, 7); fur(j, c, r, n, .068, sweep);
-  }
-  // legs: feathered above, neat below, round paws
-  for (const [up, low, x, z, hind] of [[10, 11, .062, .108, 0], [12, 13, -.062, .108, 0], [14, 15, .065, -.108, 1], [16, 17, -.065, -.108, 1]]) {
-    oval(up, [x, .158, z - (hind ? .004 : 0)], [hind ? .038 : .029, .062, hind ? .05 : .034], COAT, 9, 6);
-    fur(up, [x, .158, z - .008], [hind ? .04 : .029, .058, hind ? .048 : .032], hind ? 80 : 44, .033, [0, -.45, -.65]);
-    oval(low, [x, .072, z - (hind ? .01 : 0)], [.019, .052, .021], COAT, 8, 5);
-    oval(low, [x, .018, z + (hind ? .004 : .014)], [.025, .018, .033], COAT, 8, 5);
-    for (const t of [-.012, 0, .012]) oval(low, [x + t, .014, z + (hind ? .034 : .044)], [.0055, .006, .006], SHADE, 5, 3);
-  }
-  oval(18, [0, .312, .278], [.0105, .004, .024], PINK, 7, 4);
-
+  // ---------------------------------------------------------------- body
+  const { head, blob: read } = asset;
+  const J = head.joints, V = head.vertices, parents = head.parents, MORPHS = head.morphs.length;
+  const joint = name => head.names.indexOf(name);
   const geometry = new Geometry();
-  const weights = new Float32Array(P.length / 3 * 4);
-  for (let i = 0; i < weights.length; i += 4) weights[i] = 1;
-  geometry.setAttribute("position", new Attribute(new Float32Array(P), 3));
-  geometry.setAttribute("normal", new Attribute(new Float32Array(N), 3));
-  geometry.setAttribute("pigment", new Attribute(new Float32Array(C), 3));
-  geometry.setAttribute("aJoint", new Attribute(new Float32Array(BJ), 4));
-  geometry.setAttribute("aWeight", new Attribute(weights, 4));
-  geometry.setIndex(new Attribute(new Uint16Array(I), 1));
+  {
+    const q = read("pos", Uint16Array), pos = new Float32Array(V * 3), lo = head.posMin, hi = head.posMax;
+    for (let i = 0; i < pos.length; i++) pos[i] = lo[i % 3] + q[i] / 65535 * (hi[i % 3] - lo[i % 3]);
+    geometry.setAttribute("position", new Attribute(pos, 3));
+    geometry.setAttribute("normal", new Attribute(read("nrm", Int8Array), 3, true));
+    geometry.setAttribute("uv", new Attribute(read("uv", Uint16Array), 2, true));
+    geometry.setAttribute("aJoint", new Attribute(read("jnt", Uint8Array), 4));
+    geometry.setAttribute("aWeight", new Attribute(read("wgt", Uint8Array), 4, true));
+    geometry.setIndex(new Attribute(read("idx", Uint16Array), 1));
+  }
+  // shape controls (mouth, eyelids, tongue, breath): per vertex, per shape, a
+  // position and a normal offset, looked up in the vertex stage
+  const WIDE = 1024, tall = Math.ceil(V * MORPHS * 2 / WIDE);
+  const deltas = new Float32Array(WIDE * tall * 4);
+  head.morphs.forEach((m, k) => {
+    const at = read("mi" + k, Uint16Array), dp = read("mp" + k, Int16Array), dn = read("mn" + k, Int8Array);
+    for (let i = 0; i < m.count; i++) {
+      const o = (k * V + at[i]) * 8;
+      for (let c = 0; c < 3; c++) { deltas[o + c] = dp[i * 3 + c] / 32767 * m.scale; deltas[o + 4 + c] = dn[i * 3 + c] / 127; }
+    }
+  });
+  const morphTex = new DataTexture(deltas, WIDE, tall, 1023, 1015);
+  morphTex.needsUpdate = true;
+  const coat = new DataTexture(asset.coat.data, asset.coat.width, asset.coat.height, 1023, 1009);
+  coat.magFilter = 1006; coat.minFilter = 1008; coat.generateMipmaps = true; coat.anisotropy = 4; coat.needsUpdate = true;
   const data = new Float32Array(J * 16);
   const tex = new DataTexture(data, 4, J, 1023, 1015);
-  const material = makeMaterial({ boneTex: { value: tex } });
-  material.vertexShader = vertexShader;
+  const shapes = new Float32Array(MORPHS);
+  const material = makeMaterial({ boneTex: { value: tex }, morphTex: { value: morphTex }, morphW: { value: shapes }, glbAtlas: { value: coat } });
+  material.vertexShader = `uniform sampler2D boneTex;
+uniform sampler2D morphTex;
+uniform float morphW[${MORPHS}];
+attribute vec4 aJoint;
+attribute vec4 aWeight;
+centroid varying vec2 vGlbUv;
+centroid varying vec4 vGlbRect;
+centroid varying float vGlbTex;
+centroid varying vec3 vWorld;
+centroid varying vec3 vNormal;
+centroid varying vec3 vColor;
+centroid varying vec3 vData;
+mat4 bone(float j){
+  int y=int(j+.5);
+  return mat4(texelFetch(boneTex,ivec2(0,y),0),texelFetch(boneTex,ivec2(1,y),0),
+              texelFetch(boneTex,ivec2(2,y),0),texelFetch(boneTex,ivec2(3,y),0));
+}
+void main(){
+  vec3 q=position,n=normal;
+  for(int i=0;i<${MORPHS};i++){
+    if(morphW[i]<.004)continue;
+    int t=(i*${V}+gl_VertexID)*2;
+    q+=texelFetch(morphTex,ivec2(t%${WIDE},t/${WIDE}),0).xyz*morphW[i];
+    n+=texelFetch(morphTex,ivec2((t+1)%${WIDE},(t+1)/${WIDE}),0).xyz*morphW[i];
+  }
+  mat4 S=bone(aJoint.x)*aWeight.x+bone(aJoint.y)*aWeight.y+bone(aJoint.z)*aWeight.z+bone(aJoint.w)*aWeight.w;
+  vec3 p=(S*vec4(q,1.)).xyz;
+  vNormal=normalize(mat3(S)*n);
+  vWorld=p;vColor=vec3(1.);vData=vec3(0.,0.,6.);
+  vGlbUv=uv;vGlbRect=vec4(0.,0.,1.,1.);vGlbTex=1.;
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+}`;
   material.side = 2;
   const mesh = new Mesh(geometry, material);
   mesh.frustumCulled = false; mesh.layers.set(3);
@@ -10386,16 +10428,45 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
   }
   const ball = blob(".85,.16,.05", .042), biscuit = blob(".55,.32,.12", .022, .5);
 
-  // ---------------------------------------------------------------- pose
-  const rot = Array.from({ length: J }, () => [0, 0, 0]); // pitch (x, + noses down), yaw, roll
-  const cur = Array.from({ length: J }, () => [0, 0, 0]);
-  const W = Array.from({ length: J }, () => new Float64Array(16));
-  const L = new Float64Array(16), ROOT = new Float64Array(16);
-  function local(o, x, y, z, rx, ry, rz) { // T * Ry * Rx * Rz
-    const cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), syy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
-    o[0] = cy * cz + syy * sx * sz; o[1] = cx * sz; o[2] = -syy * cz + cy * sx * sz; o[3] = 0;
-    o[4] = -cy * sz + syy * sx * cz; o[5] = cx * cz; o[6] = syy * sz + cy * sx * cz; o[7] = 0;
-    o[8] = syy * cx; o[9] = -sx; o[10] = cy * cx; o[11] = 0;
+  // ---------------------------------------------------------------- skeleton
+  // A pose is one rotation per joint, the root's position, the height that
+  // puts that frame on the ground, and the shape weights.
+  const newPose = () => ({ q: new Float32Array(J * 4), root: new Float32Array(4), shapes: new Float32Array(MORPHS) });
+  const tracks = read("tracks", Uint8Array), clips = {};
+  for (const [name, c] of Object.entries(head.clips)) {
+    const at = tracks.byteOffset;
+    clips[name] = { duration: c.duration, frames: c.frames,
+      rot: new Int16Array(tracks.buffer, at + c.rot, c.frames * J * 4),
+      root: new Float32Array(tracks.buffer, at + c.root, c.frames * 4),
+      shapes: new Uint8Array(tracks.buffer, at + c.shapes, c.frames * MORPHS) };
+  }
+  function sample(name, time, loop, out) {
+    const c = clips[name], u = loop ? (time / c.duration % 1 + 1) % 1 : clamp(time / c.duration, 0, 1);
+    const f = u * (c.frames - 1), a = Math.min(c.frames - 2, f | 0), k = f - a;
+    for (let i = 0; i < J * 4; i++) out.q[i] = (c.rot[a * J * 4 + i] * (1 - k) + c.rot[(a + 1) * J * 4 + i] * k) / 32767;
+    for (let i = 0; i < 4; i++) out.root[i] = c.root[a * 4 + i] * (1 - k) + c.root[a * 4 + 4 + i] * k;
+    for (let i = 0; i < MORPHS; i++) out.shapes[i] = (c.shapes[a * MORPHS + i] * (1 - k) + c.shapes[(a + 1) * MORPHS + i] * k) / 255;
+  }
+  const target = newPose(), shown = newPose();
+  const ibm = read("ibm", Float32Array), armature = Float64Array.from(head.armature);
+  const world = Array.from({ length: J }, () => new Float64Array(16));
+  const spin = Array.from({ length: J }, () => [0, 0, 0, 1]); // world rotation of each joint
+  const L = new Float64Array(16), ROOT = new Float64Array(16), BASE = new Float64Array(16);
+  const extra = Array.from({ length: J }, () => [0, 0, 0]); // added on top: pitch (+ nose down), yaw, roll
+  const eased = Array.from({ length: J }, () => [0, 0, 0]);
+  const qmul = (a, b, o) => {
+    const x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+    o[0] = x; o[1] = y; o[2] = z; o[3] = w; return o;
+  };
+  const armSpin = (() => { // the armature node only turns about the upright
+    const a = Math.atan2(armature[8], armature[0]) / 2; return [0, Math.sin(a), 0, Math.cos(a)];
+  })();
+  function compose(o, x, y, z, q, sx, sy, sz) {
+    const [a, b, c, w] = q;
+    o[0] = (1 - 2 * (b * b + c * c)) * sx; o[1] = 2 * (a * b + c * w) * sx; o[2] = 2 * (a * c - b * w) * sx; o[3] = 0;
+    o[4] = 2 * (a * b - c * w) * sy; o[5] = (1 - 2 * (a * a + c * c)) * sy; o[6] = 2 * (b * c + a * w) * sy; o[7] = 0;
+    o[8] = 2 * (a * c + b * w) * sz; o[9] = 2 * (b * c - a * w) * sz; o[10] = (1 - 2 * (a * a + b * b)) * sz; o[11] = 0;
     o[12] = x; o[13] = y; o[14] = z; o[15] = 1;
     return o;
   }
@@ -10404,14 +10475,32 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
       o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
     return o;
   }
-  // points that may touch the ground: paws, rump, breast, chin
-  const CONTACT = [[11, 0, -.098, .004], [13, 0, -.098, .004], [15, 0, -.1, .012], [17, 0, -.1, .012], [0, 0, -.085, -.125], [1, 0, -.108, .01]];
-  function height(j, x, y, z) { const m = W[j]; return m[1] * x + m[5] * y + m[9] * z + m[13]; }
+  const lq = [0, 0, 0, 1], tq = [0, 0, 0, 1], aq = [0, 0, 0, 1];
+  function skin(pose) {
+    for (let j = 0; j < J; j++) {
+      const p = parents[j], rest = head.rest[j], above = p < 0 ? armSpin : spin[p];
+      const n = Math.hypot(pose.q[j * 4], pose.q[j * 4 + 1], pose.q[j * 4 + 2], pose.q[j * 4 + 3]) || 1;
+      for (let c = 0; c < 4; c++) lq[c] = pose.q[j * 4 + c] / n;
+      const [rx, ry, rz] = eased[j];
+      if (rx || ry || rz) { // turn the joint about the dog's own axes
+        const hx = Math.sin(rx / 2), cx = Math.cos(rx / 2), hy = Math.sin(ry / 2), cy = Math.cos(ry / 2), hz = Math.sin(rz / 2), cz = Math.cos(rz / 2);
+        qmul([0, hy, 0, cy], qmul([hx, 0, 0, cx], [0, 0, hz, cz], tq), aq);
+        tq[0] = -above[0]; tq[1] = -above[1]; tq[2] = -above[2]; tq[3] = above[3];
+        qmul(qmul(tq, aq, aq), qmul(above, lq, tq), lq);
+      }
+      qmul(above, lq, spin[j]);
+      const at = j ? rest : pose.root;
+      compose(L, at[0], at[1], at[2], lq, rest[7], rest[8], rest[9]);
+      mul(p < 0 ? armature : world[p], L, world[j]);
+    }
+  }
+  const worldOf = (j, o) => { const m = world[j]; o[0] = m[12]; o[1] = m[13]; o[2] = m[14]; return o; };
 
   const d = {
     x: 0, y: 0, z: 0, yaw: 0, ox: 0, oz: 0, loc: { spur: null, s: 2 }, walk: null, ws: 0, speed: 0, v: 0, gait: 0,
     act: "stand", t: 0, dur: 2, goal: null, then: null, clock: 0, wet: 0, fun: 80, greetAt: 8, order: null, look: 0,
-    barkAt: 0, pantAt: 0, hop: 0, ball: null, carry: false, biscuit: false, thought: "waking up", headUp: 0, followUntil: 0, repathAt: 0,
+    posture: "stand", pt: 0, anim: "idle", at: 0, blinkAt: 2, sleeping: 0, agape: 0, open: 0, tongue: 0, barkAt: 0, pantAt: 0, hop: 0, ball: null, carry: false, biscuit: false, thought: "waking up", headUp: 0, followUntil: 0, repathAt: 0,
+    lift: 0, pitch: 0, crowded: false, stepping: 0, side: 1,
   };
   const posOf = loc => nav.point(loc.spur ? nav.spurs[loc.spur].path : nav.main, loc.s);
   { // start a little behind the man
@@ -10426,7 +10515,7 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
     // from where he stands, then along the tagged vertices
     const line = [[d.x, d.z], ...pts.map(q => q.p)], tags = [d.loc, ...pts.map(q => ({ spur: q.spur, s: q.s }))];
     const path = makePath(line);
-    d.walk = { path, tags, i: 1 }; d.ws = 0; d.speed = speed; d.then = then; d.act = "move"; d.t = 0;
+    d.walk = { path, tags, i: 1 }; d.ws = 0; d.ox = d.oz = 0; // the line starts where he is d.speed = speed; d.then = then; d.act = "move"; d.t = 0;
     if (thought) d.thought = thought;
   }
   const distanceTo = loc => { const r = nav.route(d.loc, loc); let n = 0; for (let i = 1; i < r.length; i++) n += Math.hypot(r[i].p[0] - r[i - 1].p[0], r[i].p[1] - r[i - 1].p[1]); return n; };
@@ -10443,7 +10532,7 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
     const tag = w.tags[i], prev = w.tags[i - 1];
     d.loc = tag.spur === prev.spur ? { spur: tag.spur, s: prev.s + (tag.s - prev.s) * k } : k > .5 ? tag : prev;
     const at = posOf(d.loc), y = at[2] ?? groundAt(x, z);
-    d.ox *= Math.exp(-dt * 3); d.oz *= Math.exp(-dt * 3);
+    if (!d.crowded) { d.ox *= Math.exp(-dt * 2); d.oz *= Math.exp(-dt * 2); } // back to the line once past him
     const nx = x + d.ox, nz = z + d.oz;
     if (Math.hypot(nx - d.x, nz - d.z) > 1e-4) d.yaw += wrap(Math.atan2(nx - d.x, nz - d.z) - d.yaw) * (1 - Math.exp(-dt * 9));
     d.x = nx; d.z = nz; d.y += (y - d.y) * (1 - Math.exp(-dt * 16));
@@ -10461,6 +10550,50 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
   }
   const nearMan = () => Math.hypot(man.state.x - d.x, man.state.z - d.z);
   function comeToMan(speed, then, thought) { go(beside(), speed, then, thought); }
+
+  // ---- making way: the man does not look out for him, so he looks out for the man
+  const REST = ["sit", "lie", "sleep", "paw", "scratch", "sniff", "drink"];
+  // how far a spot is from his body, taken as a line from tail to nose
+  function clearOf(px, pz) {
+    const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw), k = clamp((px - d.x) * fx + (pz - d.z) * fz, -.2, .18);
+    return Math.hypot(px - d.x - fx * k, pz - d.z - fz * k);
+  }
+  function giveWay(dt) {
+    const m = man.state;
+    d.crowded = false; d.stepping = 0;
+    if (man.away() || m.y === null || Math.abs(m.y - d.y) > .6) return;
+    const walking = m.v > .08, fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), need = walking ? .4 : .27;
+    let near = 1e9; // where he is, and where he is about to be
+    for (const k of walking ? [0, .3, .6, .9, 1.2] : [0]) near = Math.min(near, clearOf(m.x + fx * k, m.z + fz * k));
+    if (near >= need) return;
+    d.crowded = true;
+    if (REST.includes(d.act)) set("stand", 2.5, "making way");
+    if (d.posture !== "stand") return; // up first
+    // aside, to whichever side he is on already; failing that, on ahead of the man
+    const dx = d.x - m.x, dz = d.z - m.z, l = Math.hypot(dx, dz) || 1, lat = dx * fz - dz * fx;
+    if (Math.abs(lat) > .08) d.side = Math.sign(lat);
+    const ways = walking ? [[fz * d.side, -fx * d.side], [-fz * d.side, fx * d.side], [fx, fz]] : [[dx / l, dz / l], [dz / l, -dx / l], [-dz / l, dx / l]];
+    const step = Math.min(need - near + .02, 1.4 * dt), base = posOf(d.loc), here = d.y + d.lift;
+    const level = (x, z) => { const h = footing(x, z, d.y); return h === undefined || h !== null && Math.abs(h - here) < .08; };
+    for (const [ux, uz] of ways) {
+      const nx = d.x + ux * step, nz = d.z + uz * step;
+      // not far off the path, and never off an edge
+      if (Math.hypot(nx - base[0], nz - base[1]) > .6 || !level(nx + ux * .12, nz + uz * .12)) continue;
+      d.ox += nx - d.x; d.oz += nz - d.z; d.x = nx; d.z = nz; d.stepping = step / dt;
+      if (d.act !== "move") {
+        const ahead = walking ? .8 : 0;
+        d.yaw += wrap(Math.atan2(ux + fx * ahead, uz + fz * ahead) - d.yaw) * (1 - Math.exp(-dt * 6));
+      }
+      return;
+    }
+    // no room beside him (the bridge, a jetty): trot on ahead along the path
+    if (walking && d.act !== "move" && !d.order) {
+      const w = man.where(), path = w.spur ? nav.spurs[w.spur].path : nav.main;
+      const on = [1.4, -1.4].map(k => ({ spur: w.spur, s: clamp(w.s + k, 0, path.total) }))
+        .map(loc => ({ loc, p: posOf(loc) })).sort((a, b) => (b.p[0] - a.p[0]) * fx + (b.p[1] - a.p[1]) * fz)[0];
+      go(on.loc, 1.4, null, "making way");
+    }
+  }
 
   // ---- what he does by himself
   const PLACES = ["flowers1", "flowers2", "sweep", "feed", "fishing", "net", "pavilion", "bell", "door"].filter(id => nav.spurs[id]);
@@ -10532,7 +10665,7 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
       d.repathAt = d.clock + 1; comeToMan(1.3, null, "following him");
     }
 
-    if (d.act === "move") moveStep(dt);
+    if (d.act === "move") { if (d.posture === "stand") moveStep(dt); else d.t = 0; }
     else {
       if (d.act === "chase" && d.fly) {
         const dx = d.fly[0] - d.x, dz = d.fly[2] - d.z, l = Math.hypot(dx, dz) || 1;
@@ -10549,6 +10682,7 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
       if (d.act === "spin") d.yaw += dt * 6.5;
       if (d.t >= d.dur) { d.fly = null; if (d.order) d.order = null; if (!d.hold) decide(); else set("sit", 2); }
     }
+    giveWay(dt);
     // woof
     if (d.act === "bark" && d.clock > d.barkAt && d.t < d.dur - .3) { d.barkAt = d.clock + .7; sound("bark", d.x); }
     if (d.act === "greet" && d.clock > d.barkAt) { d.barkAt = d.clock + 5; sound("bark", d.x); }
@@ -10556,120 +10690,152 @@ function createRoro({ scene, makeMaterial, Mesh, Geometry, Attribute, DataTextur
   }
 
   // ---------------------------------------------------------------- animation
+  // getting down and up takes real time, so the posture is its own little machine
+  const CHANGE = { // posture -> [clip, speed, posture it ends in]
+    sittingDown: ["sitDown", 1.6, "sit"], standingUp: ["standUp", 1.8, "stand"],
+    lyingDown: ["lieDown", 1.6, "lie"], gettingUp: ["getUp", 1.8, "stand"],
+  };
+  const NECK = ["Head_0", "Head_1", "Head_2"].map(joint), SPINE = ["Spine_1", "Spine_3"].map(joint);
+  const EARS = ["Ear_Left", "Ear_Right"].map(joint), TAIL = [0, 1, 2, 3, 4].map(i => joint("Tail_" + i));
+  const FRONT = ["0_Left_Limb_0", "0_Right_Limb_0"].map(joint);
+  const HIND = ["1_Right_Limb_0", "1_Right_Limb_1", "1_Right_Limb_2"].map(joint), HEAD = joint("Head_2");
+  const [OPEN, SHUT, EYES, TONGUE, BREATH] = [0, 1, 2, 3, 4];
+
   function animate(dt) {
-    for (const r of rot) r[0] = r[1] = r[2] = 0;
-    const t = d.clock, a = d.act, pace = Math.min(1, d.v / .35);
-    d.gait += dt * (3 + d.v * 9) * (d.v > .03 ? 1 : 0);
-    let sink = 0, roll = 0;
-    const legs = (i, up, low) => { rot[i][0] += up; rot[i + 1][0] += low; };
-    // breathing, ears, a wagging plume
-    rot[1][0] += .015 * Math.sin(t * 2.4);
-    let wag = .22 * Math.sin(t * 3.1), wagUp = 0;
-    rot[5][2] += -.06 * Math.sin(t * .7) ** 8; rot[6][2] += .06 * Math.sin(t * .93 + 2) ** 8;
-    let pant = e1() > .5 ? 1 : 0;
-    function e1() { return d.v > .7 || a === "greet" || a === "wag" ? 1 : 0; }
+    const t = d.clock, a = d.act;
+    // ---- which posture, and which clip
+    const want = a === "sit" || a === "paw" || a === "scratch" ? "sit" : a === "lie" || a === "sleep" ? "lie" : "stand";
+    d.pt += dt;
+    const change = CHANGE[d.posture];
+    if (change) {
+      if (d.pt * change[1] >= clips[change[0]].duration) { d.posture = change[2]; d.pt = 0; }
+    } else if (d.posture !== want) {
+      d.posture = d.posture === "sit" ? "standingUp" : d.posture === "lie" ? "gettingUp" : want === "sit" ? "sittingDown" : "lyingDown";
+      d.pt = 0;
+    }
+    let clip = "idle", rate = 1, loop = true, time = null;
+    const now = CHANGE[d.posture];
+    if (now) { clip = now[0]; time = d.pt * now[1]; loop = false; }
+    else if (d.posture === "sit") {
+      clip = "sit";
+      const held = Math.min(d.pt, d.t) - .2; // he may have been sitting already
+      if (a === "paw" && held > 0 && held < clips.paw.duration) { clip = "paw"; time = held; loop = false; }
+    } else if (d.posture === "lie") clip = "sleep";
+    else if (d.stepping > .2 || a === "move" && d.v > .03 || a === "chase" || a === "spin") {
+      const v = Math.max(d.stepping, a === "move" ? d.v : a === "spin" ? .5 : a === "chase" ? .4 : 0);
+      clip = v > .66 ? "trot" : "walk";
+      rate = clamp(v / (head.speed[clip] * SCALE), .5, clip === "walk" ? 2 : 2.2);
+    } else if (a === "wag" || a === "greet") clip = "wag";
+    else if (a === "stand" && d.dur > 2.5) clip = "look";
+    d.at = d.anim === clip ? d.at + dt * rate : 0;
+    d.anim = clip;
+    sample(clip, time ?? d.at, loop, target);
+
+    // ---- additions on top of the clip
+    for (const e of extra) e[0] = e[1] = e[2] = 0;
+    const neck = (pitch, yaw = 0, roll = 0) => NECK.forEach((j, i) => { const w = [.42, .33, .25][i]; extra[j][0] += pitch * w; extra[j][1] += yaw * w; extra[j][2] += roll * w; });
+    // mouth: relaxed unless he is warm from running, excited, or now and then
+    let open = 0, tongue = 0, agape = 0, pant = d.v > .7 || a === "greet" || a === "wag" || a === "chase" || (a === "sit" || a === "stand") && Math.sin(t * .21) > .8 ? 1 : 0;
+    const settled = d.posture === want;
     // where his head is turned: the man, or whatever caught his nose
     let ly = 0, lp = 0;
-    if (nearMan() < 2.5 && a !== "sleep" && a !== "sniff" && a !== "drink") {
-      ly = clamp(wrap(Math.atan2(man.state.x - d.x, man.state.z - d.z) - d.yaw), -.9, .9);
-      lp = -.35;
-    } else ly = .35 * Math.sin(t * .43) * Math.sin(t * .17);
-    if (a === "move" || d.v > .05) {
-      const g = d.gait, s = Math.sin(g), c = Math.cos(g), amp = .5 * pace;
-      legs(10, s * amp, Math.max(0, c) * .7 * pace); legs(16, s * amp, -Math.max(0, c) * .5 * pace);
-      legs(12, -s * amp, Math.max(0, -c) * .7 * pace); legs(14, -s * amp, -Math.max(0, -c) * .5 * pace);
-      sink = -.008 * Math.abs(c) * pace; rot[0][0] += .02 * Math.sin(g * 2) * pace;
-      wag = .12 * Math.sin(g);
-    } else if (a === "sit" || a === "paw" || a === "scratch") {
-      const u = Math.min(1, d.t / .5);
-      rot[0][0] += -.62 * u;
-      legs(14, -1.0 * u, 1.9 * u); legs(16, -1.0 * u, 1.9 * u); // hocks folded flat under him
-      legs(10, .6 * u, 0); legs(12, .6 * u, 0);
-      rot[2][0] += .3 * u; rot[3][0] += .22 * u;
-      rot[7][0] += -1.1 * u; wag = .45 * Math.sin(t * 5);
-      if (a === "paw") {
-        const up = Math.min(1, Math.max(0, d.t - .7) / .5) * Math.min(1, (d.dur - d.t) / .5);
-        rot[12][0] += -1.25 * up + Math.sin(t * 5) * .1 * up; rot[13][0] += .7 * up;
-      }
-      if (a === "scratch") {
-        rot[16][0] += -1.1 + .35 * Math.sin(t * 28); rot[17][0] += -.5; rot[16][2] += -.35;
-        rot[3][2] += .45; rot[2][2] += .2; ly = -.4; lp = .1;
-      }
-    } else if (a === "lie" || a === "sleep") {
-      const u = Math.min(1, d.t / .8);
-      legs(10, -1.45 * u, -.12 * u); legs(12, -1.45 * u, -.12 * u);
-      legs(14, -1.25 * u, 2.6 * u); legs(16, -1.25 * u, 2.6 * u);
-      rot[7][0] += -.7 * u;
-      if (a === "sleep") { rot[2][0] += .75 * u; rot[3][0] += .1 * u; rot[1][0] += .04 * Math.sin(t * 1.7); ly = .35; lp = 0; wag = 0; rot[5][0] += -.5; rot[6][0] += -.5; }
-    } else if (a === "sniff" || a === "drink") {
-      rot[2][0] += .85; rot[3][0] += .45; rot[1][0] += .2;
-      legs(10, -.18, 0); legs(12, -.18, 0);
-      ly = a === "sniff" ? .5 * Math.sin(t * 2.2) : 0; lp = a === "sniff" ? .08 * Math.sin(t * 13) : 0;
-      pant = a === "drink" ? Math.max(0, Math.sin(t * 9)) : 0;
-      if (a === "drink" && ripple && Math.random() < dt * 2) ripple(d.x + Math.sin(d.yaw) * .5, d.z + Math.cos(d.yaw) * .5, .05);
+    if (nearMan() < 2.5 && a !== "sleep" && a !== "sniff" && a !== "drink" && a !== "lie") {
+      ly = clamp(wrap(Math.atan2(man.state.x - d.x, man.state.z - d.z) - d.yaw), -1, 1);
+      lp = -.22;
+    } else if (a !== "sleep") ly = .3 * Math.sin(t * .43) * Math.sin(t * .17);
+    if (!settled) ly = lp = 0;
+    else if (a === "sniff" || a === "drink") {
+      neck(1.75 + (a === "sniff" ? .05 * Math.sin(t * 13) : 0), a === "sniff" ? .5 * Math.sin(t * 2.2) : 0);
+      extra[SPINE[1]][0] += .12; ly = lp = 0;
+      if (a === "drink") { tongue = .5 + .5 * Math.sin(t * 14); agape = 1; if (ripple && Math.random() < dt * 2) ripple(d.x + Math.sin(d.yaw) * .4, d.z + Math.cos(d.yaw) * .4, .05); }
     } else if (a === "bark") {
       const b = Math.max(0, Math.sin(d.t / .7 * Math.PI * 2 + 1.2)) ** 3;
-      rot[2][0] += -.25 - .25 * b; rot[4][0] += .5 * b; rot[0][0] += -.07 * b; wag = .5 * Math.sin(t * 11); lp = -.3;
-    } else if (a === "greet" || a === "wag") {
-      const b = Math.sin(d.t * 8);
-      wag = .8 * Math.sin(t * 15); wagUp = .15; pant = 1;
-      if (a === "greet") { d.hop = Math.max(0, b) * .08; legs(10, -.5 * Math.max(0, b), .6 * Math.max(0, b)); legs(12, -.5 * Math.max(0, b), .6 * Math.max(0, b)); rot[0][0] += -.2 * Math.max(0, b); }
-      else rot[3][2] += .3 * Math.sin(t * 1.6);
-    } else if (a === "chase" || a === "spin") {
-      const g = t * 13, s = Math.sin(g);
-      legs(10, s * .5, .3); legs(16, s * .5, -.3); legs(12, -s * .5, .3); legs(14, -s * .5, -.3);
-      if (a === "spin") { rot[0][1] += .1; rot[2][1] += -.6; rot[7][1] += .8; } else { lp = -.45; pant = 1; }
-      wag = .5 * Math.sin(t * 14);
+      neck(-.18 - .25 * b); agape = b; open = .5 * b; lp = 0;
     } else if (a === "yawn") {
       const y = Math.sin(Math.min(1, d.t / d.dur) * Math.PI);
-      rot[2][0] += -.4 * y; rot[4][0] += .85 * y; rot[0][0] += .12 * y; legs(10, -.45 * y, 0); legs(12, -.45 * y, 0);
+      neck(-.45 * y); agape = y; open = y; tongue = .7 * y; pant = 0;
+    } else if (a === "scratch") {
+      const kick = Math.sin(t * 27);
+      extra[HIND[0]][0] += -.45 + .1 * kick; extra[HIND[1]][0] += .2 * kick; extra[HIND[2]][0] += .35 * kick;
+      neck(.3, -.5, -.4); ly = lp = 0;
     } else if (a === "shake") {
-      roll = .22 * Math.sin(t * 34) * Math.min(1, (d.dur - d.t) * 1.5);
-      rot[2][2] += -roll * 1.6; rot[3][2] += roll * 2.2; wag = roll * 3; rot[5][2] += roll; rot[6][2] += roll;
-    } else if (a === "stand") rot[3][2] += .22 * Math.sin(t * .8) ** 6;
-    if (d.petted > 0) { d.petted -= dt; wag = .8 * Math.sin(t * 16); rot[3][0] += .18; rot[5][0] += -.45; rot[6][0] += -.45; pant = 1; }
-    rot[2][1] += ly * .5; rot[3][1] += ly * .5; rot[3][0] += lp * .6; rot[2][0] += lp * .25;
-    for (const j of [7, 8, 9]) { rot[j][2] += wag * (j === 7 ? .7 : .5); rot[j][1] += wag * .2; rot[j][0] += wagUp; }
-    rot[4][0] += .28 * pant + .06 * pant * Math.sin(t * 14);
-    if (pant > 0 && d.clock > d.pantAt && a !== "drink" && nearMan() < 3) { d.pantAt = d.clock + .42; sound("pant", d.x); }
-    const tongue = pant > 0 || a === "drink";
-
-    // ease toward the pose (fast for quick motions)
-    const k = 1 - Math.exp(-dt * 18);
-    for (let j = 0; j < J; j++) for (let c = 0; c < 3; c++) cur[j][c] += (rot[j][c] - cur[j][c]) * k;
-    // skeleton in model space, then settle the lowest contact onto the ground
-    for (let j = 0; j < J; j++) {
-      const [p, x, y, z] = JOINTS[j], q = p < 0 ? null : JOINTS[p];
-      local(L, q ? x - q[1] : x, q ? y - q[2] : y, q ? z - q[3] : z, cur[j][0], cur[j][1], cur[j][2] + (j === 0 ? roll * .4 : 0));
-      if (q) mul(W[p], L, W[j]); else W[j].set(L);
+      const s = Math.sin(t * 34) * Math.min(1, (d.dur - d.t) * 1.5);
+      SPINE.forEach((j, i) => { extra[j][2] += (i ? -.2 : .2) * s; }); neck(.15, 0, .55 * s);
+      EARS.forEach(j => { extra[j][2] += .4 * s; });
+    } else if (a === "stand") neck(0, 0, .25 * Math.sin(t * .8) ** 6);
+    if (a === "greet" || a === "wag") TAIL.forEach(j => { extra[j][2] += .12 * Math.sin(t * 15); });
+    else if (a === "move" || a === "sit" || a === "paw") TAIL.forEach(j => { extra[j][2] += .04 * Math.sin(t * (a === "move" ? 7 : 5)); });
+    EARS.forEach((j, i) => { extra[j][2] += (i ? 1 : -1) * .1 * Math.sin(t * (.7 + i * .23) + i * 2) ** 8; });
+    if (d.petted > 0) {
+      d.petted -= dt; pant = 1; EARS.forEach(j => { extra[j][0] -= .35; }); neck(.15);
+      TAIL.forEach(j => { extra[j][2] += .16 * Math.sin(t * 16); });
     }
-    let low = 1;
-    for (const [j, x, y, z] of CONTACT) low = Math.min(low, height(j, x, y, z));
-    if (a === "lie" || a === "sleep") low = Math.min(low, height(1, 0, -.1, 0), height(0, 0, -.09, -.05));
-    local(ROOT, d.x, d.y + (-low + sink + d.hop) * SCALE, d.z, 0, d.yaw, 0);
-    ROOT[0] *= SCALE; ROOT[2] *= SCALE; ROOT[5] *= SCALE; ROOT[8] *= SCALE; ROOT[10] *= SCALE;
+    neck(lp, ly);
+    if (d.posture === "lie") FRONT.forEach(j => { extra[j][0] += .3; }); // forepaws down on the ground
+    if (pant > 0 && a !== "drink" && a !== "bark" && a !== "yawn" && a !== "sleep") {
+      agape = 1; open = .1 * (1 + Math.sin(t * 14)); tongue = .15 * (1 + Math.sin(t * 14 + .6));
+      if (d.clock > d.pantAt && nearMan() < 3) { d.pantAt = d.clock + .42; sound("pant", d.x); }
+    }
+
+    // ---- ease toward it: quickly in pose, a touch slower between clips
+    const k = 1 - Math.exp(-dt * (now || clip === "walk" || clip === "trot" ? 16 : 9)), ke = 1 - Math.exp(-dt * (a === "shake" || a === "scratch" ? 40 : 7));
     for (let j = 0; j < J; j++) {
-      const [, x, y, z] = JOINTS[j], m = W[j];
-      // skin = root * world * inverse(rest)
-      L.set(m);
-      L[12] -= m[0] * x + m[4] * y + m[8] * z; L[13] -= m[1] * x + m[5] * y + m[9] * z; L[14] -= m[2] * x + m[6] * y + m[10] * z;
-      if (j === 18 && !tongue) L.fill(0, 0, 12), L[12] = m[12], L[13] = m[13], L[14] = m[14];
-      mul(ROOT, L, data.subarray(j * 16, j * 16 + 16));
+      const i = j * 4;
+      const dot = shown.q[i] * target.q[i] + shown.q[i + 1] * target.q[i + 1] + shown.q[i + 2] * target.q[i + 2] + shown.q[i + 3] * target.q[i + 3];
+      for (let c = 0; c < 4; c++) shown.q[i + c] += (target.q[i + c] * (dot < 0 ? -1 : 1) - shown.q[i + c]) * k;
+      for (let c = 0; c < 3; c++) eased[j][c] += (extra[j][c] - eased[j][c]) * ke;
+    }
+    for (let c = 0; c < 4; c++) shown.root[c] += (target.root[c] - shown.root[c]) * k;
+
+    // ---- face: the clip's own eyes and breath, our mouth and tongue
+    d.open += (open - d.open) * (1 - Math.exp(-dt * 20)); d.agape += (agape - d.agape) * (1 - Math.exp(-dt * 14)); d.tongue += (tongue - d.tongue) * (1 - Math.exp(-dt * 12));
+    if (d.clock > d.blinkAt + .16) d.blinkAt = d.clock + rnd(2, 6);
+    const asleep = a === "sleep" && d.posture === "lie";
+    d.sleeping += ((asleep ? 1 : 0) - d.sleeping) * (1 - Math.exp(-dt * 2));
+    const blink = d.clock > d.blinkAt ? Math.sin((d.clock - d.blinkAt) / .16 * Math.PI) : 0;
+    shapes[OPEN] = d.open; shapes[SHUT] = .34 * (1 - d.agape) + .5 * d.sleeping; // a Spitz smile; nearly closed asleep shapes[TONGUE] = d.tongue;
+    // lying awake is the sleep clip with the eyes open and the head raised
+    shapes[EYES] = d.posture === "lie" ? Math.max(d.sleeping, blink) : Math.max(blink, target.shapes[EYES]);
+    shapes[BREATH] = d.posture === "lie" || d.posture === "sit" ? target.shapes[BREATH] : .5 + .5 * Math.sin(t * 2.4);
+    if (d.posture === "lie") { const up = -.45 + .76 * d.sleeping; for (const [i, j] of NECK.entries()) eased[j][0] += up * [.42, .33, .25][i]; }
+    skin(shown);
+    if (d.posture === "lie") { const up = -.45 + .76 * d.sleeping; for (const [i, j] of NECK.entries()) eased[j][0] -= up * [.42, .33, .25][i]; }
+
+    // ---- into the garden
+    // stand on what is under his forepaws and hind paws, and lean with it
+    const hx = Math.sin(d.yaw), hz = Math.cos(d.yaw);
+    const fore = footing(d.x + hx * .14, d.z + hz * .14, d.y) ?? d.y, hind = footing(d.x - hx * .16, d.z - hz * .16, d.y) ?? d.y;
+    const ease = 1 - Math.exp(-dt * 14);
+    d.lift += ((fore + hind) / 2 - d.y - d.lift) * ease;
+    d.pitch += (clamp(Math.atan2(fore - hind, .3), -.35, .35) - d.pitch) * ease;
+    const c = hz * SCALE, s = hx * SCALE, cp = Math.cos(d.pitch), sp = Math.sin(d.pitch);
+    compose(ROOT, d.x, d.y + d.lift + (shown.root[3] + d.hop) * SCALE, d.z, [0, 0, 0, 1], 1, 1, 1);
+    ROOT[0] = c; ROOT[2] = -s;
+    ROOT[4] = -s * sp; ROOT[5] = SCALE * cp; ROOT[6] = -c * sp;
+    ROOT[8] = s * cp; ROOT[9] = SCALE * sp; ROOT[10] = c * cp;
+    for (let j = 0; j < J; j++) {
+      mul(ROOT, world[j], BASE);
+      for (let i = 0; i < 16; i++) L[i] = ibm[j * 16 + i];
+      mul(BASE, L, data.subarray(j * 16, j * 16 + 16));
     }
     tex.needsUpdate = true;
-    shadow.position.set(d.x, d.y + .014, d.z);
-    shadow.scale.set(.19, 1, .19);
+    shadow.position.set(d.x, d.y + d.lift + .014, d.z);
+    shadow.scale.set(.2, 1, .2);
     shadow.updateMatrix(); shadow.matrixWorldNeedsUpdate = true;
   }
+  sample("idle", 0, true, shown);
 
   // world position of the mouth, for carrying the ball
+  const at = [0, 0, 0];
   function mouth() {
-    const m = data.subarray(4 * 16, 5 * 16), x = 0, y = .325, z = .29;
-    return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+    // the muzzle sits forward of and below the last head joint
+    worldOf(HEAD, at);
+    const x = at[0], y = at[1] - .025, z = at[2] + .1;
+    return [d.x + (x * Math.cos(d.yaw) + z * Math.sin(d.yaw)) * SCALE, d.y + d.lift + (y + shown.root[3]) * SCALE, d.z + (z * Math.cos(d.yaw) - x * Math.sin(d.yaw)) * SCALE];
   }
 
   return { mesh, state: d, update, command, go, set, face, comeToMan, beside, nearMan, distanceTo, mouth, ball, biscuit, posOf,
-    head: () => [d.x, d.y + .4 * SCALE, d.z], triangles: I.length / 3 };
+    head: () => [d.x, d.y + .55 * SCALE, d.z], triangles: head.triangles };
 }
 
 // The controls for looking after the visitor and Roro: a status card, an
@@ -10713,7 +10879,7 @@ function createVoice(audio) {
   };
 }
 
-function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster, Vector2, solids, vis, lamps, birds, voice, prefs, cycle, onTap }) {
+function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster, Vector2, solids, vis, lamps, birds, voice, prefs, onTap }) {
   const coarse = matchMedia("(pointer:coarse)").matches;
   const narrow = () => coarse || innerWidth < 700;
   const HIM = [["fish", "Go fishing"], ["feed", "Feed the koi"], ["sweep", "Sweep"], ["water", "Water flowers"], ["smell", "Smell flowers"], ["mend", "Mend the net"],
@@ -10736,7 +10902,8 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   const sheet = el("section", "play-sheet");
   sheet.hidden = true; sheet.setAttribute("aria-label", "Activities");
   const grid = (items, who) => '<div class="play-grid" data-who="' + who + '">' + items.map(([id, label]) => '<button type="button" data-do="' + id + '">' + label + "</button>").join("") + "</div>";
-  sheet.innerHTML = '<header><button type="button" data-tab="him">Him</button><button type="button" data-tab="roro">Roro</button><button type="button" data-shut aria-label="Close">&#10005;</button></header>' + grid(HIM, "him") + grid(RORO, "roro");
+  sheet.innerHTML = '<header><button type="button" data-tab="him">Him</button><button type="button" data-tab="roro">Roro</button><button type="button" data-shut aria-label="Close">&#10005;</button></header>' + grid(HIM, "him") + grid(RORO, "roro") +
+    '<p class="play-credit" data-who="roro">Dog model: <a href="https://github.com/jackysywk/barry" target="_blank" rel="noopener">Barry</a> by the PetFlow team, University of Hong Kong, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, reshaped into a Japanese Spitz.</p>';
   const toast = el("div", "play-toast"), tag = el("div", "play-tag"), marks = el("div", "play-marks");
   toast.hidden = tag.hidden = true; toast.setAttribute("role", "status");
   marks.setAttribute("aria-hidden", "true");
@@ -10754,7 +10921,7 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   function showTab(name) {
     tab = name;
     for (const b of sheet.querySelectorAll("[data-tab]")) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
-    for (const g of sheet.querySelectorAll(".play-grid")) g.hidden = g.dataset.who !== name;
+    for (const g of sheet.querySelectorAll(".play-grid,.play-credit")) g.hidden = g.dataset.who !== name;
     refreshMenu();
   }
   function refreshMenu() {
@@ -10808,23 +10975,6 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
   document.addEventListener("pointerdown", e => {
     if (!sheet.hidden && e.target === canvas) { shut(); e.preventDefault(); e.stopPropagation(); }
   }, true);
-
-  // ------------------------------------------------------- time and weather
-  const switches = document.querySelector(".tools .switches");
-  const chips = ["clock", "weather"].map(key => {
-    const b = el("button", "play-chip");
-    b.type = "button"; b.title = key === "clock" ? "Change the time of day" : "Change the weather";
-    b.addEventListener("click", () => { cycle(key); label(); say((key === "clock" ? "Time: " : "Weather: ") + b.textContent); });
-    return [key, b];
-  });
-  if (switches) switches.prepend(...chips.map(c => c[1]));
-  function label() {
-    for (const [key, b] of chips) {
-      const v = String(prefs[key] || ""), text = v === "local" ? "Live" : v === "auto" ? "Auto sky" : v.charAt(0).toUpperCase() + v.slice(1);
-      if (b.textContent !== text) b.textContent = text;
-      b.setAttribute("aria-label", b.title + ", now " + text);
-    }
-  }
 
   // ----------------------------------------------------------- follow camera
   let mode = null, blend = 0, saved = null;
@@ -11057,9 +11207,7 @@ function createPlay({ canvas, camera, point, view, shown, interaction, Raycaster
         "<li" + (i < 0 ? ' class="on"' : "") + ">" + NAMES[id] + '<button type="button" data-cancel="' + i + '" aria-label="Cancel ' + NAMES[id] + '">&#10005;</button></li>').join("");
     }
     if (!sheet.hidden) refreshMenu();
-    label();
   }
-  label();
 
   return { tap, aim, frame, follow, following: () => !!mode, moving: () => !!mode || blend > .002, menu,
     sorted: () => ({ done: !!meshes && mesh >= meshes.length, mesh, meshes: meshes && meshes.length, triangles: meshes && meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0), cells: cells.size }) };
@@ -11267,4 +11415,4 @@ function _ck1(mesh,cell){
   }
   mesh.removeFromParent();
 }
-const P0=Sa(N1,3574871723),D0=Sa(wm,3190526952),L0=!fn||Wi,U0=Sa(Am,3308471456,L0),I0=Sa(Cm,2213129001,L0);j2.add(P0,D0,U0,I0);_ck1(P0,7);_ck1(D0,6);_ck1(U0,6);_ck1(I0,6);const _i2x=createSecondIsland({scene:j2,terrain:P0,tree:U0,planting:I0,Builder:wn,DetailedBuilder:el,point:O,color:Et,material:$2,groundHeight:Nn,grassBlade:Rm,flower:oa,grassScale:Wi?1:(fn||_iq==="standard"||(matchMedia("(pointer:coarse)").matches&&((navigator.hardwareConcurrency||8)<=6||(navigator.deviceMemory||8)<=4))?(((navigator.deviceMemory||8)<=3)?.45:.6):1)});for(const _m of _i2x.grassChunks)_gc.push(_m);for(const _m of _i2x.canopyChunks)_cc.push(_m);j2.add(createIslandBridge({Builder:wn,point:O,color:Et,material:$2,groundHeight:Nn}));trimInvisibleTriangles(j2,$2,hn.grassCull);var _play=null;const _lamps=createLamps(hn.uLamps),_voice=createVoice(()=>Je),_vis=Wi?null:createVisitors({fliers:()=>_lifeFliers,birds:()=>ii.birds?ii.birds.group.children.map(o=>[o.position.x,o.position.y,o.position.z]):[],lamps:_lamps,voice:_voice,scene:j2,makeMaterial:ii.makeMaterial,boats:_i2x.boats||[],material:$2,wake:hn.wake.value,wakeBox:hn.wakeBox.value,scare:(x,z)=>ii.fish.disturb(O(x,-.1,z),.55),ripple:(x,z,k,d)=>{typeof Z2=="function"&&Z2(x,z,k,d)},env:()=>({rain:hn.climate.value.y,snow:hn.weatherFilm.value.x,winter:hn.season.value.w,night:hn.lightCycle.value.w,dawn:hn.lightCycle.value.y,dusk:hn.lightCycle.value.z}),feed:(x,z)=>{ii.fish.attract(O(x,-.1,z))},sound:(kind,x,v)=>{const pan=Math.max(-1,Math.min(1,(x-11)/20));kind==="oar"?Je.oar(pan,v):Je.step(pan)},watch:(x,z)=>{const c=[...ii.fish.dummies,...(ii.birds?ii.birds.group.children:[])].map(o=>o.position.toArray()).concat(_lifeFliers).filter(o=>Math.hypot(o[0]-x,o[2]-z)<9);const o=c[Math.random()*c.length|0];return o?[o[0],o[2],o[1]]:null},Mesh:Ue,Geometry:dn,Attribute:Oe,DataTexture:Nu,groundAt:(x,z)=>{if(x>5.65&&x<13.15&&Math.abs(z-1.35)<.8){const t=(x-5.65)/7.5,sm=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)};return .24+.62*t+.42*Math.sin(Math.PI*t)-.1*sm((t-.5)/.26)*(1-.85*sm((t-.84)/.16))+.0525}return x>=13.15?_i2x.groundAt(x,z)+.09:Nn(x,z)}});window.__isle&&(window.__isle.visitors=_vis);_lifeClick=at=>{_life.startle(at),_vis&&_vis.poke(at)};const Je=new zm(ni),is=matchMedia("(prefers-reduced-motion: reduce)").matches,{touch:K2,interaction:na,ripple:Z2,clear:J2}=fn?{}:Nm(ii,P0,U0,Je,D0,I0),_nat=createNature({scene:j2,material:$2,uniforms:hn,ground:(x,z)=>x>=13.15?_i2x.groundAt(x,z):Nn(x,z),visitors:_vis,fish:ii.fish.dummies,ripple:(x,z,k)=>{typeof Z2=="function"&&Z2(x,z,k)},sound:Je,reduced:is,Points:Yc,Geometry:dn,Attribute:Oe,Shader:Ce}),_life=createLife({scene:j2,material:$2,uniforms:hn,ground:(x,z)=>x>=13.15?_i2x.groundAt(x,z):Nn(x,z),Points:Yc,Mesh:Ue,Geometry:dn,Attribute:Oe,Shader:Ce}),_dbg=window.__isle&&Object.assign(window.__isle,{nature:_nat,life:_life,uniforms:hn,birds:ii.birds}),Hr=O(0,2.12,0),F0={yaw:.3,tilt:.27,zoom:2.05,focus:0},F0m={yaw:-.12,tilt:.24,zoom:2,focus:0},Go={yaw:.132,tilt:.205,zoom:.423,focus:1},N0=!fn&&ya.get("view")==="pavilion"?Go:innerWidth<innerHeight?F0m:F0,vn={...N0},re={...N0},xn=new Map;let $n=null,Dc=0,Lc=1,ol=!1,Ea=!1,ze=Ne?.start||0,Sr=0,ds=0,rs=null,Uc=2,z0=0,Vo=!1;const ll=new te(1,0,0,0),O0=ll.clone();let ha=-10,gi;function pi(n){const t=(n+4)%4;t!==ds&&(ds=t,ll.copy(hn.season.value),ha=ze,O0.set(0,0,0,0).setComponent(t,1),hn.windTime.value=ze,Je.season=t,Je.pluck(t+1,.051),gi?.sync())}function Jr(){ol=!1,Ea=!1}function Ho(){_play&&_play.follow(null),Jr(),Ea=!0,Object.assign(re,innerWidth<innerHeight?F0m:F0),re.yaw=Math.round(vn.yaw/ae)*ae}function Q2(){if(re.focus>0){Ho();return}Ea=ol=!0,re.tilt=Go.tilt,re.focus=1,re.zoom=Go.zoom,hn.windTime.value=ze,Je.pluck(0,.065),Je.pluck(5,.026,1.2)}function Ic(){rs===null&&(rs=ze,hn.windTime.value=ze,Je.pluck(0,.056))}function tg(){if(rs===null)return;const n=ze-rs,t=2.15,e=is?3:10.5;n<t?hn.growth.value=1-ie(0,t,n):(co||(J2(),co=!0),hn.growth.value=Math.min(1,(n-t)/e),hn.growth.value===1&&(rs=null,co=!1,ii.refresh()))}let co=!1;function Wr(n){re.zoom=Math.max(_play&&_play.following()?.04:re.focus>0?.286:.38,Math.min(3,n)),re.focus>0&&(re.focus=1-ie(.52,.92,re.zoom))}function Xr(n,t){re.yaw-=n*4.85/Math.max(520,innerWidth),re.tilt=Math.max(Re(.226,.18,re.focus),Math.min(1.25,re.tilt+t*1.62/innerHeight))}function Fc(){const[n,t]=xn.values();return Math.hypot(n.x-t.x,n.y-t.y)}function Ks(){z0=ze,$e.classList.remove("rest"),document.body.classList.remove("rest")}function uo(n){Vo=!n,Je.enabled!==n&&window.AudioContext&&Je.toggle(),gi?.sync()}async function Nc(){document.fullscreenElement?await document.exitFullscreen():document.fullscreenEnabled&&await document.documentElement.requestFullscreen().catch(()=>{})}window.addEventListener("resize",ii.resize);function B0(){matchMedia("(resolution: "+devicePixelRatio+"dppx)").addEventListener("change",()=>{ii.resize(),B0()},{once:!0})}B0();if(fn){let n=!0;window.isleConfigure=t=>{Object.assign(ni,w0({...ni,...t})),Number.isFinite(t.fps)&&(Zr=t.fps,ea=0),typeof t.drift=="boolean"&&(Ne.drift=t.drift),Number.isInteger(t.season)&&t.season>=0&&t.season<4&&(pi(t.season),n&&(ha=-10,hn.windTime.value=-30)),Pc&&typeof t.audio=="boolean"&&uo(t.audio),Pc&&Je.mix(),t.paused!==void 0&&t.paused!==ki&&(ki=t.paused,Sr=0,Je.sync(ki),ki||da()),n&&ki&&Je.sync(!0),n=!1},window.isleConfigure(Ne)}else{let t=function(e,i,r){!Vo&&!Je.enabled&&uo(!0);if(_play&&_play.tap(e,i))return;const s=K2(e,i,r);s==="hall"&&Q2(),s==="tree"&&(r>1.4?Ic():pi(ds+1))};var ng=t;const n=["spring","summer","autumn","winter"].indexOf(ya.get("season"));n>0&&(pi(n),ha=-10,hn.windTime.value=-30),gi=G2({prefs:ni,audio:Je,sound:uo,awake:Ks,fullscreen:Nc,resetView:Ho,getSeason:()=>ds,setSeason:pi,setQuality:ii.setQuality}),Vo=gi.muted,_play=createPlay({canvas:$e,camera:Vr,point:O,view:{re,vn},interaction:na,Raycaster:qu,Vector2:Qt,solids:()=>{const skip=new Set([P0,D0,U0,I0,..._i2x.grassChunks,..._i2x.canopyChunks]);return j2.children.filter(o=>o.isMesh&&o.material===$2&&!skip.has(o)&&!o.layers.isEnabled(2))},vis:_vis,lamps:_lamps,birds:()=>ii.birds?ii.birds.group.children.map((o,k)=>{const s=ii.birds.rest[k];return{position:[o.position.x,o.position.y,o.position.z],standing:()=>s.mode==="wade",fly:()=>{s.mode="leave",s.t=0,s.dur=9}}}):[],voice:_voice,prefs:ni,cycle:k=>gi.next(k),onTap:at=>_lifeClick(at)}),window.__isle&&(window.__isle.play=_play),$e.addEventListener("pointerleave",na.leave),$e.addEventListener("pointerdown",e=>{if(na.leave(),e.button!==0)return;Ks(),$e.setPointerCapture(e.pointerId);const i={x:e.clientX,y:e.clientY,time:ze};xn.set(e.pointerId,i),$n=xn.size===1?i:null,xn.size===2&&(Jr(),Dc=Math.max(1,Fc()),Lc=re.zoom)}),$e.addEventListener("pointermove",e=>{Ks();const i=xn.get(e.pointerId),r=e.clientX,s=e.clientY;if(!i){e.pointerType==="mouse"&&!is&&na.brush(r,s);return}if(xn.set(e.pointerId,{x:r,y:s}),xn.size===2){Wr(Lc*Dc/Math.max(1,Fc()));return}$n&&Math.hypot(r-$n.x,s-$n.y)<6||($n=null,Jr(),$e.classList.add("dragging"),Xr(r-i.x,s-i.y))}),$e.addEventListener("pointerup",e=>{$n&&xn.has(e.pointerId)&&t(e.clientX,e.clientY,ze-$n.time),xn.delete(e.pointerId),$n=null}),$e.addEventListener("lostpointercapture",e=>{xn.delete(e.pointerId),$n=null,xn.size||$e.classList.remove("dragging")}),$e.addEventListener("contextmenu",e=>e.preventDefault()),$e.addEventListener("wheel",e=>{e.preventDefault(),Ks(),Jr();const i=(e.deltaMode===1?18:1)*(e.ctrlKey?.006:.001);Wr(re.zoom*Math.exp(e.deltaY*i))},{passive:!1}),window.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target?.matches?.("input,select"))return;const i={ArrowLeft:()=>Xr(-54,0),ArrowRight:()=>Xr(54,0),ArrowUp:()=>Xr(0,34),ArrowDown:()=>Xr(0,-34),"=":()=>Wr(re.zoom*.88),"+":()=>Wr(re.zoom*.88),"-":()=>Wr(re.zoom*1.14),1:()=>pi(0),2:()=>pi(1),3:()=>pi(2),4:()=>pi(3),r:Ho,g:Ic,m:()=>gi.mute(),w:()=>gi.next("weather"),t:()=>gi.next("clock"),f:Nc};Object.hasOwn(i,e.key)&&(e.preventDefault(),(e.key.startsWith("Arrow")||["=","+","-"].includes(e.key))&&Jr(),(!e.repeat||e.key.startsWith("Arrow"))&&i[e.key]())})}document.addEventListener("visibilitychange",()=>{Sr=0,Je.sync()});function da(){ko||ki||(ko=!0,requestAnimationFrame(eg))}var _fpOn=!1,_fpPr=!1,_fpA=0,_fpC=0,_fpW=0,_fpL=0,_fpNx=0,_fpB=0;function _fp(n){if(Ne?.fps||Wi)return;const d=_fpL?n-_fpL:0;_fpL=n;if(d>0&&d<250)_fpA+=d,_fpC++;if(!_fpW){_fpW=n;return}if(n-_fpW<4e3||_fpC<8)return;const v=_fpA/_fpC;_fpA=_fpC=0;_fpW=n;if(_fpPr){_fpPr=!1;if(v>25)Zr=30,ea=0,_fpNx=n+2e4;else _fpOn=!1}else if(_fpOn){n>_fpNx&&(_fpPr=!0,Zr=_fpB,ea=0)}else if(ze>12&&v>25&&v<45&&(!Zr||Zr>30)&&ni.quality!=="ultra"){_fpOn=!0,_fpB=Zr,Zr=30,ea=0,_fpNx=n+2e4}}function eg(n){if(ko=!1,ki)return;if(Zr&&Sr&&n+.6<ea){da();return}Zr&&(ea=Math.max(ea,n-1e3/Zr*.85)+1e3/Zr);_fp(n);const t=Sr?Math.min(.11,(n-Sr)*.001):.016;Sr=n,ze+=t,hn.time.value=ze,hn.season.value.lerpVectors(ll,O0,ie(0,6.7,ze-ha));const e=Wi?new Date(Ne.date??"2026-03-04T12:00:00"):new Date;Wi&&Number.isFinite(Ne.hour)&&e.setHours(0,0,Math.round(Ne.hour*3600),0);const i=Y2(ze,e,hn.season.value.w);if(ii.illuminate(i),Je.weather(i),gi?.update(i.hour),!fn&&ze-z0>3.4&&!xn.size&&!$e.classList.contains("rest")&&($e.classList.add("rest"),document.body.classList.add("rest")),ol&&!is&&(re.yaw+=t*.035*vn.focus),fn){const h=ni.clock==="local"?-.052:0;re.yaw=Ne.yaw??h+(is||!Ne.drift?0:.051*ct(ze*.012)),re.tilt=Ne.tilt??.309,re.zoom=Ne.zoom??1,(Wi||!document.body.dataset.ready)&&Object.assign(vn,re)}const r=Math.abs(vn.yaw-re.yaw)+Math.abs(vn.tilt-re.tilt)+Math.abs(vn.zoom-re.zoom)+Math.abs(vn.focus-re.focus);if(r<1e-4)Object.assign(vn,re);else for(const h in vn){const m=Ea?is?5:1.12:h==="focus"?2.8:11.2;vn[h]=Re(vn[h],re[h],1-Math.exp(-t*m))}const{yaw:s,tilt:a,zoom:o,focus:l}=vn,c=Math.max(1,Math.min(4.4,Re(1.85,1.5,ie(.5,1.3,Vr.aspect))/Vr.aspect)),u=Math.max(1,.92/Vr.aspect),f=39*Re(c,u,l)*o;Hr.set(11.4*(1-l)+ge.x*l,Re(2.12+(1-o)*.56,ge.y+1.43,l),ge.z*l),Wi&&Ne.closeUp==="koi"&&Hr.copy(ii.fish.dummies[1].position),_play&&_play.aim(Hr,t),Vr.position.set(f*ct(s)*Zt(a),f*ct(a),f*Zt(s)*Zt(a)).add(Hr),Vr.lookAt(Hr),hn.bank.value=ie(.55,1,o),tg(),na?.update(t),_nat.update(t),_life.update(t),_vis&&_vis.update(t),ii.draw(Hr,r>5e-5),_play&&_play.frame(),document.body.dataset.ready||(document.body.dataset.ready="yes",fn&&window.webkit?.messageHandlers?.isleReady?.postMessage("rendered")),da()}da();
+const P0=Sa(N1,3574871723),D0=Sa(wm,3190526952),L0=!fn||Wi,U0=Sa(Am,3308471456,L0),I0=Sa(Cm,2213129001,L0);j2.add(P0,D0,U0,I0);_ck1(P0,7);_ck1(D0,6);_ck1(U0,6);_ck1(I0,6);const _i2x=createSecondIsland({scene:j2,terrain:P0,tree:U0,planting:I0,Builder:wn,DetailedBuilder:el,point:O,color:Et,material:$2,groundHeight:Nn,grassBlade:Rm,flower:oa,grassScale:Wi?1:(fn||_iq==="standard"||(matchMedia("(pointer:coarse)").matches&&((navigator.hardwareConcurrency||8)<=6||(navigator.deviceMemory||8)<=4))?(((navigator.deviceMemory||8)<=3)?.45:.6):1)});for(const _m of _i2x.grassChunks)_gc.push(_m);for(const _m of _i2x.canopyChunks)_cc.push(_m);j2.add(createIslandBridge({Builder:wn,point:O,color:Et,material:$2,groundHeight:Nn}));trimInvisibleTriangles(j2,$2,hn.grassCull);var _play=null;const _lamps=createLamps(hn.uLamps),_voice=createVoice(()=>Je),_vis=Wi?null:createVisitors({fliers:()=>_lifeFliers,birds:()=>ii.birds?ii.birds.group.children.map(o=>[o.position.x,o.position.y,o.position.z]):[],lamps:_lamps,voice:_voice,scene:j2,makeMaterial:ii.makeMaterial,boats:_i2x.boats||[],material:$2,wake:hn.wake.value,wakeBox:hn.wakeBox.value,scare:(x,z)=>ii.fish.disturb(O(x,-.1,z),.55),ripple:(x,z,k,d)=>{typeof Z2=="function"&&Z2(x,z,k,d)},env:()=>({rain:hn.climate.value.y,snow:hn.weatherFilm.value.x,winter:hn.season.value.w,night:hn.lightCycle.value.w,dawn:hn.lightCycle.value.y,dusk:hn.lightCycle.value.z}),feed:(x,z)=>{ii.fish.attract(O(x,-.1,z))},sound:(kind,x,v)=>{const pan=Math.max(-1,Math.min(1,(x-11)/20));kind==="oar"?Je.oar(pan,v):Je.step(pan)},watch:(x,z)=>{const c=[...ii.fish.dummies,...(ii.birds?ii.birds.group.children:[])].map(o=>o.position.toArray()).concat(_lifeFliers).filter(o=>Math.hypot(o[0]-x,o[2]-z)<9);const o=c[Math.random()*c.length|0];return o?[o[0],o[2],o[1]]:null},Mesh:Ue,Geometry:dn,Attribute:Oe,DataTexture:Nu,groundAt:(x,z)=>{if(x>5.65&&x<13.15&&Math.abs(z-1.35)<.8){const t=(x-5.65)/7.5,sm=u=>{u=Math.max(0,Math.min(1,u));return u*u*(3-2*u)};return .24+.62*t+.42*Math.sin(Math.PI*t)-.1*sm((t-.5)/.26)*(1-.85*sm((t-.84)/.16))+.0525}return x>=13.15?_i2x.groundAt(x,z)+.09:Nn(x,z)}});window.__isle&&(window.__isle.visitors=_vis);_lifeClick=at=>{_life.startle(at),_vis&&_vis.poke(at)};const Je=new zm(ni),is=matchMedia("(prefers-reduced-motion: reduce)").matches,{touch:K2,interaction:na,ripple:Z2,clear:J2}=fn?{}:Nm(ii,P0,U0,Je,D0,I0),_nat=createNature({scene:j2,material:$2,uniforms:hn,ground:(x,z)=>x>=13.15?_i2x.groundAt(x,z):Nn(x,z),visitors:_vis,fish:ii.fish.dummies,ripple:(x,z,k)=>{typeof Z2=="function"&&Z2(x,z,k)},sound:Je,reduced:is,Points:Yc,Geometry:dn,Attribute:Oe,Shader:Ce}),_life=createLife({scene:j2,material:$2,uniforms:hn,ground:(x,z)=>x>=13.15?_i2x.groundAt(x,z):Nn(x,z),Points:Yc,Mesh:Ue,Geometry:dn,Attribute:Oe,Shader:Ce}),_dbg=window.__isle&&Object.assign(window.__isle,{nature:_nat,life:_life,uniforms:hn,birds:ii.birds}),Hr=O(0,2.12,0),F0={yaw:.3,tilt:.27,zoom:2.05,focus:0},F0m={yaw:-.12,tilt:.24,zoom:2,focus:0},Go={yaw:.132,tilt:.205,zoom:.423,focus:1},N0=!fn&&ya.get("view")==="pavilion"?Go:innerWidth<innerHeight?F0m:F0,vn={...N0},re={...N0},xn=new Map;let $n=null,Dc=0,Lc=1,ol=!1,Ea=!1,ze=Ne?.start||0,Sr=0,ds=0,rs=null,Uc=2,z0=0,Vo=!1;const ll=new te(1,0,0,0),O0=ll.clone();let ha=-10,gi;function pi(n){const t=(n+4)%4;t!==ds&&(ds=t,ll.copy(hn.season.value),ha=ze,O0.set(0,0,0,0).setComponent(t,1),hn.windTime.value=ze,Je.season=t,Je.pluck(t+1,.051),gi?.sync())}function Jr(){ol=!1,Ea=!1}function Ho(){_play&&_play.follow(null),Jr(),Ea=!0,Object.assign(re,innerWidth<innerHeight?F0m:F0),re.yaw=Math.round(vn.yaw/ae)*ae}function Q2(){if(re.focus>0){Ho();return}Ea=ol=!0,re.tilt=Go.tilt,re.focus=1,re.zoom=Go.zoom,hn.windTime.value=ze,Je.pluck(0,.065),Je.pluck(5,.026,1.2)}function Ic(){rs===null&&(rs=ze,hn.windTime.value=ze,Je.pluck(0,.056))}function tg(){if(rs===null)return;const n=ze-rs,t=2.15,e=is?3:10.5;n<t?hn.growth.value=1-ie(0,t,n):(co||(J2(),co=!0),hn.growth.value=Math.min(1,(n-t)/e),hn.growth.value===1&&(rs=null,co=!1,ii.refresh()))}let co=!1;function Wr(n){re.zoom=Math.max(_play&&_play.following()?.04:re.focus>0?.286:.38,Math.min(3,n)),re.focus>0&&(re.focus=1-ie(.52,.92,re.zoom))}function Xr(n,t){re.yaw-=n*4.85/Math.max(520,innerWidth),re.tilt=Math.max(Re(.226,.18,re.focus),Math.min(1.25,re.tilt+t*1.62/innerHeight))}function Fc(){const[n,t]=xn.values();return Math.hypot(n.x-t.x,n.y-t.y)}function Ks(){z0=ze,$e.classList.remove("rest"),document.body.classList.remove("rest")}function uo(n){Vo=!n,Je.enabled!==n&&window.AudioContext&&Je.toggle(),gi?.sync()}async function Nc(){document.fullscreenElement?await document.exitFullscreen():document.fullscreenEnabled&&await document.documentElement.requestFullscreen().catch(()=>{})}window.addEventListener("resize",ii.resize);function B0(){matchMedia("(resolution: "+devicePixelRatio+"dppx)").addEventListener("change",()=>{ii.resize(),B0()},{once:!0})}B0();if(fn){let n=!0;window.isleConfigure=t=>{Object.assign(ni,w0({...ni,...t})),Number.isFinite(t.fps)&&(Zr=t.fps,ea=0),typeof t.drift=="boolean"&&(Ne.drift=t.drift),Number.isInteger(t.season)&&t.season>=0&&t.season<4&&(pi(t.season),n&&(ha=-10,hn.windTime.value=-30)),Pc&&typeof t.audio=="boolean"&&uo(t.audio),Pc&&Je.mix(),t.paused!==void 0&&t.paused!==ki&&(ki=t.paused,Sr=0,Je.sync(ki),ki||da()),n&&ki&&Je.sync(!0),n=!1},window.isleConfigure(Ne)}else{let t=function(e,i,r){!Vo&&!Je.enabled&&uo(!0);if(_play&&_play.tap(e,i))return;const s=K2(e,i,r);s==="hall"&&Q2(),s==="tree"&&(r>1.4?Ic():pi(ds+1))};var ng=t;const n=["spring","summer","autumn","winter"].indexOf(ya.get("season"));n>0&&(pi(n),ha=-10,hn.windTime.value=-30),gi=G2({prefs:ni,audio:Je,sound:uo,awake:Ks,fullscreen:Nc,resetView:Ho,getSeason:()=>ds,setSeason:pi,setQuality:ii.setQuality}),Vo=gi.muted,_play=createPlay({canvas:$e,camera:Vr,point:O,view:{re,vn},interaction:na,Raycaster:qu,Vector2:Qt,solids:()=>{const skip=new Set([P0,D0,U0,I0,..._i2x.grassChunks,..._i2x.canopyChunks]);return j2.children.filter(o=>o.isMesh&&o.material===$2&&!skip.has(o)&&!o.layers.isEnabled(2))},vis:_vis,lamps:_lamps,birds:()=>ii.birds?ii.birds.group.children.map((o,k)=>{const s=ii.birds.rest[k];return{position:[o.position.x,o.position.y,o.position.z],standing:()=>s.mode==="wade",fly:()=>{s.mode="leave",s.t=0,s.dur=9}}}):[],voice:_voice,prefs:ni,onTap:at=>_lifeClick(at)}),window.__isle&&(window.__isle.play=_play),$e.addEventListener("pointerleave",na.leave),$e.addEventListener("pointerdown",e=>{if(na.leave(),e.button!==0)return;Ks(),$e.setPointerCapture(e.pointerId);const i={x:e.clientX,y:e.clientY,time:ze};xn.set(e.pointerId,i),$n=xn.size===1?i:null,xn.size===2&&(Jr(),Dc=Math.max(1,Fc()),Lc=re.zoom)}),$e.addEventListener("pointermove",e=>{Ks();const i=xn.get(e.pointerId),r=e.clientX,s=e.clientY;if(!i){e.pointerType==="mouse"&&!is&&na.brush(r,s);return}if(xn.set(e.pointerId,{x:r,y:s}),xn.size===2){Wr(Lc*Dc/Math.max(1,Fc()));return}$n&&Math.hypot(r-$n.x,s-$n.y)<6||($n=null,Jr(),$e.classList.add("dragging"),Xr(r-i.x,s-i.y))}),$e.addEventListener("pointerup",e=>{$n&&xn.has(e.pointerId)&&t(e.clientX,e.clientY,ze-$n.time),xn.delete(e.pointerId),$n=null}),$e.addEventListener("lostpointercapture",e=>{xn.delete(e.pointerId),$n=null,xn.size||$e.classList.remove("dragging")}),$e.addEventListener("contextmenu",e=>e.preventDefault()),$e.addEventListener("wheel",e=>{e.preventDefault(),Ks(),Jr();const i=(e.deltaMode===1?18:1)*(e.ctrlKey?.006:.001);Wr(re.zoom*Math.exp(e.deltaY*i))},{passive:!1}),window.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||e.target?.matches?.("input,select"))return;const i={ArrowLeft:()=>Xr(-54,0),ArrowRight:()=>Xr(54,0),ArrowUp:()=>Xr(0,34),ArrowDown:()=>Xr(0,-34),"=":()=>Wr(re.zoom*.88),"+":()=>Wr(re.zoom*.88),"-":()=>Wr(re.zoom*1.14),1:()=>pi(0),2:()=>pi(1),3:()=>pi(2),4:()=>pi(3),r:Ho,g:Ic,m:()=>gi.mute(),w:()=>gi.next("weather"),t:()=>gi.next("clock"),f:Nc};Object.hasOwn(i,e.key)&&(e.preventDefault(),(e.key.startsWith("Arrow")||["=","+","-"].includes(e.key))&&Jr(),(!e.repeat||e.key.startsWith("Arrow"))&&i[e.key]())})}document.addEventListener("visibilitychange",()=>{Sr=0,Je.sync()});function da(){ko||ki||(ko=!0,requestAnimationFrame(eg))}var _fpOn=!1,_fpPr=!1,_fpA=0,_fpC=0,_fpW=0,_fpL=0,_fpNx=0,_fpB=0;function _fp(n){if(Ne?.fps||Wi)return;const d=_fpL?n-_fpL:0;_fpL=n;if(d>0&&d<250)_fpA+=d,_fpC++;if(!_fpW){_fpW=n;return}if(n-_fpW<4e3||_fpC<8)return;const v=_fpA/_fpC;_fpA=_fpC=0;_fpW=n;if(_fpPr){_fpPr=!1;if(v>25)Zr=30,ea=0,_fpNx=n+2e4;else _fpOn=!1}else if(_fpOn){n>_fpNx&&(_fpPr=!0,Zr=_fpB,ea=0)}else if(ze>12&&v>25&&v<45&&(!Zr||Zr>30)&&ni.quality!=="ultra"){_fpOn=!0,_fpB=Zr,Zr=30,ea=0,_fpNx=n+2e4}}function eg(n){if(ko=!1,ki)return;if(Zr&&Sr&&n+.6<ea){da();return}Zr&&(ea=Math.max(ea,n-1e3/Zr*.85)+1e3/Zr);_fp(n);const t=Sr?Math.min(.11,(n-Sr)*.001):.016;Sr=n,ze+=t,hn.time.value=ze,hn.season.value.lerpVectors(ll,O0,ie(0,6.7,ze-ha));const e=Wi?new Date(Ne.date??"2026-03-04T12:00:00"):new Date;Wi&&Number.isFinite(Ne.hour)&&e.setHours(0,0,Math.round(Ne.hour*3600),0);const i=Y2(ze,e,hn.season.value.w);if(ii.illuminate(i),Je.weather(i),gi?.update(i.hour),!fn&&ze-z0>3.4&&!xn.size&&!$e.classList.contains("rest")&&($e.classList.add("rest"),document.body.classList.add("rest")),ol&&!is&&(re.yaw+=t*.035*vn.focus),fn){const h=ni.clock==="local"?-.052:0;re.yaw=Ne.yaw??h+(is||!Ne.drift?0:.051*ct(ze*.012)),re.tilt=Ne.tilt??.309,re.zoom=Ne.zoom??1,(Wi||!document.body.dataset.ready)&&Object.assign(vn,re)}const r=Math.abs(vn.yaw-re.yaw)+Math.abs(vn.tilt-re.tilt)+Math.abs(vn.zoom-re.zoom)+Math.abs(vn.focus-re.focus);if(r<1e-4)Object.assign(vn,re);else for(const h in vn){const m=Ea?is?5:1.12:h==="focus"?2.8:11.2;vn[h]=Re(vn[h],re[h],1-Math.exp(-t*m))}const{yaw:s,tilt:a,zoom:o,focus:l}=vn,c=Math.max(1,Math.min(4.4,Re(1.85,1.5,ie(.5,1.3,Vr.aspect))/Vr.aspect)),u=Math.max(1,.92/Vr.aspect),f=39*Re(c,u,l)*o;Hr.set(11.4*(1-l)+ge.x*l,Re(2.12+(1-o)*.56,ge.y+1.43,l),ge.z*l),Wi&&Ne.closeUp==="koi"&&Hr.copy(ii.fish.dummies[1].position),_play&&_play.aim(Hr,t),Vr.position.set(f*ct(s)*Zt(a),f*ct(a),f*Zt(s)*Zt(a)).add(Hr),Vr.lookAt(Hr),hn.bank.value=ie(.55,1,o),tg(),na?.update(t),_nat.update(t),_life.update(t),_vis&&_vis.update(t),ii.draw(Hr,r>5e-5),_play&&_play.frame(),document.body.dataset.ready||(document.body.dataset.ready="yes",fn&&window.webkit?.messageHandlers?.isleReady?.postMessage("rendered")),da()}da();
