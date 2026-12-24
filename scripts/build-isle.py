@@ -48,10 +48,12 @@ def main() -> None:
         + ";var a="
         + esc(app)
         # Paint the #loading screen first: the synchronous scene build
-        # starts only after the browser has presented one frame.
+        # starts only after its picture has loaded (see head.html) and
+        # the browser has presented one frame.
         + ";function go(){var s=document.createElement('script');s.textContent=a;"
         "document.body.appendChild(s);s.remove();}"
-        "requestAnimationFrame(function(){setTimeout(go,0);});})();\n"
+        "(window.__still||Promise.resolve()).then(function(){"
+        "requestAnimationFrame(function(){setTimeout(go,0);});});})();\n"
     )
     (ISLE / "bundle.js").write_text(bundle, encoding="utf-8")
 

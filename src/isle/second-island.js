@@ -1550,21 +1550,109 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     ball(-1.65,.945,-.55,.17,.02,.17,water,14);
     line(-1.92,.83,-.72,-1.92,1.22,-.72,.025,bamboo);
     line(-1.92,1.22,-.72,-1.70,.99,-.57,.03,bamboo);
-    // ikebana flower vases (hanaire) as the courtyard's few accents
+    // ikebana flower vases (hanaire) as the courtyard's few accents. The
+    // flowers are built petal by petal: cupped, shaded blades on curved stems.
+    const add=(a,b,k=1)=>[a[0]+b[0]*k,a[1]+b[1]*k,a[2]+b[2]*k];
+    const unit=a=>{const l=Math.hypot(...a)||1;return[a[0]/l,a[1]/l,a[2]/l];};
+    const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+    // one petal or leaf: from base along dir, its face toward up; cup lifts the
+    // edges and curl bends the tip (negative curl droops)
+    function blade(base,dir,up,len,wide,c0,c1,cup=.3,curl=.2,point=.5) {
+      const side=unit(cross(dir,up)), N=6, grid=[];
+      for(let i=0;i<=N;i++) {
+        const t=i/N, w=wide*Math.pow(Math.sin(Math.PI*Math.min(.98,.06+t*(.94-.06*point))),point+.25);
+        for(let j=-2;j<=2;j++) { const u=j/2;
+          grid.push(add(add(add(base,dir,len*t),side,w*u),up,cup*w*u*u+curl*len*t*t)); }
+      }
+      let first=null;
+      grid.forEach((q,k)=>{
+        const i=k/5|0, j=k%5, t=i/N;
+        const along=add(grid[Math.min(N,i+1)*5+j],grid[Math.max(0,i-1)*5+j],-1);
+        let n=unit(cross(along,side));
+        if(n[0]*up[0]+n[1]*up[1]+n[2]*up[2]<0) n=[-n[0],-n[1],-n[2]];
+        n=unit(add(n,side,(j-2)*.22*cup));
+        const m=Math.min(1,t*1.25), rib=j===2?1.1:j===1||j===3?1:.93;
+        const v=hb.vert(V(...q),V(...n).sub(V(0,0,0)),[0,1,2].map(e=>(c0[e]+(c1[e]-c0[e])*m)*rib),t);
+        if(first===null) first=v;
+        if(i&&j) hb.quad(v-6,v-5,v,v-1);
+      });
+    }
+    // a head of petals round an axis: rings of [count, opening angle, length, width]
+    function bloom(at,axis,size,c0,c1,rings,cup,curl,turn=0) {
+      const a=unit(axis), e1=unit(cross(a,Math.abs(a[1])<.9?[0,1,0]:[1,0,0])), e2=cross(a,e1);
+      rings.forEach(([n,open,len,wide],r)=>{
+        for(let i=0;i<n;i++) {
+          const k=rnd(i*3.1+r*17.3+turn*5.7), th=(i+r*.5+k*.3)*6.283/n+turn, op=open+(k-.5)*.22;
+          const out=add([e1[0]*Math.cos(th),e1[1]*Math.cos(th),e1[2]*Math.cos(th)],e2,Math.sin(th));
+          const dir=unit(add([out[0]*Math.sin(op),out[1]*Math.sin(op),out[2]*Math.sin(op)],a,Math.cos(op)));
+          const up=unit(add([a[0]*Math.sin(op),a[1]*Math.sin(op),a[2]*Math.sin(op)],out,-Math.cos(op)));
+          blade(add(at,a,r*size*.045),dir,up,size*len*(.92+k*.16),size*wide,sc(c0,1-.04*r),sc(c1,.96+k*.1),cup,curl,.15);
+        }
+      });
+    }
+    function seeds(at,size,c,n,lift) {
+      for(let i=0;i<n;i++) { const th=i*2.4, r=size*Math.sqrt((i+.5)/n);
+        ball(at[0]+Math.cos(th)*r,at[1]+lift*(1-r/size*.5),at[2]+Math.sin(th)*r,size*.17,size*.2,size*.17,sc(c,.85+rnd(i)*.3),6); }
+    }
     function flowerVase(x,z,baseY,seedOff) {
       delay(3);
+      hb.kind=0;
       tube([[x,baseY,z],[x,baseY+.05,z],[x,baseY+.13,z],[x,baseY+.23,z],[x,baseY+.32,z],[x,baseY+.39,z],[x,baseY+.45,z]],
-        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 10);
+        [.075,.105,.13,.125,.088,.072,.092], C(0x4a3830), 24);
       delay(0);
-      ball(x,baseY+.435,z,.075,.012,.075,water,12);
-      const blooms=[C(0xe58aa8),C(0xc94f6a),C(0xf1e6d2),C(0xe8a15c),C(0xd96a8a)];
-      const stems=[[0,.95,0],[.16,.78,.06],[-.15,.70,-.04],[.07,.58,-.14],[-.08,.52,.13]];
-      stems.forEach(([dx,hh,dz],i) => {
-        const tx=x+dx*1.6, tz=z+dz*1.6, ty=baseY+.42+hh*.55;
-        line(x,baseY+.40,z,tx,ty,tz,.008,C(0x4a6b3a));
-        ball(tx,ty+.02,tz,.055,.05,.055,blooms[(i+seedOff)%blooms.length],8);
-        ball(tx-dx*.55,ty-.10,tz-dz*.55,.05,.018,.03,C(0x55763f),8);
+      ball(x,baseY+.435,z,.075,.012,.075,water,16);
+      const mouth=[x,baseY+.40,z], stem=C(0x4f7338), green=C(0x3f6a30), pale=C(0x7c9c48), gold=C(0xf2b632);
+      const turn=seedOff*1.9+.4;
+      // a stem that leaves the neck upright and leans out to its head
+      function reach(out,h,th,leaves,r=.009) {
+        const dx=Math.cos(th+turn), dz=Math.sin(th+turn);
+        const pts=[0,.25,.5,.75,1].map(t=>[x+dx*out*t*t,mouth[1]+h*(t*1.25-t*t*.25),z+dz*out*t*t]);
+        tube(pts,[r,r*.92,r*.84,r*.76,r*.68],stem,6);
+        for(let i=0;i<leaves;i++) {
+          const q=pts[1+i%3], b=th+turn+(i%2?1.7:-1.7)+i*.35, d=unit([Math.cos(b),.45,Math.sin(b)]);
+          blade(q,d,unit([-d[0]*.4,1,-d[2]*.4]),.17+rnd(i+th*9)*.07,.038,sc(green,.9),pale,.5,-.35,.9);
+        }
+        return {tip:pts[4],axis:unit([dx*(.35+out),1,dz*(.35+out)])};
+      }
+      const tones=[[C(0xc4446f),C(0xf6b8cb)],[C(0x9e1f33),C(0xe2606a)],[C(0xd9913f),C(0xf8d9a0)]];
+      // two full peony-like blooms, one high and one spilling forward
+      [[.11,.47,0,.135,seedOff?1:0],[.23,.24,2.5,.115,seedOff?2:0]].forEach(([o,h,th,size,tone],i)=>{
+        const {tip,axis}=reach(o,h,th,3,.011);
+        bloom(tip,axis,size,...tones[tone],[[8,1.42,1,.52],[7,1.05,.88,.45],[6,.68,.7,.34],[5,.34,.52,.24]],.55,.16,i+seedOff);
+        seeds(tip,size*.2,gold,10,size*.34);
       });
+      // white and cream daisies
+      [[.2,.55,4.1,.085],[.27,.33,5.3,.075],[.14,.3,1.3,.07]].forEach(([o,h,th,size],i)=>{
+        const {tip,axis}=reach(o,h,th,1,.007);
+        bloom(tip,axis,size,C(0xd9d3a8),C(seedOff&&i?0xfbe9c4:0xfbf7ee),[[11,1.45,1,.17],[9,1.2,.82,.15]],.35,.1,i+2);
+        seeds(tip,size*.27,gold,14,size*.1);
+      });
+      // a closed bud or two
+      [[.24,.52,3.3],[.3,.16,.7]].forEach(([o,h,th])=>{
+        const {tip,axis}=reach(o,h,th,2,.006);
+        bloom(tip,axis,.07,...tones[0],[[5,.42,.95,.4],[4,.16,.82,.3]],.8,.22,th);
+        bloom(tip,axis,.05,green,pale,[[5,.62,.85,.2]],.5,.1,th);
+      });
+      // the tall line of the arrangement: a woody plum spray
+      const top=reach(.13,.86,3.9+seedOff*.3,0,.012);
+      [.5,.64,.77,.9,1].forEach((t,i)=>{
+        const th=3.9+seedOff*.3+turn, q=[x+Math.cos(th)*.13*t*t,mouth[1]+.86*(t*1.25-t*t*.25),z+Math.sin(th)*.13*t*t];
+        const g=th+i*2.4, e=i===4?top.tip:[q[0]+Math.cos(g)*.08,q[1]+.05,q[2]+Math.sin(g)*.08];
+        tube([q,e],[.006,.003],C(0x5a4032),5);
+        bloom(e,[Math.cos(g),.6,Math.sin(g)],.043,C(0xd86a90),C(0xfbe3ea),[[5,1.28,1,.55]],.45,.12,i);
+        seeds(e,.008,gold,4,.012);
+        if(i<4) ball(q[0]-Math.cos(g)*.022,q[1]+.02,q[2]-Math.sin(g)*.022,.012,.015,.012,C(0xc9557c),6);
+      });
+      // leaves breaking the rim
+      for(let i=0;i<7;i++) {
+        const th=i*.9+turn, d=unit([Math.cos(th),.5+rnd(i+seedOff)*.5,Math.sin(th)]);
+        blade([x+d[0]*.05,baseY+.44,z+d[2]*.05],d,unit([-d[0]*.5,1,-d[2]*.5]),.2+rnd(i*5+seedOff)*.08,.047,sc(green,.82),sc(pale,.9),.45,-.45,.9);
+      }
+      // a few petals let fall
+      for(let i=0;i<6;i++) {
+        const th=rnd(i*7+seedOff)*6.283, r=.18+rnd(i*11+seedOff)*.2, d=[Math.cos(th*3),0,Math.sin(th*3)];
+        blade([x+Math.cos(th)*r,baseY+.012,z+Math.sin(th)*r],d,[0,1,0],.06,.026,...tones[seedOff?1:0],.4,.1,.15);
+      }
     }
     flowerVase(-1.30,-0.28,.825,0);
     flowerVase(-0.35,0.62,.825,2);

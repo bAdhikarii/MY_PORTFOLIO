@@ -6,5 +6,11 @@
   <meta name="theme-color" content="#365d7c">
   <title>Bikram Adhikari</title>
   <link rel="icon" href="data:,">
+  <script>
+  // the loading screen is a photograph of the garden at this hour
+  try{(function(){var R=document.documentElement,q=new URLSearchParams(location.search).get("clock")||JSON.parse(localStorage.getItem("guizang.isle.preferences.v1")||"{}").clock,t=new Date().getHours(),sky={dawn:"dawn",noon:"day",dusk:"dusk",night:"night"}[q]||(t<5||t>=19?"night":t<8?"dawn":t<17?"day":"dusk"),url="assets/loading/"+sky+(innerWidth<innerHeight?"-tall":"-wide")+".webp";R.dataset.sky=sky;
+  // the build blocks painting, so it waits (briefly) for the picture to arrive
+  window.__still=new Promise(function(done){var i=new Image;i.onload=function(){R.style.setProperty("--still","url("+url+")");done()};i.onerror=done;i.src=url;setTimeout(done,1500)})})()}catch(e){}
+  </script>
   
 </head>
