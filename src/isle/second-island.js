@@ -1950,14 +1950,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       box(gx,1.09,-1.50,.07,.03,.18,floorB);
       box(gx,1.115,-1.50,.02,.02,.11,C(0x7a3b36));
     }
-    // veranda bench with the household cat asleep in the sun
+    // veranda bench
     box(1.55,1.235,-1.55,.78,.05,.27,floorB);
     for(const bx of [1.24,1.86]) box(bx,1.15,-1.55,.06,.16,.22,dark);
-    ball(1.50,1.335,-1.55,.34,.13,.25,C(0xb07a45),12);
-    ball(1.66,1.32,-1.47,.14,.115,.13,C(0xb07a45),10);
-    ball(1.62,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
-    ball(1.70,1.40,-1.52,.045,.055,.02,C(0x9a683c),6);
-    tube([[1.34,1.29,-1.66],[1.36,1.27,-1.42],[1.52,1.27,-1.40]],[.026,.02,.012],C(0x8a5c34),8);
     // futon aired over the pavilion deck rail (tagged cloth, finish 6:
     // the hanging panels breathe gently in the wind, pinned at the rail)
     box(1.05,1.765,3.62,.56,.06,.20,C(0xd9d2bd));
