@@ -56,7 +56,7 @@ async function loadRoro(base = "assets/") {
   return { head, blob, coat: { data: new Uint8Array(pixels.buffer), width: canvas.width, height: canvas.height } };
 }
 
-function createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, nav, man, env, sound, ripple, fliers, birds }) {
+function createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, footing, nav, man, env, sound, ripple, fliers, birds }) {
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -226,6 +226,7 @@ void main(){
     x: 0, y: 0, z: 0, yaw: 0, ox: 0, oz: 0, loc: { spur: null, s: 2 }, walk: null, ws: 0, speed: 0, v: 0, gait: 0,
     act: "stand", t: 0, dur: 2, goal: null, then: null, clock: 0, wet: 0, fun: 80, greetAt: 8, order: null, look: 0,
     posture: "stand", pt: 0, anim: "idle", at: 0, blinkAt: 2, sleeping: 0, agape: 0, open: 0, tongue: 0, barkAt: 0, pantAt: 0, hop: 0, ball: null, carry: false, biscuit: false, thought: "waking up", headUp: 0, followUntil: 0, repathAt: 0,
+    lift: 0, pitch: 0, crowded: false, stepping: 0, side: 1,
   };
   const posOf = loc => nav.point(loc.spur ? nav.spurs[loc.spur].path : nav.main, loc.s);
   { // start a little behind the man
@@ -240,7 +241,7 @@ void main(){
     // from where he stands, then along the tagged vertices
     const line = [[d.x, d.z], ...pts.map(q => q.p)], tags = [d.loc, ...pts.map(q => ({ spur: q.spur, s: q.s }))];
     const path = makePath(line);
-    d.walk = { path, tags, i: 1 }; d.ws = 0; d.speed = speed; d.then = then; d.act = "move"; d.t = 0;
+    d.walk = { path, tags, i: 1 }; d.ws = 0; d.ox = d.oz = 0; // the line starts where he is d.speed = speed; d.then = then; d.act = "move"; d.t = 0;
     if (thought) d.thought = thought;
   }
   const distanceTo = loc => { const r = nav.route(d.loc, loc); let n = 0; for (let i = 1; i < r.length; i++) n += Math.hypot(r[i].p[0] - r[i - 1].p[0], r[i].p[1] - r[i - 1].p[1]); return n; };
@@ -257,7 +258,7 @@ void main(){
     const tag = w.tags[i], prev = w.tags[i - 1];
     d.loc = tag.spur === prev.spur ? { spur: tag.spur, s: prev.s + (tag.s - prev.s) * k } : k > .5 ? tag : prev;
     const at = posOf(d.loc), y = at[2] ?? groundAt(x, z);
-    d.ox *= Math.exp(-dt * 3); d.oz *= Math.exp(-dt * 3);
+    if (!d.crowded) { d.ox *= Math.exp(-dt * 2); d.oz *= Math.exp(-dt * 2); } // back to the line once past him
     const nx = x + d.ox, nz = z + d.oz;
     if (Math.hypot(nx - d.x, nz - d.z) > 1e-4) d.yaw += wrap(Math.atan2(nx - d.x, nz - d.z) - d.yaw) * (1 - Math.exp(-dt * 9));
     d.x = nx; d.z = nz; d.y += (y - d.y) * (1 - Math.exp(-dt * 16));
@@ -275,6 +276,50 @@ void main(){
   }
   const nearMan = () => Math.hypot(man.state.x - d.x, man.state.z - d.z);
   function comeToMan(speed, then, thought) { go(beside(), speed, then, thought); }
+
+  // ---- making way: the man does not look out for him, so he looks out for the man
+  const REST = ["sit", "lie", "sleep", "paw", "scratch", "sniff", "drink"];
+  // how far a spot is from his body, taken as a line from tail to nose
+  function clearOf(px, pz) {
+    const fx = Math.sin(d.yaw), fz = Math.cos(d.yaw), k = clamp((px - d.x) * fx + (pz - d.z) * fz, -.2, .18);
+    return Math.hypot(px - d.x - fx * k, pz - d.z - fz * k);
+  }
+  function giveWay(dt) {
+    const m = man.state;
+    d.crowded = false; d.stepping = 0;
+    if (man.away() || m.y === null || Math.abs(m.y - d.y) > .6) return;
+    const walking = m.v > .08, fx = Math.sin(m.yaw), fz = Math.cos(m.yaw), need = walking ? .4 : .27;
+    let near = 1e9; // where he is, and where he is about to be
+    for (const k of walking ? [0, .3, .6, .9, 1.2] : [0]) near = Math.min(near, clearOf(m.x + fx * k, m.z + fz * k));
+    if (near >= need) return;
+    d.crowded = true;
+    if (REST.includes(d.act)) set("stand", 2.5, "making way");
+    if (d.posture !== "stand") return; // up first
+    // aside, to whichever side he is on already; failing that, on ahead of the man
+    const dx = d.x - m.x, dz = d.z - m.z, l = Math.hypot(dx, dz) || 1, lat = dx * fz - dz * fx;
+    if (Math.abs(lat) > .08) d.side = Math.sign(lat);
+    const ways = walking ? [[fz * d.side, -fx * d.side], [-fz * d.side, fx * d.side], [fx, fz]] : [[dx / l, dz / l], [dz / l, -dx / l], [-dz / l, dx / l]];
+    const step = Math.min(need - near + .02, 1.4 * dt), base = posOf(d.loc), here = d.y + d.lift;
+    const level = (x, z) => { const h = footing(x, z, d.y); return h === undefined || h !== null && Math.abs(h - here) < .08; };
+    for (const [ux, uz] of ways) {
+      const nx = d.x + ux * step, nz = d.z + uz * step;
+      // not far off the path, and never off an edge
+      if (Math.hypot(nx - base[0], nz - base[1]) > .6 || !level(nx + ux * .12, nz + uz * .12)) continue;
+      d.ox += nx - d.x; d.oz += nz - d.z; d.x = nx; d.z = nz; d.stepping = step / dt;
+      if (d.act !== "move") {
+        const ahead = walking ? .8 : 0;
+        d.yaw += wrap(Math.atan2(ux + fx * ahead, uz + fz * ahead) - d.yaw) * (1 - Math.exp(-dt * 6));
+      }
+      return;
+    }
+    // no room beside him (the bridge, a jetty): trot on ahead along the path
+    if (walking && d.act !== "move" && !d.order) {
+      const w = man.where(), path = w.spur ? nav.spurs[w.spur].path : nav.main;
+      const on = [1.4, -1.4].map(k => ({ spur: w.spur, s: clamp(w.s + k, 0, path.total) }))
+        .map(loc => ({ loc, p: posOf(loc) })).sort((a, b) => (b.p[0] - a.p[0]) * fx + (b.p[1] - a.p[1]) * fz)[0];
+      go(on.loc, 1.4, null, "making way");
+    }
+  }
 
   // ---- what he does by himself
   const PLACES = ["flowers1", "flowers2", "sweep", "feed", "fishing", "net", "pavilion", "bell", "door"].filter(id => nav.spurs[id]);
@@ -363,6 +408,7 @@ void main(){
       if (d.act === "spin") d.yaw += dt * 6.5;
       if (d.t >= d.dur) { d.fly = null; if (d.order) d.order = null; if (!d.hold) decide(); else set("sit", 2); }
     }
+    giveWay(dt);
     // woof
     if (d.act === "bark" && d.clock > d.barkAt && d.t < d.dur - .3) { d.barkAt = d.clock + .7; sound("bark", d.x); }
     if (d.act === "greet" && d.clock > d.barkAt) { d.barkAt = d.clock + 5; sound("bark", d.x); }
@@ -401,8 +447,8 @@ void main(){
       const held = Math.min(d.pt, d.t) - .2; // he may have been sitting already
       if (a === "paw" && held > 0 && held < clips.paw.duration) { clip = "paw"; time = held; loop = false; }
     } else if (d.posture === "lie") clip = "sleep";
-    else if (a === "move" && d.v > .03 || a === "chase" || a === "spin") {
-      const v = a === "move" ? d.v : a === "spin" ? .5 : .4;
+    else if (d.stepping > .2 || a === "move" && d.v > .03 || a === "chase" || a === "spin") {
+      const v = Math.max(d.stepping, a === "move" ? d.v : a === "spin" ? .5 : a === "chase" ? .4 : 0);
       clip = v > .66 ? "trot" : "walk";
       rate = clamp(v / (head.speed[clip] * SCALE), .5, clip === "walk" ? 2 : 2.2);
     } else if (a === "wag" || a === "greet") clip = "wag";
@@ -482,16 +528,24 @@ void main(){
     if (d.posture === "lie") { const up = -.45 + .76 * d.sleeping; for (const [i, j] of NECK.entries()) eased[j][0] -= up * [.42, .33, .25][i]; }
 
     // ---- into the garden
-    const c = Math.cos(d.yaw) * SCALE, s = Math.sin(d.yaw) * SCALE;
-    compose(ROOT, d.x, d.y + (shown.root[3] + d.hop) * SCALE, d.z, [0, 0, 0, 1], 1, 1, 1);
-    ROOT[0] = c; ROOT[2] = -s; ROOT[5] = SCALE; ROOT[8] = s; ROOT[10] = c;
+    // stand on what is under his forepaws and hind paws, and lean with it
+    const hx = Math.sin(d.yaw), hz = Math.cos(d.yaw);
+    const fore = footing(d.x + hx * .14, d.z + hz * .14, d.y) ?? d.y, hind = footing(d.x - hx * .16, d.z - hz * .16, d.y) ?? d.y;
+    const ease = 1 - Math.exp(-dt * 14);
+    d.lift += ((fore + hind) / 2 - d.y - d.lift) * ease;
+    d.pitch += (clamp(Math.atan2(fore - hind, .3), -.35, .35) - d.pitch) * ease;
+    const c = hz * SCALE, s = hx * SCALE, cp = Math.cos(d.pitch), sp = Math.sin(d.pitch);
+    compose(ROOT, d.x, d.y + d.lift + (shown.root[3] + d.hop) * SCALE, d.z, [0, 0, 0, 1], 1, 1, 1);
+    ROOT[0] = c; ROOT[2] = -s;
+    ROOT[4] = -s * sp; ROOT[5] = SCALE * cp; ROOT[6] = -c * sp;
+    ROOT[8] = s * cp; ROOT[9] = SCALE * sp; ROOT[10] = c * cp;
     for (let j = 0; j < J; j++) {
       mul(ROOT, world[j], BASE);
       for (let i = 0; i < 16; i++) L[i] = ibm[j * 16 + i];
       mul(BASE, L, data.subarray(j * 16, j * 16 + 16));
     }
     tex.needsUpdate = true;
-    shadow.position.set(d.x, d.y + .014, d.z);
+    shadow.position.set(d.x, d.y + d.lift + .014, d.z);
     shadow.scale.set(.2, 1, .2);
     shadow.updateMatrix(); shadow.matrixWorldNeedsUpdate = true;
   }
@@ -503,7 +557,7 @@ void main(){
     // the muzzle sits forward of and below the last head joint
     worldOf(HEAD, at);
     const x = at[0], y = at[1] - .025, z = at[2] + .1;
-    return [d.x + (x * Math.cos(d.yaw) + z * Math.sin(d.yaw)) * SCALE, d.y + (y + shown.root[3]) * SCALE, d.z + (z * Math.cos(d.yaw) - x * Math.sin(d.yaw)) * SCALE];
+    return [d.x + (x * Math.cos(d.yaw) + z * Math.sin(d.yaw)) * SCALE, d.y + d.lift + (y + shown.root[3]) * SCALE, d.z + (z * Math.cos(d.yaw) - x * Math.sin(d.yaw)) * SCALE];
   }
 
   return { mesh, state: d, update, command, go, set, face, comeToMan, beside, nearMan, distanceTo, mouth, ball, biscuit, posOf,

@@ -133,6 +133,75 @@ void main(){
     };
   }
 
+  // ---------------------------------------------------------------- footing
+  // groundAt is only the lie of the land: the slabs, steps and planks are drawn
+  // on top of it. Index the upward faces along the walking lines, once, so feet
+  // can stand on what is actually there.
+  let footing = null;
+  const stand = (x, z, y) => footing ? footing(x, z, y) ?? y : y;
+  async function buildFooting(lines) {
+    const C = .25, key = (i, k) => (i + 2048) * 4096 + k + 2048, cells = new Map(), o = {};
+    for (const path of lines) for (let at = 0; ; at += .2) {
+      path.at(at, o);
+      const i = Math.floor(o.x / C), k = Math.floor(o.z / C);
+      for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { // and how high the path runs there
+        let cell = cells.get(key(i + a, k + b));
+        if (!cell) cells.set(key(i + a, k + b), cell = { lo: o.y, hi: o.y, faces: [] });
+        cell.lo = Math.min(cell.lo, o.y); cell.hi = Math.max(cell.hi, o.y);
+      }
+      if (at >= path.total) break;
+    }
+    scene.updateMatrixWorld();
+    const meshes = [];
+    scene.traverse(m => { if (m.isMesh && m.material === material && m.geometry.index && m.geometry.attributes.traits) meshes.push(m); });
+    const v = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let slice = performance.now();
+    for (const mesh of meshes) {
+      const P = mesh.geometry.attributes.position, T = mesh.geometry.attributes.traits, idx = mesh.geometry.index.array, m = mesh.matrixWorld.elements;
+      for (let t = 0; t < idx.length; t += 3) {
+        if (t % 30000 === 0 && performance.now() - slice > 6) { await new Promise(done => setTimeout(done)); slice = performance.now(); }
+        if (T.getX(idx[t]) > 2) continue; // building, land and stones (kinds 0-2): no leaves, grass or water
+        for (let c = 0; c < 3; c++) {
+          const n = idx[t + c], x = P.getX(n), y = P.getY(n), z = P.getZ(n);
+          for (let e = 0; e < 3; e++) v[c * 3 + e] = m[e] * x + m[4 + e] * y + m[8 + e] * z + m[12 + e];
+        }
+        const low = Math.min(v[1], v[4], v[7]), high = Math.max(v[1], v[4], v[7]);
+        if (high < -.2 || low > 3) continue;
+        const ux = v[3] - v[0], uy = v[4] - v[1], uz = v[5] - v[2], wx = v[6] - v[0], wy = v[7] - v[1], wz = v[8] - v[2];
+        const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+        if (ny * ny <= .36 * (nx * nx + ny * ny + nz * nz)) continue; // too steep to stand on
+        const i1 = Math.floor(Math.max(v[0], v[3], v[6]) / C), k1 = Math.floor(Math.max(v[2], v[5], v[8]) / C);
+        let tri = null;
+        for (let i = Math.floor(Math.min(v[0], v[3], v[6]) / C); i <= i1; i++)
+          for (let k = Math.floor(Math.min(v[2], v[5], v[8]) / C); k <= k1; k++) {
+            const cell = cells.get(key(i, k));
+            if (cell && high > cell.lo - .4 && low < cell.hi + .5) cell.faces.push(tri = tri || v.slice());
+          }
+      }
+    }
+    const height = (x, z, lo, hi) => { // the highest face at (x, z) between lo and hi
+      let best = null;
+      const cell = cells.get(key(Math.floor(x / C), Math.floor(z / C)));
+      for (const q of cell ? cell.faces : []) {
+        const det = (q[5] - q[8]) * (q[0] - q[6]) + (q[6] - q[3]) * (q[2] - q[8]);
+        if (Math.abs(det) < 1e-9) continue;
+        const a = ((q[5] - q[8]) * (x - q[6]) + (q[6] - q[3]) * (z - q[8])) / det, b = ((q[8] - q[2]) * (x - q[6]) + (q[0] - q[6]) * (z - q[8])) / det;
+        if (a < -1e-4 || b < -1e-4 || a + b > 1.0001) continue;
+        const h = a * q[1] + b * q[4] + (1 - a - b) * q[7];
+        if (h >= lo && h <= hi && (best === null || h > best)) best = h;
+      }
+      return best;
+    };
+    // a foot is not a point: the highest of a few spots under it, within a step
+    // of the lie of the land (so never up onto a bench or a rail)
+    const R = .06, SPOTS = [[0, 0], [R, 0], [-R, 0], [0, R], [0, -R]];
+    footing = (x, z, y) => {
+      let best = null;
+      for (const [dx, dz] of SPOTS) { const h = height(x + dx, z + dz, y - .2, y + .26); if (h !== null && (best === null || h > best)) best = h; }
+      return best;
+    };
+  }
+
   // ---------------------------------------------------------------- asset
   function parse(buf) {
     const dv = new DataView(buf);
@@ -1055,7 +1124,8 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (st.stop && st.stop.look) yawT = Math.atan2(st.stop.look[0] - P0.x, st.stop.look[1] - P0.z);
       st.yaw += wrapAngle(yawT - st.yaw) * (1 - Math.exp(-dt * 4.5));
       st.x = P0.x; st.z = P0.z;
-      st.y = st.y === null ? P0.y : smooth(st.y, P0.y, 1 - Math.exp(-dt * 12));
+      const floor = stand(P0.x, P0.z, P0.y);
+      st.y = st.y === null ? floor : smooth(st.y, floor, 1 - Math.exp(-dt * 14));
     }
     // walk along a path (forward or back), easing in and to a stop at the end
     function walkPath(path, forward, dt) {
@@ -1067,7 +1137,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       if (Math.hypot(P0.x - st.x, P0.z - st.z) > 1e-5 && st.v > .02)
         st.yaw += wrapAngle(Math.atan2(P0.x - st.x, P0.z - st.z) - st.yaw) * (1 - Math.exp(-dt * 5));
       st.x = P0.x; st.z = P0.z;
-      st.y = smooth(st.y, P0.y, 1 - Math.exp(-dt * 14));
+      st.y = smooth(st.y, stand(P0.x, P0.z, P0.y), 1 - Math.exp(-dt * 14));
       return left <= .02 && st.v < .05;
     }
 
@@ -1139,7 +1209,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       const turn = (x, z) => { st.yaw += wrapAngle(Math.atan2(x - st.x, z - st.z) - st.yaw) * (1 - Math.exp(-dt * 4)); };
       if (j.id === "pet" || j.id === "treat") {
         turn(d.x, d.z);
-        if (j.phase === "call") { d.order = j.id; d.hold = true; p.go(p.beside(.45), 1.9, () => p.set("stand", 30), "coming to you"); j.phase = "wait"; }
+        if (j.phase === "call") { d.order = j.id; d.hold = true; p.go(p.beside(.5), 1.9, () => p.set("stand", 30), "coming to you"); j.phase = "wait"; }
         if (!j.on) {
           j.wait += dt;
           if ((d.act !== "move" && p.nearMan() < 1) || j.wait > 45) { j.on = true; j.t = 0; p.set(j.id === "treat" ? "sit" : "wag", 12, j.id === "treat" ? "waiting for his biscuit" : "being petted"); }
@@ -1161,7 +1231,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           d.order = "fetch"; d.hold = true;
           const ahead = main.total - st.s > 3.5 ? 1 : -1;
           j.to = { spur: null, s: clamp(st.s + ahead * 3.4, 0, main.total) };
-          p.go(p.beside(.45), 1.9, () => p.set("sit", 30), "ready to play"); j.phase = "wait";
+          p.go(p.beside(.5), 1.9, () => p.set("sit", 30), "ready to play"); j.phase = "wait";
         }
         const aimAt = p.posOf(j.to), next = main.at(Math.min(main.total, st.s + (j.to.s > st.s ? .5 : -.5)), {});
         if (j.phase === "wait") {
@@ -1178,7 +1248,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
           if (u <= 0) { const h = hand(0); p.ball.position.set(h[0], h[1], h[2]); }
           else p.ball.position.set(smooth(st.x, aimAt[0], u), smooth(st.y + 1, y1 + .045, u) + Math.sin(u * Math.PI) * .9, smooth(st.z, aimAt[1], u));
           if (j.t > 1) j.on = false;
-          if (j.t > 1.15 && !j.ran) { j.ran = true; j.phase = "fly"; j.t = 1.15; p.go(j.to, 2.3, () => { d.carry = true; j.phase = "back"; p.go(p.beside(.45), 1.7, () => { d.carry = false; j.phase = "done"; p.set("wag", 5, "brought it back!"); }, "bringing it back"); }, "after the ball!"); }
+          if (j.t > 1.15 && !j.ran) { j.ran = true; j.phase = "fly"; j.t = 1.15; p.go(j.to, 2.3, () => { d.carry = true; j.phase = "back"; p.go(p.beside(.5), 1.7, () => { d.carry = false; j.phase = "done"; p.set("wag", 5, "brought it back!"); }, "bringing it back"); }, "after the ball!"); }
           return;
         }
         if (j.phase === "fly") {
@@ -1401,7 +1471,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
             st.mode = "alight"; st.t = 0;
             boatStanding(B, st.from);
             trip.land.at(trip.land.total, P0);
-            st.to = { x: P0.x, y: P0.y, z: P0.z, yaw: Math.atan2(P0.x - st.from.x, P0.z - st.from.z) };
+            st.to = { x: P0.x, y: stand(P0.x, P0.z, P0.y), z: P0.z, yaw: Math.atan2(P0.x - st.from.x, P0.z - st.from.z) };
           }
           break;
         case "alight": {
@@ -1529,6 +1599,7 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
       spurs.fishing = { junction: o.junction, path: makePath(pts) };
     }
     api.nav = isleNav(main, spurs, makePath);
+    api.lines = [main, ...errands.map(o => o.land), ...trips.map(t => t.land), makePath([over, inner, atBucket, atRack])];
     api.man = man;
     return { mesh, update, state: st, trips, errands, poke };
   }
@@ -1549,9 +1620,10 @@ void main(){float a=(1.-smoothstep(.0,1.,vEdge))*(.22+.2*lumens.w);gl_FragColor=
     for (const spec of VISITOR_ROUTES) api.visitors.push(makeVisitor(a, geometry, spec));
     // Roro arrives when his model has: the man does not wait for him
     loadRoro(url.replace(/[^/]*$/, "")).then(asset => {
-      api.dog = createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, nav: api.nav, man: api.man, env, ripple,
+      api.dog = createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, DataTexture, makePath, contactShadow, groundAt, footing: (x, z, y) => footing ? footing(x, z, y) : undefined, nav: api.nav, man: api.man, env, ripple,
         sound: (kind, x) => voice(kind, x), fliers, birds });
     }).catch(e => console.warn(e && e.message || e));
+    if (material) buildFooting(api.lines).then(() => { api.stand = stand; }).catch(e => console.warn(e && e.message || e));
     const trail = wake && wakeBox && createWake(wake, wakeBox);
     let scareAt = 0;
     api.update = dt => {
