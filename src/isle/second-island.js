@@ -178,8 +178,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     const und = .06 * noise2(lx * .45 + 9, lz * .45 - 3, 5) * sm01((Math.hypot(lx + .4, lz + .3) - 3) / 3);
     let h = lerpN(naturalHeight(lx, lz), .78 + und, plateauWeight(lx, lz));
     if (lz > 4.2 && lz < 7.6) {
-      const cw = (1 - sm01((Math.abs(lx + .25) - .55) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
-      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2.7)), cw);
+      // the ramp spans the whole width of the steps and stays below their treads
+      const cw = (1 - sm01(Math.max(-1.8 - lx, lx - .3) / .5)) * sm01((lz - 4.2) / .5) * (1 - sm01((lz - 7.1) / .5));
+      h = lerpN(h, lerpN(.78, .16, sm01((lz - 4.6) / 2)), cw);
     }
     return h;
   }
@@ -203,6 +204,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
   const segDist2 = (x, z, ax, az, bx, bz) => { const dx = bx-ax, dz = bz-az, L = dx*dx+dz*dz; let t = L ? ((x-ax)*dx+(z-az)*dz)/L : 0; t = t < 0 ? 0 : t > 1 ? 1 : t; const ex = ax+dx*t-x, ez = az+dz*t-z; return ex*ex+ez*ez; };
   const distPath = (x, z) => { let m = 1e9; for (const line of pathLines) for (let i = 0; i < line.length-1; i++) { const d = segDist2(x, z, line[i][0], line[i][1], line[i+1][0], line[i+1][1]); if (d < m) m = d; } return Math.sqrt(m); };
   const rockCentres = []; // [x, z, sx, sz, topY] planting clearances, like N1's n0
+  // paving that must stay walkable [x0, x1, z0, z1]: no rocks or plants on it
+  const walkways = [
+    [-3.75, 1.55, 2.05, 3.66],   // courtyard behind the gate
+    [-1.78, -.42, 3.6, 4.2],     // paved crossing up to the gate
+    [-1.85, -.35, 5.9, 6.75],    // steps down to the boat yard
+  ];
+  const onWalkway = (x, z, pad = 0) => walkways.some(r => x > r[0] - pad && x < r[1] + pad && z > r[2] - pad && z < r[3] + pad);
   {
     const tb = new Builder();
     tb.kind = 1;
@@ -357,6 +365,9 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     }
     // === ROCKPORT END ===
     function rockAt(lx, cy, lz, sx, sy, sz, rot, hex, disp, level, flat, register = false) {
+      // fine gravel may lie on a path; anything bigger must not
+      const size = Math.max(sx, sz);
+      if (size > .08 && onWalkway(lx, lz, size * .8)) return;
       rockQn(tb, point(X + lx, cy, lz), { x: sx, y: sy, z: sz }, rot, hex, disp, level, flat);
       if (register) rockCentres.push([lx, lz, sx, sz, cy + sy * 1.15]);
     }
@@ -371,7 +382,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
       [8.35, -2.7, 1.2, .85, 1.0, 5], [7.55, 3.55, .62, .44, .55, 4],
       [8.4, -.4, .7, .55, .65, 4], [7.6, -3.1, .55, .42, .55, 4],
       [5.5, -5.4, .8, .52, .7, 4], [-1.8, -5.0, .7, .5, .65, 4], [-5.2, -4.6, .8, .55, .7, 4],
-      [3.85, 2.95, .5, .38, .45, 4], [-1.6, 6.3, .5, .35, .5, 4],
+      [3.85, 2.95, .5, .38, .45, 4], [-2.5, 6.3, .5, .35, .5, 4],
     ]) rockAt(fx, gradedGroundY(fx, fz) + fsy * .15, fz, fsx, fsy, fsz, prange(0, 6.28), pickRockCol(), .215, lvl, false, true);
     // shoreline ring on the far arc only, like N1 (its 67 ring rocks cover
     // the far half; the near shore is sand, path and pebbles meeting the
@@ -537,7 +548,7 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
     [-4.15, 1.95, 4.05, 6.15],   // front gate apron
     [5.45, 7.55, 2.95, 4.85],      // sakura garden base
   ];
-  const inPlantRect = (x, z) => plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
+  const inPlantRect = (x, z) => onWalkway(x, z) || plantRects.some(r => x > r[0] && x < r[1] && z > r[2] && z < r[3]);
   const inRock = (x, z, y) => rockCentres.some(([rx, rz, rsx, rsz, top]) =>
     top > y + .06 && ((x - rx) / rsx) ** 2 + ((z - rz) / rsz) ** 2 < .63);
   const tintA = color(6128677), tintB = color(11843144);
@@ -2494,13 +2505,13 @@ function createSecondIsland({ scene, terrain, tree, planting, Builder, DetailedB
 
   // boat-yard stores on the west shore: crates and a barrel
   {
-    box(-0.55,1.14,5.85,.42,.42,.42,timber);
-    box(-0.55,1.05,6.06,.44,.06,.03,timberDark);
-    box(-0.55,1.24,6.06,.44,.06,.03,timberDark);
-    box(-0.53,1.56,5.83,.40,.42,.40,timberLight,.16);
-    b.tube([V(-1.85,.93,5.85),V(-1.85,1.21,5.85),V(-1.85,1.48,5.85)],[.15,.185,.15],timber,12);
-    b.tube([V(-1.85,1.06,5.85),V(-1.85,1.12,5.85)],[.19,.19],timberDark,12);
-    b.tube([V(-1.85,1.31,5.85),V(-1.85,1.37,5.85)],[.185,.185],timberDark,12);
+    box(-0.30,1.14,5.85,.42,.42,.42,timber);
+    box(-0.30,1.05,6.06,.44,.06,.03,timberDark);
+    box(-0.30,1.24,6.06,.44,.06,.03,timberDark);
+    box(-0.28,1.56,5.83,.40,.42,.40,timberLight,.16);
+    b.tube([V(-2.02,.93,5.85),V(-2.02,1.21,5.85),V(-2.02,1.48,5.85)],[.15,.185,.15],timber,12);
+    b.tube([V(-2.02,1.06,5.85),V(-2.02,1.12,5.85)],[.19,.19],timberDark,12);
+    b.tube([V(-2.02,1.31,5.85),V(-2.02,1.37,5.85)],[.185,.185],timberDark,12);
   }
   // coiled rope and a bucket on the landing; oars racked on its west edge
   for(const [ccx,ccz] of [[-1.57,9.80]]) {
