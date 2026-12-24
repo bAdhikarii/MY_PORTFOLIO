@@ -1,5 +1,6 @@
-// Roro. His body, coat and movements are the "Barry" model by the PetFlow team
-// (CC BY 4.0, see assets/CREDITS.txt), packed by scripts/build-dog.py. One
+// Roro, a white Japanese Spitz. His body and movements are the "Barry" model by
+// the PetFlow team (CC BY 4.0, see assets/CREDITS.txt), reshaped into a Spitz
+// and packed by scripts/build-dog.py. One
 // skinned mesh (one draw call) shaded by the same garden fragment shader as the
 // visitor, so sun, night lamps, weather and lake mist fall on him like on
 // everything else. He walks only the garden's
@@ -59,7 +60,7 @@ function createRoro({ asset, scene, makeMaterial, Mesh, Geometry, Attribute, Dat
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
   const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-  const SCALE = .84; // model units to garden units: a medium-sized dog beside him
+  const SCALE = .76; // model units to garden units: a small-to-medium dog beside him
 
   // ---------------------------------------------------------------- body
   const { head, blob: read } = asset;
@@ -413,7 +414,7 @@ void main(){
     // ---- additions on top of the clip
     for (const e of extra) e[0] = e[1] = e[2] = 0;
     const neck = (pitch, yaw = 0, roll = 0) => NECK.forEach((j, i) => { const w = [.42, .33, .25][i]; extra[j][0] += pitch * w; extra[j][1] += yaw * w; extra[j][2] += roll * w; });
-    // mouth: shut unless he is warm from running, excited, or now and then
+    // mouth: relaxed unless he is warm from running, excited, or now and then
     let open = 0, tongue = 0, agape = 0, pant = d.v > .7 || a === "greet" || a === "wag" || a === "chase" || (a === "sit" || a === "stand") && Math.sin(t * .21) > .8 ? 1 : 0;
     const settled = d.posture === want;
     // where his head is turned: the man, or whatever caught his nose
@@ -472,13 +473,13 @@ void main(){
     const asleep = a === "sleep" && d.posture === "lie";
     d.sleeping += ((asleep ? 1 : 0) - d.sleeping) * (1 - Math.exp(-dt * 2));
     const blink = d.clock > d.blinkAt ? Math.sin((d.clock - d.blinkAt) / .16 * Math.PI) : 0;
-    shapes[OPEN] = d.open; shapes[SHUT] = 1 - d.agape; shapes[TONGUE] = d.tongue;
+    shapes[OPEN] = d.open; shapes[SHUT] = .34 * (1 - d.agape) + .5 * d.sleeping; // a Spitz smile; nearly closed asleep shapes[TONGUE] = d.tongue;
     // lying awake is the sleep clip with the eyes open and the head raised
     shapes[EYES] = d.posture === "lie" ? Math.max(d.sleeping, blink) : Math.max(blink, target.shapes[EYES]);
     shapes[BREATH] = d.posture === "lie" || d.posture === "sit" ? target.shapes[BREATH] : .5 + .5 * Math.sin(t * 2.4);
-    if (d.posture === "lie") { const up = -.45 * (1 - d.sleeping); for (const [i, j] of NECK.entries()) eased[j][0] += up * [.42, .33, .25][i]; }
+    if (d.posture === "lie") { const up = -.45 + .76 * d.sleeping; for (const [i, j] of NECK.entries()) eased[j][0] += up * [.42, .33, .25][i]; }
     skin(shown);
-    if (d.posture === "lie") { const up = -.45 * (1 - d.sleeping); for (const [i, j] of NECK.entries()) eased[j][0] -= up * [.42, .33, .25][i]; }
+    if (d.posture === "lie") { const up = -.45 + .76 * d.sleeping; for (const [i, j] of NECK.entries()) eased[j][0] -= up * [.42, .33, .25][i]; }
 
     // ---- into the garden
     const c = Math.cos(d.yaw) * SCALE, s = Math.sin(d.yaw) * SCALE;
@@ -501,7 +502,7 @@ void main(){
   function mouth() {
     // the muzzle sits forward of and below the last head joint
     worldOf(HEAD, at);
-    const x = at[0], y = at[1] - .025, z = at[2] + .13;
+    const x = at[0], y = at[1] - .025, z = at[2] + .1;
     return [d.x + (x * Math.cos(d.yaw) + z * Math.sin(d.yaw)) * SCALE, d.y + (y + shown.root[3]) * SCALE, d.z + (z * Math.cos(d.yaw) - x * Math.sin(d.yaw)) * SCALE];
   }
 

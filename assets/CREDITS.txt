@@ -19,5 +19,6 @@ Roro the dog (assets/dog.bin, assets/dog.jpg)
 "Barry — PetFlow team, the University of Hong Kong", licensed under
 Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/).
 Source: https://github.com/jackysywk/barry
-Changes (scripts/build-dog.py): skin weights smoothed, geometry and animation
+Changes (scripts/build-dog.py): made into a Japanese Spitz (white coat, shorter
+muzzle, smaller ears, long fur, harness removed); skin weights smoothed, geometry and animation
 quantised and resampled, coat texture resized, some maps and clips left out.

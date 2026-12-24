@@ -9,7 +9,9 @@ Usage (from the repo root; needs numpy and Pillow):
 
 Writes assets/dog.jpg (the coat) and assets/dog.bin (gzip):
   u32 header length | header JSON | pad to 4 | little-endian blobs
-Changes made to the source: chest and shoulder skin weights smoothed (they
+Changes made to the source: turned into a Japanese Spitz (coat repainted white,
+harness painted and smoothed out, muzzle shortened, ears made smaller, long coat
+grown over him), chest and shoulder skin weights smoothed (they
 creased badly when he sat or gave a paw), geometry and animation quantised,
 a shape added that shuts his mouth, animations resampled and each frame given the height that puts him on the
 ground, coat texture resized, normal map and unused clips/shapes dropped.
@@ -22,10 +24,11 @@ import struct
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
 FPS = 20
+FUR = 13000  # locks of hair grown over the body (three vertices each)
 CLIPS = {  # name here -> ending of the name in the source file
     "idle": "v004_Idle", "look": "Look_At_Owner", "curious": "Curious", "wag": "tail_wag",
     "walk": "Walk", "trot": "Trot", "sitDown": "Sit_Down", "sit": "v009_Sit", "standUp": "Stand_Up",
@@ -73,6 +76,130 @@ def jaw_shut(pos, nrm, colour):
     n[:, 1] = nrm[:, 1] * np.cos(a) + nrm[:, 2] * np.sin(a)
     n[:, 2] = nrm[:, 2] * np.cos(a) - nrm[:, 1] * np.sin(a)
     return dp, n - nrm
+
+
+# ---------------------------------------------------------------- Japanese Spitz
+# Barry is a short-coated tan dog. Roro is a Japanese Spitz, so the coat is
+# repainted white (which also paints out the harness), the muzzle shortened,
+# the ears made smaller, and a long coat grown over him.
+def smooth(a, b, v):
+    t = np.clip((v - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def white_coat(coat, pos, uv, tri):
+    size = coat.width
+    rgb = np.asarray(coat, float)
+    where = np.full((size, size, 3), np.nan)  # the 3D point painted by each texel
+    pt = uv * (size - 1)
+    for t in tri:
+        a, b, c = pt[t]
+        det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+        if abs(det) < 1e-9:
+            continue
+        lo = np.floor(np.minimum(np.minimum(a, b), c)).astype(int)
+        hi = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int)
+        gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1), np.arange(lo[1], hi[1] + 1))
+        u = ((gx - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (gy - a[1])) / det
+        v = ((b[0] - a[0]) * (gy - a[1]) - (gx - a[0]) * (b[1] - a[1])) / det
+        m = (u >= -.06) & (v >= -.06) & (u + v <= 1.06)
+        where[gy[m], gx[m]] = pos[t[0]] + u[m, None] * (pos[t[1]] - pos[t[0]]) + v[m, None] * (pos[t[2]] - pos[t[0]])
+    lum = rgb @ [.3, .59, .11]
+    blur = np.asarray(coat.convert("L").filter(ImageFilter.GaussianBlur(5)), float)
+    grain = np.clip(lum - blur, -14, 10)  # the hair strokes, without the colour under them
+    white = np.stack([230 + grain, 229 + grain, 225 + grain], -1)
+    x, y, z = np.nan_to_num(where, nan=-9).transpose(2, 0, 1)
+    r, g, b = rgb.transpose(2, 0, 1)
+
+    def ball(cx, cy, cz, rx, ry, rz):  # soft-edged, mirrored about the muzzle's midline
+        d = np.sqrt(((np.abs(x - .008) - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 + ((z - cz) / rz) ** 2)
+        return 1 - smooth(.8, 1.15, d)
+
+    out = white
+    mouth = smooth(.228, .245, z) * smooth(.385, .4, y) * (1 - smooth(.466, .476, y)) * (1 - smooth(.045, .058, np.abs(x - .01)))
+    wet = np.maximum(1 - smooth(105, 135, lum), smooth(1.13, 1.22, r / np.maximum(g, 1)) * smooth(.9, .97, b / np.maximum(g, 1)))
+    out = out + (rgb - out) * (mouth * wet)[..., None]
+    nose = smooth(.329, .337, z) * smooth(.468, .476, y) * (1 - smooth(.503, .51, y))
+    out = out + ((24 + .35 * lum)[..., None] * [1, .98, 1] - out) * nose[..., None]
+    lips = smooth(.245, .262, z) * (1 - smooth(.004, .009, np.abs(y - .462))) * (1 - smooth(.045, .058, np.abs(x - .01)))
+    out = out + (np.array([48, 40, 42]) - out) * (lips * .85)[..., None]
+    # eyes: the source's own, deepened, with a dark rim
+    eye = ball(.036, .524, .263, .019, .0105, .022) * smooth(.235, .25, z)
+    dark = 1 - smooth(70, 150, lum)
+    out = out + (np.clip(rgb * .45, 0, 255) - out) * (eye * dark)[..., None]
+    inner = ball(.05, .59, .19, .022, .034, .03) * smooth(1.12, 1.3, r / np.maximum(g, 1))
+    out = out + (np.array([214, 168, 160]) + grain[..., None] - out) * (inner * .8)[..., None]
+    # spread the painted islands into the gaps, so no old colour bleeds at seams
+    done = ~np.isnan(where[..., 0])
+    out = np.where(done[..., None], out, 229)
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def spitz_shape(p):
+    """Shorter muzzle, smaller ears. Also applied to the shape controls."""
+    p = p.copy()
+    x, y, z = p.T
+    w = smooth(.385, .41, y) * smooth(.2, .27, z)
+    p[:, 2] = z - np.maximum(z - .25, 0) * .24 * w
+    ear = smooth(.555, .59, y) * smooth(.12, .15, z)
+    base = np.stack([np.where(x > .006, .048, -.038), np.full_like(y, .566), np.full_like(z, .178)], 1)
+    p += (base - p) * (.22 * ear)[:, None]
+    return p
+
+
+def fur_length(p):
+    """How deep the coat is at each point, in model units."""
+    x, y, z = p.T
+    n = np.full(len(p), .014)                                   # body
+    mix = lambda to, w: n + (to - n) * w                        # noqa: E731
+    n = mix(.030, smooth(.02, .1, z) * smooth(.28, .36, y))     # neck ruff and chest
+    n = mix(.022, (1 - smooth(-.2, -.1, z)) * smooth(.2, .3, y))  # hindquarters
+    n = mix(.010, smooth(.47, .53, y) * smooth(.12, .17, z))    # skull
+    n = mix(.016, smooth(.14, .18, z) * (1 - smooth(.24, .27, z)) * smooth(.43, .47, y))  # cheeks
+    n = mix(.0015, smooth(.235, .265, z) * smooth(.38, .41, y))  # muzzle and eyes
+    n = mix(.002, smooth(.56, .59, y) * smooth(.12, .15, z))    # ears
+    n = mix(.006, 1 - smooth(.2, .29, y))                       # legs
+    n = mix(.0008, 1 - smooth(.03, .09, y))                     # paws
+    n = mix(.040, (1 - smooth(-.29, -.25, z)) * smooth(.4, .45, y))  # plume of a tail
+    n = mix(0, smooth(.205, .23, z) * smooth(.375, .395, y) * (1 - smooth(.47, .485, y)))  # nothing over the mouth
+    return n
+
+
+def grow_fur(pos, nrm, tri, length, count, uv_at, seed=7):
+    """Tapered locks standing off the surface, lying back and down. Returns
+    for each new vertex the vertex it grows from, its position and normal."""
+    rng = np.random.default_rng(seed)
+    a, b, c = (pos[tri[:, k]] for k in range(3))
+    area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    lt = length[tri].mean(1)
+    weight = area * np.where(lt > .0025, lt ** .5, 0)
+    pick = rng.choice(len(tri), count, p=weight / weight.sum())
+    r1, r2 = np.sqrt(rng.random(count)), rng.random(count)
+    bary = np.stack([1 - r1, r1 * (1 - r2), r1 * r2], 1)
+    t = tri[pick]
+    root = (pos[t] * bary[..., None]).sum(1)
+    n = (nrm[t] * bary[..., None]).sum(1)
+    n /= np.linalg.norm(n, axis=1)[:, None]
+    host = t[np.arange(count), bary.argmax(1)]  # moves with its nearest corner
+    size = (length[t] * bary).sum(1)
+    x, y, z = root.T
+    flow = np.tile([0, -.55, -.85], (count, 1))
+    face = (z > .15) & (y > .42)
+    flow[face] = [0, -.15, -1]
+    tail = (z < -.27) & (y > .42)
+    flow[tail] = [0, -.2, -1]
+    flow[(y < .25)] = [0, -1, -.25]
+    flow += rng.normal(0, .22, (count, 3))
+    flow -= n * (flow * n).sum(1)[:, None]
+    flow /= np.maximum(np.linalg.norm(flow, axis=1), 1e-6)[:, None]
+    L = (size * (.9 + .8 * rng.random(count)) + .004)[:, None]
+    tip = root + (flow * .9 + n * .5) * L
+    side = np.cross(n, flow) * (L * .13 + .001)
+    base = root - n * .0015
+    verts = np.stack([base + side, base - side, tip], 1).reshape(-1, 3)
+    normals = n + flow * .12
+    normals /= np.linalg.norm(normals, axis=1)[:, None]
+    return np.repeat(host, 3), verts, np.repeat(normals, 3, axis=0), np.repeat(uv_at(t, bary), 3, axis=0)
 
 
 def main(src):
@@ -167,24 +294,71 @@ def main(src):
     w8 = np.round(wgt * 255).astype(int)
     w8[:, 0] += 255 - w8.sum(1)
 
-    # ---- animation: resample, and find each frame's height on the ground
-    shape_names = j["meshes"][0]["extras"]["targetNames"]
-    morph_cols = [shape_names.index(m) if m in shape_names else None for m in MORPHS]
+    # ---- the coat, and the Spitz's shape under it
     colour_index = j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["index"]
     image = j["images"][j["textures"][colour_index]["source"]]
     coat = Image.open(io.BytesIO(view(image["bufferView"]))).convert("RGB")
-    texel = np.clip((uv % 1) * (coat.width - 1), 0, coat.width - 1).astype(int)
-    shut = jaw_shut(pos, nrm, np.asarray(coat)[texel[:, 1], texel[:, 0]])
-    hom = np.c_[pos, np.ones(V)]
-    weights = w8 / 255
+    texel = np.clip(uv, 0, 1) * (coat.width - 1)
+    shut = jaw_shut(pos, nrm, np.asarray(coat)[texel[:, 1].astype(int), texel[:, 0].astype(int)])
+    tris = idx.reshape(-1, 3).astype(int)
+    painted = white_coat(coat, pos, uv, tris)
 
+    shape_names = j["meshes"][0]["extras"]["targetNames"]
+    morphs_in = []  # (position, normal) offsets for each shape control
+    for name in MORPHS:
+        if name == "Jaw_Shut":
+            morphs_in.append(shut)
+        else:
+            t = prim["targets"][shape_names.index(name)]
+            morphs_in.append((acc(t["POSITION"]).astype(float), acc(t["NORMAL"]).astype(float)))
+    morph_cols = [shape_names.index(m) if m in shape_names else None for m in MORPHS]
+
+    # welded normals and neighbours, so seams do not open as the coat swells
+    def welded(values):
+        total = np.zeros((len(uq), 3))
+        np.add.at(total, inv, values)
+        return total / np.maximum(np.bincount(inv, minlength=len(uq)), 1)[:, None]
+
+    point = welded(pos)
+    out = welded(nrm)
+    out /= np.linalg.norm(out, axis=1)[:, None]
+    length = fur_length(point)
+    # smooth away the harness straps and buckles
+    x, y, z = point.T
+    strap = (smooth(.24, .29, y) * (1 - smooth(.52, .55, y)) * smooth(-.12, -.06, z) * (1 - smooth(.15, .2, z)))[:, None]
+    flat = point.copy()
+    for _ in range(40):
+        mean = np.stack([np.bincount(edges[:, 0], flat[edges[:, 1], c], len(uq)) for c in range(3)], 1) / degree
+        flat += (mean - flat) * (.6 * strap)
+    swollen = spitz_shape(flat) + out * (length * .65)[:, None]
+
+    shaped = spitz_shape(pos)
+    morphs_in = [(spitz_shape(pos + dp) - shaped, dn) for dp, dn in morphs_in]
+    pos, length = swollen[inv], length[inv]
+
+    def uv_at(t, bary):
+        return uv[t[np.arange(len(t)), bary.argmax(1)]]
+
+    host, fur_pos, fur_nrm, fur_uv = grow_fur(pos, nrm, tris, length, FUR, uv_at=uv_at)
+    body = V
+    V = body + len(host)
+    if V > 65535:
+        raise SystemExit("too many vertices for 16-bit indices")
+    pos, nrm, uv = np.r_[pos, fur_pos], np.r_[nrm, fur_nrm], np.r_[uv, fur_uv]
+    jnt, w8 = np.r_[jnt, jnt[host]], np.r_[w8, w8[host]]
+    idx = np.r_[idx, np.arange(body, V)].astype(np.uint32)
+    morphs_in = [(np.r_[dp, dp[host]], np.r_[dn, dn[host]]) for dp, dn in morphs_in]
+    hom = np.c_[pos, np.ones(V)][:body]
+    weights = (w8 / 255)[:body]
+
+    # ---- animation: resample, and find each frame's height on the ground
     def ground(local):  # lowest skinned point for one pose
         world = []
         for i in range(J):
             m = matrix(*local[i])
             world.append((world[parents[i]] if parents[i] >= 0 else armature) @ m)
         skin = np.stack([world[i] @ ibm[i] for i in range(J)])[:, 1]  # the y row only
-        return float(np.einsum("vk,vki,vi->v", weights, skin[jnt], hom).min())
+        return float(np.einsum("vk,vki,vi->v", weights, skin[jnt[:body]], hom).min())
 
     clips, tracks = {}, bytearray()
     rest = [trs(n) for n in joints]
@@ -251,13 +425,8 @@ def main(src):
         "tracks": bytes(tracks),
     }
     morphs = []
-    for k, col in enumerate(morph_cols):
-        if col is None:
-            dp, dn = shut
-        else:
-            t = prim["targets"][col]
-            dp = acc(t["POSITION"]).astype(float)
-            dn = acc(t["NORMAL"]).astype(float)
+    for k in range(len(MORPHS)):
+        dp, dn = morphs_in[k]
         moved = np.nonzero((np.abs(dp).max(1) > 1e-4) | (np.abs(dn).max(1) > .02))[0]
         scale = float(np.abs(dp[moved]).max()) or 1
         blobs[f"mi{k}"] = moved.astype("<u2").tobytes()
@@ -280,7 +449,7 @@ def main(src):
     raw = struct.pack("<I", len(hj)) + hj + bytes(body)
     (ASSETS / "dog.bin").write_bytes(gzip.compress(raw, 9, mtime=0))
 
-    coat.resize((1024, 1024), Image.LANCZOS).save(ASSETS / "dog.jpg", quality=88, optimize=True)
+    painted.resize((1024, 1024), Image.LANCZOS).save(ASSETS / "dog.jpg", quality=88, optimize=True)
     print(f"{V} verts, {len(idx) // 3} tris, speeds {speeds}, source texture {coat.size}; "
           f"dog.bin {(ASSETS / 'dog.bin').stat().st_size // 1024} KB, dog.jpg {(ASSETS / 'dog.jpg').stat().st_size // 1024} KB")
 
