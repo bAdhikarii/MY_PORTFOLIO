@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "name": "Gaurav Kumar Yadav - Portfolio resources",
+  "description": "Index of machine-readable, read-only resources about the developer portfolio of Gaurav Kumar Yadav (ggauravky). There is no MCP server and no public API beyond these resources; agents should read the resources below over plain HTTPS GET.",
+  "url": "https://ggauravky.vercel.app",
+  "contact": "gaurav.ky.work@gmail.com",
+  "capabilities": [
+    "portfolio-lookup"
+  ],
+  "resources": [
+    {
+      "name": "LLM knowledge base",
+      "url": "https://ggauravky.vercel.app/llms.txt",
+      "method": "GET",
+      "content_type": "text/plain"
+    },
+    {
+      "name": "Full LLM knowledge base",
+      "url": "https://ggauravky.vercel.app/llms-full.txt",
+      "method": "GET",
+      "content_type": "text/plain"
+    },
+    {
+      "name": "Content API",
+      "description": "Returns the full knowledge base as Markdown when sent Accept: text/markdown; a JSON summary otherwise.",
+      "url": "https://ggauravky.vercel.app/api/content",
+      "method": "GET",
+      "content_type": "text/markdown"
+    },
+    {
+      "name": "OpenAPI specification",
+      "url": "https://ggauravky.vercel.app/openapi.json",
+      "method": "GET",
+      "content_type": "application/json"
+    },
+    {
+      "name": "Sitemap",
+      "url": "https://ggauravky.vercel.app/sitemap.xml",
+      "method": "GET",
+      "content_type": "application/xml"
+    }
+  ],
+  "discovery": {
+    "openapi": "https://ggauravky.vercel.app/openapi.json",
+    "llms_txt": "https://ggauravky.vercel.app/llms.txt",
+    "llms_full_txt": "https://ggauravky.vercel.app/llms-full.txt",
+    "sitemap": "https://ggauravky.vercel.app/sitemap.xml"
+  }
+}

@@ -1,0 +1,667 @@
+/*
+ * Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved.
+ * Source: https://github.com/ggauravky/Dev-Portfolio
+ *
+ * The assistant panel (D-114): the page colour, a raised panel for the visitor's
+ * question and the ask box, hairlines. Newsreader for the one start-screen
+ * question. Motion: the pill growing into the panel, the ask box's glide, the caret.
+ */
+
+.chat {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--chat-vtop, 0px);
+  z-index: 900;
+  container: chat / size;
+  display: flex;
+  flex-direction: column;
+  height: var(--chat-vh, 100dvh);
+  color: var(--ink);
+  --ask-up: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+@media (min-width: 768px) {
+  .chat {
+    --ask-up: 0px;
+    top: auto;
+    bottom: 16px;
+    width: min(720px, 100% - 48px);
+    height: min(720px, var(--chat-vh, 100dvh) - 96px);
+    margin-inline: auto;
+  }
+}
+/* A short window: the panel takes the space the margin above it would. */
+@media (min-width: 768px) and (max-height: 760px) { .chat { height: calc(var(--chat-vh, 100dvh) - 32px); } }
+
+/* The panel's own surface. It alone grows out of the pill (AskPill, --ask-w by
+   --ask-h) and folds back into it, with a transform, so nothing inside is laid
+   out or painted again on the way (D-231). ChatSurface sets --grow-x and --grow-y. */
+.chat__plate {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--control);
+  border-radius: var(--r-dialog);
+  background: var(--bg);
+  transform-origin: var(--grow-from, 50%) calc(100% - var(--ask-up));
+}
+.chat--in > .chat__plate { animation: chat-grow var(--t-enter) var(--ease-enter) both; }
+.chat--out > .chat__plate { animation: chat-fold var(--t-enter) var(--ease-enter) both; }
+.chat--out { pointer-events: none; }
+@keyframes chat-grow {
+  from { opacity: 0; transform: scale(var(--grow-x, 0.3), var(--grow-y, 0.1)); }
+  30% { opacity: 1; }
+}
+@keyframes chat-fold {
+  70% { opacity: 1; }
+  to { opacity: 0; transform: scale(var(--grow-x, 0.3), var(--grow-y, 0.1)); }
+}
+
+/* What is inside follows the shape: it rises in once there is room, and leaves first. */
+.chat--in > :not(.chat__pill, .chat__plate) { animation: chat-content-in var(--t-base) var(--ease-enter) 60ms both; }
+.chat--out > :not(.chat__pill, .chat__plate) { animation: chat-content-out var(--t-fast) var(--ease-ui) both; }
+/* From the round button the panel has further to go before it is behind the words. */
+.chat--in[data-from-small] > :not(.chat__pill, .chat__plate) { animation-delay: 160ms; }
+@keyframes chat-content-in { from { opacity: 0; translate: 0 var(--rise); } }
+@keyframes chat-content-out { to { opacity: 0; } }
+
+.chat__pill {
+  position: absolute;
+  bottom: var(--ask-up);
+  left: var(--pill-left, calc(50% - var(--ask-w) / 2));
+  display: flex;
+  width: var(--pill-w, var(--ask-w));
+  height: var(--ask-h);
+  gap: var(--s-2);
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--button-line);
+  border-radius: calc(var(--ask-h) / 2);
+  background: var(--button);
+  color: var(--ink);
+  box-shadow: var(--shadow-float);
+  font: 500 var(--fs-label) / 20px var(--font-text);
+  pointer-events: none;
+}
+.chat__pill svg { width: 16px; height: 16px; flex: none; }
+.chat[data-from-small] .chat__pill { font-size: 0; gap: 0; }
+.chat[data-from-small] .chat__pill svg { width: 19px; height: 19px; }
+.chat--in > .chat__pill { animation: chat-content-out var(--t-fast) var(--ease-ui) both; }
+.chat--out > .chat__pill { animation: chat-pill-back var(--t-fast) var(--ease-ui) 220ms both; }
+@keyframes chat-pill-back { from { opacity: 0; } }
+
+/* No pill on this page (sign-in, booking): a plain rise and fade. */
+.chat--plain.chat--in > .chat__plate { animation: chat-plain-in var(--t-base) var(--ease-enter) both; }
+.chat--plain.chat--out > .chat__plate { animation: chat-plain-out var(--t-base) var(--ease-ui) both; }
+@keyframes chat-plain-in { from { opacity: 0; translate: 0 var(--rise); } }
+@keyframes chat-plain-out { to { opacity: 0; } }
+.chat--plain > .chat__pill { display: none; }
+
+.chat-scrim { position: fixed; inset: 0; z-index: 899; background: var(--scrim); touch-action: none; animation: chat-scrim-in var(--t-base) var(--ease-ui) both; }
+.chat-scrim--out { opacity: 0; animation: none; transition: opacity var(--t-enter) var(--ease-ui); pointer-events: none; }
+@keyframes chat-scrim-in { from { opacity: 0; } }
+
+/* The page stays where it is behind the panel. */
+html.chat-open { overflow: hidden; scrollbar-gutter: stable; }
+.chat__bar { touch-action: none; } /* a finger here never moves the page */
+
+/* === Top bar: what this is, and the way out === */
+.chat__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 56px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+}
+.chat__mark { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.chat__dot {
+  flex: 0 0 auto;
+  width: 8px; /* 8px, like every other live dot (hero, footer, drawer) */
+  height: 8px;
+  border-radius: 4px; /* design-allow: status dot */
+  background: var(--ink);
+}
+.chat__mark-name { color: var(--ink); font: 500 15px/1 var(--font-sans); }
+.chat__mark-note {
+  overflow: hidden;
+  color: var(--muted);
+  font: 400 13px/1 var(--font-sans);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat__bar-actions { display: flex; gap: 8px; }
+
+/* What the chat is about (D-156): "About Kanoon-Mate · Clear" in place of the
+   note. The name keeps one line and ellipsises; Clear returns to the whole site. */
+.chat__context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--muted);
+  font: 400 13px/1 var(--font-sans);
+}
+.chat__context-label { flex: none; }
+.chat__context-name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat__context-clear { flex: none; font-size: 13px; }
+
+.chat-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  color: var(--muted);
+  font: 400 14px/1 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: var(--r-control);
+  transition: color var(--t-base) var(--ease-enter), background-color var(--t-base) var(--ease-enter);
+}
+/* The same quiet plate as the site bar's Search and Resume (D-145, D-167). */
+.chat-text-btn:hover,
+.chat-text-btn:focus-visible { color: var(--ink); background-color: var(--hover); transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+.chat-text-btn:active { background-color: var(--selected); transition-duration: var(--t-fast); }
+.chat-text-btn:focus-visible { outline-offset: -2px; }
+.chat-text-btn:hover .chat-kbd { color: var(--ink); border-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+
+.chat-kbd {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  color: var(--muted);
+  font: 400 11px/1 var(--font-mono); /* mono, like every other key hint */
+}
+
+/* === Scroll column === */
+.chat__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-bottom: 48px; /* room for the note above the ask box */
+  /* D-168: a quiet thumb that comes forward under the pointer. */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat__scroll:hover { scrollbar-color: color-mix(in srgb, var(--muted) 70%, transparent) transparent; }
+}
+.chat__col {
+  width: min(100%, 728px);
+  margin: 0 auto;
+  padding: 48px 24px 56px;
+}
+
+/* === Start screen: one question, the ask box, a few ways in === */
+.is-home .chat__col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100%;
+  padding-block: 32px;
+}
+/* Left-aligned like every page; never a centred stack. */
+.chat-home { display: flex; flex-direction: column; align-items: stretch; text-align: left; }
+.chat-home__title {
+  max-width: 18ch;
+  margin: 0 0 32px;
+  font: 400 clamp(30px, 4.6vw, 42px) / 1.12 var(--font-serif);
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+.chat-home__title:focus { outline: none; } /* a programmatic start point, not a control */
+.chat-suggest {
+  max-width: 640px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+.chat-suggest li { border-bottom: 1px solid var(--line); }
+/* Same row recipe as "Ask next" below an answer: a hairline list, not chips. */
+.chat-suggest__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 8px;
+  color: color-mix(in srgb, var(--ink) 90%, transparent);
+  font: 400 15px / 1.45 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  /* D-148 pair: the slow, soft way back at rest; the quick way in on hover. */
+  transition: background-color var(--t-base) var(--ease-enter), color var(--t-base) var(--ease-enter);
+}
+.chat-suggest__item::after { content: '→'; color: var(--muted); transition: transform var(--t-base) var(--ease-enter), color var(--t-base) var(--ease-enter); }
+.chat-suggest__item:hover,
+.chat-suggest__item:focus-visible { background: var(--panel); color: var(--ink); transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+.chat-suggest__item:hover::after,
+.chat-suggest__item:focus-visible::after { color: var(--ink); transform: translate3d(4px, 0, 0); transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+.chat-home__note {
+  max-width: 52ch;
+  margin: 32px 0 0;
+  color: var(--muted);
+  font: 400 13px / 1.6 var(--font-sans);
+}
+
+/* === Thread: flowing text === */
+.chat-thread { margin: 0; padding: 0; list-style: none; }
+.chat-turn + .chat-turn { margin-top: 48px; }
+/* What a question was about, and where the page changed. */
+.chat-about { margin: 0 0 8px; color: var(--meta); font: 400 13px/18px var(--font-sans); text-align: right; overflow-wrap: anywhere; }
+.chat-moved { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; color: var(--muted); font: 400 13px/18px var(--font-sans); text-align: center; }
+.chat-moved::before, .chat-moved::after { content: ''; flex: 1 0 24px; border-top: 1px solid var(--line); }
+.chat-moved span { overflow-wrap: anywhere; }
+
+/* The visitor's question: a quiet bubble on the right. */
+.chat-q {
+  width: fit-content;
+  max-width: min(84%, 560px);
+  margin: 0 0 24px auto;
+  padding: 12px 16px;
+  border-radius: var(--r-dialog);
+  background: var(--panel);
+  color: var(--ink);
+  font: 400 16px / 1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The answer: plain text, generous line height, no frame. */
+.chat-a { min-width: 0; color: color-mix(in srgb, var(--ink) 92%, transparent); font: 400 17px / 1.65 var(--font-sans); overflow-wrap: anywhere; }
+.chat-a p { margin: 0; max-width: 68ch; }
+.chat-a p + p,
+.chat-a p + div,
+.chat-a div + p { margin-top: 16px; }
+/* Prose lists only: the source chips and "Ask next" rows are lists too. */
+.chat-a ul:not(.chat-sources):not(.chat-next__list):not(.chat-cards):not(.chat-actions),
+.chat-a ol { max-width: 66ch; margin: 8px 0 0; padding-left: 20px; }
+.chat-a ul:not(.chat-sources):not(.chat-next__list):not(.chat-cards):not(.chat-actions) { list-style: disc; }
+.chat-a ol { list-style: decimal; }
+.chat-a p + ul,
+.chat-a p + ol { margin-top: 8px; }
+.chat-a ul + p,
+.chat-a ol + p { margin-top: 16px; }
+.chat-a ul:not(.chat-sources):not(.chat-next__list):not(.chat-cards):not(.chat-actions) > li + li,
+.chat-a ol > li + li { margin-top: 6px; }
+/* Headings and tables in long answers (D-134): hairlines and type, no fills. */
+.chat-a .chat-h { margin: 24px 0 8px; color: var(--ink); font: 500 17px / 1.4 var(--font-sans); max-width: 68ch; }
+.chat-a .chat-h:first-child { margin-top: 0; }
+.chat-table-wrap { max-width: 100%; margin: 16px 0 0; overflow-x: auto; border-top: 1px solid var(--line); }
+.chat-table-wrap:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.chat-table { width: 100%; min-width: 420px; border-collapse: collapse; font-size: 0.9375em; line-height: 1.45; }
+.chat-table th,
+.chat-table td { padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.chat-table thead th { color: var(--muted); font: 500 12px/1.4 var(--font-mono); }
+.chat-table tbody th { color: var(--ink); font-weight: 500; white-space: nowrap; }
+.chat-a .chat-table-wrap + p,
+.chat-a p + .chat-table-wrap { margin-top: 16px; }
+.chat-a li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.chat-strong { color: var(--ink); font-weight: 600; }
+
+/* Source markers (D-113): small, muted, linked to the cited page. */
+.chat-cite {
+  margin-left: 2px;
+  color: var(--muted);
+  font: 500 0.68em/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+.chat-cite + .chat-cite::before { content: ","; margin-right: 1px; }
+.chat-cite .chat-link { color: inherit; text-underline-offset: 2px; }
+.chat-cite .chat-link:hover,
+.chat-cite .chat-link:focus-visible { color: var(--ink); }
+
+.chat-note { color: var(--muted); }
+.chat-a .chat-note + .chat-note { margin-top: 8px; }
+.chat-searching { display: inline; }
+.chat-wait { display: inline-flex; flex-wrap: wrap; gap: 0 16px; align-items: center; }
+.chat-wait .chat-inline-btn { min-height: 44px; }
+.chat-searching:has(.chat-inline-btn) ~ .chat-caret { display: none; }
+.chat-unverified { margin-top: 12px; font-size: 13px; }
+
+.chat-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.chat-link:hover,
+.chat-link:focus-visible { text-decoration-color: var(--ink); }
+
+.chat-inline-btn {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.chat-inline-btn:hover,
+.chat-inline-btn:focus-visible { text-decoration-color: var(--ink); }
+
+/* Streaming caret: the one live thing on screen. */
+.chat-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.05em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  background: var(--ink);
+  animation: chat-caret 1s steps(1, end) infinite;
+}
+@keyframes chat-caret {
+  0%, 50% { opacity: 1; }
+  50.01%, 100% { opacity: 0; }
+}
+
+/* Sources as small chips, Copy at the end of the same line. */
+.chat-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-top: 20px;
+}
+.chat-sources { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.chat-sources .chat-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  color: color-mix(in srgb, var(--ink) 86%, transparent);
+  font: 400 13px/1 var(--font-sans);
+  text-decoration: none;
+  transition: border-color var(--t-base) var(--ease-enter), color var(--t-base) var(--ease-enter);
+}
+.chat-sources .chat-link:hover,
+.chat-sources .chat-link:focus-visible { border-color: color-mix(in srgb, var(--muted) 70%, transparent); color: var(--ink); transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+/* Touch: the chips keep their 32px look but take a 44px tap area
+   (an invisible band above and below), like every other control. */
+@media (pointer: coarse) {
+  .chat-sources .chat-link { position: relative; }
+  .chat-sources .chat-link::after { content: ''; position: absolute; inset: -6px 0; }
+}
+.chat-sources span { color: var(--muted); font-size: 13px; }
+.chat-tools { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.chat-tools > .ds-copy { margin: 0 9px 0 8px; }
+.chat-tools__note { order: -1; color: var(--muted); font-size: 13px; }
+/* The shared icon button; a chosen thumb stays inked. */
+.chat-tools { gap: 16px; }
+.chat-tool[aria-pressed='true'] { color: var(--ink); }
+.chat-tool[aria-pressed='true'] svg { fill: color-mix(in srgb, currentColor 24%, transparent); }
+
+/* What the answer is about: rows with hairlines, like "Ask next", not boxes. */
+.chat-a .chat-cards { margin: 24px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.chat-cards li { border-bottom: 1px solid var(--line); }
+.chat-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+  padding: 10px 8px;
+  transition: background-color var(--t-base) var(--ease-enter);
+}
+.chat-card:hover,
+.chat-card:focus-visible { background: var(--panel); transition-duration: var(--t-fast); }
+.chat-card__text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.chat-card__title { color: var(--ink); font: 500 15px / 1.4 var(--font-sans); overflow-wrap: anywhere; }
+.chat-card__line { color: var(--muted); font: 400 13px / 1.45 var(--font-sans); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.chat-card__open { flex: none; color: var(--muted); font: 400 13px/1 var(--font-sans); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); text-underline-offset: 3px; }
+.chat-card:hover .chat-card__open,
+.chat-card:focus-visible .chat-card__open { color: var(--ink); }
+
+.chat-a .chat-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 20px 0 0; padding: 0; list-style: none; }
+
+/* "Ask next": full-width rows under the last answer. */
+.chat-next { margin-top: 32px; }
+.chat-next__label { margin: 0 0 8px; color: var(--muted); font: 400 13px/1 var(--font-sans); }
+.chat-next__list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.chat-next__list li { border-bottom: 1px solid var(--line); }
+.chat-next__item {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 12px 8px;
+  color: color-mix(in srgb, var(--ink) 90%, transparent);
+  font: 400 15px / 1.45 var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--t-base) var(--ease-enter), color var(--t-base) var(--ease-enter);
+}
+.chat-next__item:hover,
+.chat-next__item:focus-visible { background: var(--panel); color: var(--ink); transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+
+/* === The ask box: a 4px control like every input (unslop audit X-2, supersedes D-104's pill) === */
+.chat__composer {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 4px 4px 16px;
+  border: 1px solid var(--control);
+  border-radius: var(--r-control);
+  background: var(--panel);
+  text-align: left;
+  transform: translate3d(0, var(--glide, 0px), 0);
+  transition: transform var(--t-enter) var(--ease-enter), border-color var(--t-fast) var(--ease-enter);
+}
+/* Focus is the hairline turning accent (the ⌘K precedent, D-024). */
+.chat__composer:focus-within { border-color: var(--ink); }
+.chat__composer--home { max-width: 640px; }
+.chat__composer--home .chat__input { min-height: 48px; padding: 12px 0; font-size: 17px; line-height: 20px; }
+/* Under the messages, never over them: only .chat__scroll above it moves. */
+.chat__composer--dock {
+  flex: none;
+  width: calc(100% - 32px);
+  max-width: 680px;
+  margin: 8px auto calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+.chat__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 112px;
+  padding: 12px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: 400 16px / 20px var(--font-sans);
+  resize: none;
+  overflow-y: auto;
+}
+.chat__input::placeholder { color: var(--muted); }
+.chat__input:focus-visible { outline: none; } /* the ask box's border shows focus */
+.chat__input:disabled { cursor: not-allowed; }
+.chat__input:disabled::placeholder { color: color-mix(in srgb, var(--ink) 80%, transparent); }
+
+.chat__count { align-self: center; color: var(--muted); font: 400 12px/1 var(--font-sans); font-variant-numeric: tabular-nums; }
+.chat__count.is-over { color: var(--ink); }
+
+/* Send: a square control with an arrow (radius matches the ask box); Stop while an answer streams. */
+.chat__send {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-control);
+  background: var(--ink);
+  color: var(--bg);
+  cursor: pointer;
+  transition:
+    background-color var(--t-base) var(--ease-enter),
+    color var(--t-base) var(--ease-enter),
+    scale var(--t-base) var(--ease-enter);
+}
+/* A press compresses and comes back on release. */
+@media (hover: hover) and (pointer: fine) {
+  .chat__send:hover:not(:disabled):not(.is-stop) { background: var(--strong); transition-duration: var(--t-fast), var(--t-fast), var(--t-base); transition-timing-function: var(--ease-enter), var(--ease-enter), var(--ease-enter); }
+  .chat__send.is-stop:hover { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+}
+.chat__send:active:not(:disabled) { scale: 0.94; transition-duration: var(--t-fast); transition-timing-function: var(--ease-enter); }
+.chat__send:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; }
+.chat__send.is-stop { background: color-mix(in srgb, var(--ink) 14%, transparent); color: var(--ink); }
+
+.chat__error,
+.chat__quota {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 8px);
+  margin: 0;
+  color: var(--ink);
+  font: 400 13px/1.4 var(--font-sans);
+}
+.chat__composer--home .chat__error,
+.chat__composer--home .chat__quota { top: calc(100% + 8px); bottom: auto; }
+.chat__composer--home:has(> .chat__error, > .chat__quota) { margin-bottom: 20px; }
+
+/* Few questions left: a hairline meter and a plain line, never a warning colour. */
+.chat__quota { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.chat__quota-meter {
+  position: relative;
+  flex: 0 0 48px;
+  height: 1px;
+  background: var(--line);
+  overflow: hidden;
+}
+.chat__quota-meter > span {
+  position: absolute;
+  inset: 0;
+  background: var(--ink);
+  transform-origin: left center;
+}
+
+/* "Latest": back to the newest answer after scrolling up. */
+.chat__latest {
+  position: absolute;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px; /* design-allow: a control above the ask box */
+  background: var(--panel);
+  color: var(--ink);
+  font: 400 13px/1 var(--font-sans);
+  transform: translateX(-50%);
+  cursor: pointer;
+}
+.chat__latest:hover,
+.chat__latest:focus-visible { border-color: var(--muted); }
+
+/* === Limit reached: a section at the end of the thread === */
+.chat-lock {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+  text-align: left;
+}
+.chat-lock__title { margin: 0; font: 400 clamp(24px, 3vw, 32px) / 1.2 var(--font-serif); }
+.chat-lock__title:focus { outline: none; } /* a programmatic landing point, not a control */
+.chat-lock__text { max-width: 56ch; margin: 16px 0 0; color: color-mix(in srgb, var(--ink) 92%, transparent); font: 400 17px / 1.6 var(--font-sans); }
+.chat-lock__time { display: flex; align-items: baseline; gap: 16px; margin: 24px 0 0; }
+.chat-lock__count { font: 400 32px/1 var(--font-sans); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.chat-lock__unit { color: var(--muted); font: 400 13px/1 var(--font-sans); }
+.chat-lock__more { margin: 24px 0 0; color: var(--muted); font: 400 14px / 1.6 var(--font-sans); }
+.chat-lock__more .chat-link { color: var(--ink); }
+.is-home .chat-lock { width: 100%; max-width: 640px; }
+
+/* Locked by a limit: still readable, clearly not clickable. */
+.chat-suggest__item:disabled,
+.chat-next__item:disabled { color: var(--muted); cursor: not-allowed; }
+.chat-suggest__item:disabled:hover { border-color: var(--line); background: none; }
+.chat-next__item:disabled:hover { background: none; }
+
+/* === Phones: a full-height sheet === */
+@media (max-width: 767px) {
+  .chat {
+    top: calc(var(--chat-vtop, 0px) + 8px);
+    height: calc(var(--chat-vh, 100dvh) - 8px);
+  }
+  .chat__plate { border-width: 1px 0 0; border-color: var(--line); border-radius: var(--r-dialog) var(--r-dialog) 0 0; }
+  .chat__bar { padding: 0 8px 0 16px; }
+  .chat__bar-actions { gap: 0; }
+  .chat__mark-note,
+  .chat-kbd { display: none; }
+  .chat__col { padding: 24px 16px 56px; }
+  .is-home .chat__col { justify-content: flex-start; padding-block: 32px 24px; }
+  .chat-home__title { margin-bottom: 24px; font-size: 30px; }
+  .chat-suggest { justify-content: flex-start; }
+  .chat-suggest li:nth-child(n + 6) { display: none; }
+  .chat-suggest__item { font-size: 14px; }
+  .chat-home { align-items: stretch; text-align: left; }
+  .chat-home__note { margin-top: 24px; }
+  .chat-q { max-width: 88%; font-size: 15px; }
+  .chat-a { font-size: 16px; }
+  .chat-turn + .chat-turn { margin-top: 40px; }
+  .chat-lock__count { font-size: 28px; }
+  .chat__composer--dock {
+    width: calc(100% - 16px);
+    margin-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .chat__latest { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* === Short screens: the start screen always fits, without scrolling ===
+   By the panel's own height, so a phone's open keyboard counts too. */
+@container chat (max-height: 690px) {
+  .is-home .chat__col { padding-block: 24px 20px; }
+  .chat-home__title { max-width: 26ch; margin-bottom: 20px; font-size: 28px; }
+  .chat-suggest { margin-top: 20px; }
+  .chat-home__note { margin-top: 16px; line-height: 1.5; }
+}
+@container chat (max-height: 600px) {
+  .is-home .chat__col { padding-block: 14px 12px; }
+  .chat-home__title { max-width: none; margin-bottom: 12px; font-size: 24px; }
+  .chat-suggest { margin-top: 12px; }
+  .chat-suggest__item { min-height: 44px; padding-block: 8px; }
+  .chat-home__note { max-width: none; margin-top: 10px; font-size: 12px; line-height: 1.4; }
+}
+@container chat (max-height: 440px) {
+  .chat__bar { min-height: 45px; }
+  .is-home .chat__col { justify-content: flex-start; padding-block: 8px; }
+  .chat-home__title { margin-bottom: 8px; font-size: 22px; }
+  .chat-suggest { margin-top: 8px; }
+}
+/* Wide and short (a phone on its side): two columns of questions. */
+@container chat (max-height: 440px) and (min-width: 560px) {
+  .chat-suggest { display: grid; max-width: none; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+  .chat__composer--home { max-width: none; }
+}
+/* The keyboard is open: the question and the ask box are what matters. */
+@container chat (max-height: 440px) and (max-width: 559px) {
+  .chat-suggest, .chat-home__note { display: none; }
+}
+/* Locked by a limit: the questions can't be asked, so the notice takes their place. */
+.is-locked .chat-suggest { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-caret { animation: none; }
+  .chat__composer { transition: none; }
+  .chat-suggest__item,
+  .chat-next__item,
+  .chat-sources .chat-link { transition: none; }
+  .chat > .chat__plate, .chat > *, .chat-scrim { animation: none; transition: none; }
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<!--
+  Offline fallback page - Gaurav Kumar Yadav Portfolio
+  Served by the service worker ONLY on genuine network failures (TypeError).
+  Never served for HTTP 4xx/5xx responses (those pass through unchanged).
+  No external network dependencies: the self-hosted fonts are used when the
+  browser has them cached, otherwise the system fallbacks render.
+  Colours and fonts are a copy of src/styles/tokens.css, like public/404.html.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#FBFAF9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0C0C0C" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <title>You're offline - Gaurav Kumar Yadav</title>
+    <!-- The visitor's theme, before the first paint: the same rule as src/lib/theme.ts. -->
+    <script>(function(d){var t;try{t=localStorage.getItem('theme')}catch(e){}d.classList.toggle('dark',t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches))})(document.documentElement)</script>
+    <style>
+      @font-face { font-family: 'Newsreader'; font-weight: 200 800; font-display: swap; src: url('/fonts/newsreader-var.woff2') format('woff2'); }
+      @font-face { font-family: 'Inter'; font-weight: 100 900; font-display: swap; src: url('/fonts/inter-var.woff2') format('woff2'); }
+      @font-face { font-family: 'JetBrains Mono'; font-weight: 100 800; font-display: swap; src: url('/fonts/jetbrains-mono-var.woff2') format('woff2'); }
+      :root { color-scheme: light; --bg: #FBFAF9; --ink: #171717; --strong: #262626; --text: #404040; --muted: #525252; --meta: #6B6B6B; --underline: rgb(0 0 0 / 0.25); --mono: 'JetBrains Mono', 'Courier New', monospace; }
+      :root.dark { color-scheme: dark; --bg: #0C0C0C; --ink: #F5F5F5; --strong: #E5E5E5; --text: #D4D4D4; --muted: #A1A1A1; --meta: #858585; --underline: rgb(255 255 255 / 0.25); }
+      *, *::before, *::after { box-sizing: border-box; }
+      html, body, h1, p { margin: 0; padding: 0; }
+      body { background: var(--bg); color: var(--text); font: 400 15px / 1.625 'Inter', Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+      a { color: inherit; }
+      a:focus-visible, button:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+      main { max-width: 768px; margin: 0 auto; padding: 100px 24px 64px; }
+      .count, .status, .machine { color: var(--meta); font: 400 12px / 1.6 var(--mono); }
+      h1 { margin-top: 12px; color: var(--ink); font: 400 clamp(2.25rem, 7vw, 3rem) / 1.1 'Newsreader', Georgia, serif; letter-spacing: -0.025em; }
+      .lede { max-width: 576px; margin-top: 24px; color: var(--strong); font-size: 18px; line-height: 1.5; }
+      .note { max-width: 576px; margin-top: 12px; color: var(--muted); }
+      .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 32px; }
+      .btn { min-height: 44px; padding: 0 16px; border: 0; border-radius: 7.6px; background: var(--ink); color: var(--bg); font: 500 12px / 1 var(--mono); cursor: pointer; }
+      .btn:disabled { opacity: .6; cursor: progress; }
+      .link { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-decoration-color: var(--underline); text-underline-offset: 4px; }
+      .link:hover { color: var(--ink); }
+      .status { min-height: 1.6em; margin-top: 16px; }
+      .status[data-tone="ok"] { color: var(--ink); }
+      .machine { margin-top: 64px; }
+      .machine a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 16px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div>
+        <p class="count">Offline</p>
+        <h1>You&rsquo;re offline</h1>
+        <p class="lede">Your internet connection dropped. Check it and try again.</p>
+        <p class="note">Pages you&rsquo;ve visited recently may still open from the cache, so try going back to them.</p>
+        <p class="actions">
+          <button class="btn" id="retry-btn" type="button" onclick="handleRetry()">Try again</button>
+          <a class="link" href="/">Home</a>
+        </p>
+        <p class="status" id="status-msg" role="status" aria-live="polite" aria-atomic="true"></p>
+        <p class="machine">
+          Machine-readable:
+          <a href="/sitemap.xml">/sitemap.xml</a>
+          <a href="/llms.txt">/llms.txt</a>
+          <a href="/openapi.json">/openapi.json</a>
+        </p>
+      </div>
+    </main>
+    <script>
+      let retrying = false;
+      const btn = document.getElementById('retry-btn');
+
+      function setStatus(msg, tone) {
+        const el = document.getElementById('status-msg');
+        el.textContent = msg;
+        el.dataset.tone = tone || '';
+      }
+
+      async function handleRetry() {
+        if (retrying) return;
+        retrying = true;
+        btn.disabled = true;
+        btn.textContent = 'Checking…';
+        setStatus('');
+        try {
+          // Ping a small static asset to verify real connectivity.
+          const controller = new AbortController();
+          const timeout = setTimeout(() => controller.abort(), 5000);
+          const response = await fetch('/favicon.svg', { method: 'HEAD', cache: 'no-store', signal: controller.signal });
+          clearTimeout(timeout);
+          if (!response.ok) throw new Error('Not OK');
+          setStatus('Back online. Reloading…', 'ok');
+          setTimeout(() => {
+            // Reload the page the user was trying to visit, or the homepage.
+            const target = (typeof _offlinePage !== 'undefined' && _offlinePage) || '/';
+            window.location.href = target;
+          }, 600);
+        } catch {
+          setStatus('Still no connection. Try again in a moment.');
+          btn.disabled = false;
+          btn.textContent = 'Try again';
+          retrying = false;
+        }
+      }
+
+      window.addEventListener('online', () => {
+        setStatus('Connection detected. Select Try again to reload.', 'ok');
+        btn.disabled = false;
+      });
+      window.addEventListener('offline', () => setStatus('Still offline.'));
+    </script>
+  </body>
+</html>

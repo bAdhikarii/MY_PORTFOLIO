@@ -1,0 +1,22 @@
+/* Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved. */
+/* /services and the four service pages. */
+
+.sv-body { display: grid; gap: var(--s-2); }
+.sv-links { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin-top: var(--s-1); font-size: 14px; }
+.sv-signin { flex-basis: 100%; color: var(--muted); font-size: 14px; line-height: 22px; }
+.sv-promise { max-width: calc(var(--measure) + 2 * var(--inset)); margin-top: var(--s-6); color: var(--strong); }
+.sv-scope { display: grid; gap: var(--s-1); list-style: none; }
+.sv-amount { padding-top: var(--s-5); color: var(--ink); font: 400 1.75rem / 1.2 var(--font-serif); letter-spacing: -0.015em; }
+.sv-amount__note { max-width: var(--measure); margin-top: var(--s-2); color: var(--muted); font-size: 14px; line-height: 22px; }
+
+/* === QUESTIONS === native, so they open without the script */
+.sv-faq { margin-top: var(--s-5); border-top: 1px solid var(--line); }
+.sv-faq details { border-bottom: 1px solid var(--line); }
+.sv-faq summary { display: flex; min-height: 52px; align-items: center; justify-content: space-between; gap: var(--s-4); color: var(--strong); cursor: pointer; list-style: none; }
+.sv-faq summary::-webkit-details-marker { display: none; }
+.sv-faq p { max-width: var(--measure); padding-bottom: 20px; color: var(--muted); font-size: 14px; line-height: 22px; }
+.sv-faq__sign { position: relative; width: 11px; height: 11px; flex: none; color: var(--meta); }
+.sv-faq__sign::before, .sv-faq__sign::after { content: ''; position: absolute; top: 5px; left: 0; width: 11px; height: 1px; background: currentColor; transition: transform var(--t-base) var(--ease-ui); }
+.sv-faq__sign::after { transform: rotate(90deg); }
+.sv-faq details[open]:not([data-closing]) .sv-faq__sign::after { transform: none; }
+@media (hover: hover) { .sv-faq summary:hover { color: var(--ink); } }

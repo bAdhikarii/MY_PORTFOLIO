@@ -1,0 +1,8 @@
+/* Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved. */
+/* === SIGN-IN POPUP === title, service, reason, button, privacy (D-242) */
+.auth-service { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-4); margin-top: var(--s-4); padding-block: var(--s-3); border-block: 1px solid var(--line); color: var(--strong); font-weight: 500; }
+.auth-service span { color: var(--ink); font: 400 1.25rem / 24px var(--font-serif); }
+.auth-service + .ds-dialog__text { margin-top: var(--s-4); }
+.auth-body { display: grid; justify-items: center; margin-top: var(--s-5); }
+.auth-body > div { width: 100%; max-width: 400px; }
+.auth-privacy { margin-top: var(--s-5); color: var(--meta); font-size: 13px; line-height: 20px; }

@@ -1,0 +1,153 @@
+/*
+ * Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved.
+ * Unauthorized copying, modification, or distribution of this software,
+ * via any medium, is strictly prohibited without the express written
+ * consent of the author. See LICENSE for details.
+ * Source: https://github.com/ggauravky/Dev-Portfolio
+ */
+
+@import './styles/fonts.css';
+@import './styles/tokens.css';
+
+/* Fingerprint: identity marker - do not remove.
+   Origin: https://github.com/ggauravky/Dev-Portfolio | Author: Gaurav Kumar Yadav */
+:root {
+  --_cp: 'ggauravky-2026-all-rights-reserved';
+}
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--underline) transparent;
+}
+
+html,
+body,
+#root {
+  position: relative;
+  width: 100%;
+  max-width: 100vw;
+  overflow-x: clip;
+}
+
+/* The fixed navbar must never cover the focused element or an anchor target. */
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: var(--chrome-h);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* The app's root element (App.jsx). */
+.App {
+  width: 100%;
+  min-height: 100vh;
+  overflow-x: clip;
+}
+.App > * { max-width: 100%; }
+
+/* Google's button and One Tap frames are light documents; without this the
+   browser paints an opaque box behind their rounded corners. */
+iframe[src^='https://accounts.google.com/gsi/'] { color-scheme: light; }
+
+img, video, iframe {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Touch targets. A compact control sets its own size and a 44px ::after band. */
+a, button, input, select, textarea {
+  min-width: 44px;
+  min-height: 44px;
+}
+a, button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.grid, .flex {
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Headings break into even lines; running text avoids a one-word last line. */
+:where(h1, h2, h3, h4) { text-wrap: balance; }
+:where(p, li, dd, figcaption, blockquote) { text-wrap: pretty; }
+
+/* === REDUCED MOTION === collapses every CSS animation and transition. JS
+   motion checks prefersReducedMotion() in src/lib/motion.js. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* === SKIP LINK === hidden until focused */
+.skip-link {
+  position: fixed;
+  top: var(--s-2);
+  left: var(--s-2);
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--s-4);
+  border-radius: var(--r-control);
+  background: var(--ink);
+  color: var(--on-ink);
+  font: 500 15px/1 var(--font-sans);
+  text-decoration: none;
+  transform: translateY(calc(-100% - var(--s-4)));
+}
+.skip-link:focus-visible { transform: none; }
+
+#main-content:focus { outline: none; }
+
+/* Toasts (react-hot-toast, rendered through ToastBar in App.jsx) settle down
+   from the top edge and lift away. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.98); }
+}
+
+/* === PAGE CHANGES === (ViewTransitionRouter, D-250) the old page fades out on top
+   of the new one, 80ms; then pageArrival.js brings in the new text. The navbar is
+   its own group with no animation, so it stays still. No class on <html> for this:
+   it made the browser restyle the whole page twice. The theme change has stronger
+   rules of its own (controls.css). */
+::view-transition-group(site-chrome),
+::view-transition-new(site-chrome) { animation: none; }
+::view-transition-old(site-chrome) { display: none; }
+::view-transition-group(root),
+::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(root) { z-index: 1; animation: vt-page-out 80ms linear both; mix-blend-mode: normal; }
+@keyframes vt-page-out {
+  to { opacity: 0; }
+}

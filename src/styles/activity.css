@@ -1,0 +1,45 @@
+/* Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved. */
+/* /my-activity and its two dialogs. */
+
+.ac-avatar { display: grid; width: 56px; height: 56px; flex: none; place-items: center; border: 1px solid var(--control); border-radius: 50%; /* design-allow: a profile picture */ background: var(--panel); color: var(--strong); font: 500 18px / 1 var(--font-sans); object-fit: cover; }
+.ac-value { color: var(--strong); overflow-wrap: anywhere; }
+.ac-failed { color: var(--error); }
+
+.ac-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px var(--s-4); padding-block: var(--s-5); }
+.ac-stats dt { color: var(--meta); font: 400 var(--fs-fact) / 16px var(--font-mono); }
+.ac-stats dd { margin-top: 6px; color: var(--ink); font: 400 1.5rem / 1.2 var(--font-serif); font-variant-numeric: tabular-nums; }
+
+.ac-history { display: grid; gap: 20px; padding-top: var(--s-4); }
+.ac-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-4); }
+.ac-bar [aria-selected='true'] { background: var(--selected); color: var(--ink); }
+.ac-act { position: relative; color: var(--muted); font-size: 14px; line-height: 22px; cursor: pointer; }
+.ac-act::after { content: ''; position: absolute; inset: -11px -4px; } /* a finger gets 44px */
+.ac-act:disabled { opacity: 0.5; cursor: default; }
+.ac-panel { display: grid; gap: var(--s-7); }
+.ac-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+.ac-links { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-5); padding-top: 20px; color: var(--muted); font-size: 14px; list-style: none; }
+.ac-empty { display: grid; gap: var(--s-1); padding-block: 20px; }
+.ac-payments { margin-top: var(--s-3); }
+.ac-payment { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); }
+.ac-amount { flex: none; color: var(--strong); font: 400 13px / 24px var(--font-mono); }
+.ac-actions { display: flex; flex-wrap: wrap; gap: var(--s-5); margin-top: var(--s-2); }
+
+/* === LOADING === shown after 150ms, so a quick answer never flashes it */
+.ac-loading { display: grid; gap: var(--s-5); padding-top: var(--s-6); animation: ac-appear var(--t-fast) var(--ease-ui) 150ms both; }
+.ac-loading span { height: 14px; background: var(--selected); border-radius: 4px; }
+.ac-loading span:first-child { width: 55%; height: 40px; }
+.ac-loading span:nth-child(3n) { width: 70%; }
+@keyframes ac-appear { from { opacity: 0; } }
+
+/* === DIALOGS === */
+.ac-dl { border-top: 1px solid var(--line); }
+.ac-dl .rd-row { padding-block: var(--s-3); }
+.ac-photo { display: flex; align-items: center; gap: var(--s-4); }
+.ac-photo > div { display: grid; gap: var(--s-2); }
+.ac-photo__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.ac-file { position: relative; }
+.ac-file:focus-within { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+@media (min-width: 640px) {
+  .ac-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

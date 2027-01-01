@@ -1,0 +1,41 @@
+/* Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved. */
+/* /login (D-194 to D-197): one screen, no footer. The step line carries the
+   state: the stitch runs while Google or the server is being asked. */
+
+.login { display: grid; max-width: var(--column); min-height: calc(100svh - var(--chrome-h)); align-content: center; gap: 40px; margin-inline: auto; padding: 32px calc(16px + var(--inset)); }
+.login:focus { outline: none; }
+.login h1 { color: var(--ink); font: 400 var(--fs-title) / var(--lh-title) var(--font-serif); letter-spacing: var(--track-title); text-wrap: balance; }
+.login-lede { max-width: 44ch; margin-top: 20px; color: var(--muted); }
+.login-perks { margin-top: var(--s-5); border-top: 1px solid var(--line); list-style: none; }
+.login-perks li { padding-block: var(--s-3); border-bottom: 1px solid var(--line); color: var(--strong); font-size: 14px; line-height: 22px; }
+.login-perks small { display: block; color: var(--muted); font-size: 13px; }
+
+/* === CARD === */
+.login-card { width: 100%; padding: var(--s-5); border: 1px solid var(--control); border-radius: var(--r-card); background: var(--panel); }
+.login-card h2 { color: var(--ink); font: 400 1.5rem / 1.2 var(--font-serif); letter-spacing: -0.015em; }
+.login-card[data-look='fail'] h2 { color: var(--error); }
+.login-text { min-height: 44px; margin: var(--s-2) 0 var(--s-4); color: var(--muted); font-size: 14px; line-height: 22px; }
+
+/* White with the plain G in both themes, as Google asks. */
+.login-google { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: center; gap: 10px; padding-inline: var(--s-4); border: 1px solid #747775; border-radius: var(--r-control); background: #FFFFFF; color: #1F1F1F; font: 500 14px / 20px var(--font-sans); cursor: pointer; transition: background-color var(--t-fast) var(--ease-ui); }
+.login-google svg { width: 18px; height: 18px; flex: none; }
+.login-google[aria-disabled] { cursor: progress; }
+@media (hover: hover) { .login-google:not([aria-disabled]):hover { background: #F2F2F2; } }
+
+.login-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); margin-block: 20px var(--s-2); color: var(--meta); font: 400 var(--fs-fact) / 16px var(--font-mono); list-style: none; }
+.login-steps li { padding-top: var(--s-2); background: linear-gradient(var(--control), var(--control)) 0 0 / 100% 1px no-repeat; /* design-allow: a solid line */ }
+.login-steps [data-state] { color: var(--strong); }
+.login-steps [data-state='on'] { background-image: linear-gradient(var(--ink), var(--ink)); /* design-allow: a solid line */ }
+.login-steps [data-state='now'] { position: relative; overflow: hidden; background: none; }
+.login-steps [data-state='now']::before { content: ''; position: absolute; inset: 0 0 auto -10px; height: 1px; background: var(--stitch); animation: login-run 700ms linear infinite; }
+.login-steps [data-state='bad'] { color: var(--error); background-image: linear-gradient(currentColor, currentColor); /* design-allow: a solid line */ }
+@keyframes login-run { to { transform: translateX(10px); } }
+
+.login-fine { position: relative; color: var(--meta); font-size: 13px; line-height: 20px; }
+.login-fine[data-waiting] span { visibility: hidden; }
+.login-fine button { position: absolute; inset: 0 auto auto 0; color: var(--strong); cursor: pointer; }
+
+@media (min-width: 768px) {
+  .login { grid-template-columns: minmax(0, 1fr) 336px; align-items: center; }
+}
+@media (prefers-reduced-motion: reduce) { .login-steps [data-state='now']::before { animation: none; } }

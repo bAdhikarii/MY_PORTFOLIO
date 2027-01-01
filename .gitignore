@@ -1,4 +1,92 @@
-node_modules/
-dist/
-vite.log
-.perf-profile/
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Environment files
+.env
+.env.local
+.env.production
+.env.production.local
+*.env
+!.env.example
+
+# Deployment
+.vercel
+
+# Build stats
+build-stats/
+
+# Journey image variants are committed like every other variant (D-159):
+# scripts/generate-image-variants.js skips them by content hash, so a fresh
+# Vercel clone no longer re-encodes them on every build.
+
+# Documentation (optional - uncomment to hide)
+# DEPLOYMENT_GUIDE.md
+# DEPLOYMENT_CHECKLIST.md
+# DEPLOYMENT_READY.md
+# FIX_INSTRUCTIONS.md
+# FIXES_APPLIED.md
+# VALIDATION_FIX.md
+# BACKEND_STATUS.md
+# DEPLOYMENT.md
+
+# Test files
+**/test-*.js
+**/quick-test.js
+
+# Redesign audit screenshots: only WebP fold shots are committed (docs/DECISIONS.md D-005)
+docs/audit/**/*.png
+
+# Launch video: recorded clips and renders are re-creatable (scripts/launch-video/record.mjs,
+# launch-video/); the Remotion source and src/captures/*.json are committed.
+scripts/launch-video/out/
+launch-video/public/clips/
+
+# Medium exports (npm run export:medium): local, re-creatable output
+exports/
+
+# Media guard: raw photos and videos never go into this repo.
+# The site serves only the optimised images already in public/images
+# (they stay tracked); originals belong outside the repo.
+# Note: core.ignorecase is on, so *.jpg/*.png patterns are avoided here
+# on purpose - they would also hide the site's own images.
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.avi
+*.m4v
+*.heic
+*.heif
+*.raw
+*.dng
+*.cr2
+*.nef
+*.arw
+*.psd
+*.tif
+*.tiff
+# Scratch output and audit recordings
+tmp/
+docs/audit/**/*.mp4
