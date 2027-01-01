@@ -8,8 +8,6 @@ export const BRAND = {
   surname: "Adhikari",
   full: "Bikram Adhikari",
   studio: "Consica Labs",
-  // The footer sign-off is the person, not the company.
-  wordmark: "bikram adhikari",
   role: "Software developer · AI & robotics educator",
   title: "Bikram Adhikari — Software developer & AI educator",
 };
@@ -146,7 +144,7 @@ export const PROJECTS: Project[] = [
 ];
 
 export const ABOUT = {
-  eyebrow: "02 / About",
+  eyebrow: "03 / About",
   title: "I write the software, and I still teach in the room it's for.",
   body: [
     "I'm Bikram Adhikari — a software developer and robotics educator from Shivasatakshi, Jhapa. I taught full-time for more than twelve years, then left the salaried classroom in 2025 to build. I still teach Robotics, AI, HTML and programming to Grade 6–10 students part-time, because the room keeps me honest about what actually works.",
@@ -171,7 +169,7 @@ export const SKILLS: { title: string; ink: Ink; items: string[] }[] = [
 ];
 
 export const JOURNEY = {
-  eyebrow: "04 / Timeline",
+  eyebrow: "05 / Timeline",
   title: "How I got here",
   statement: "Twelve years of classrooms, then the workbench.",
   note: "The classroom and the workshop feed each other — practical, project-based learning beats rote memorisation every time.",
@@ -201,15 +199,106 @@ export const JOURNEY = {
 };
 
 export const CLOSING = {
-  eyebrow: "05 / Say hello",
+  eyebrow: "06 / Say hello",
   title: "Let's build something Nepal can use.",
+  hook: "You made it down to the water — which usually means something here is worth a conversation.",
   sub: `Shivasatakshi, Jhapa, Nepal — teaching, building, and open to good problems.`,
   primary: { label: "Email me", href: `mailto:${CONTACT.email}` },
   secondary: { label: "See my code on GitHub", href: CONTACT.github, external: true },
 };
 
+/* ------------------------------------------------------------------ *
+ * Notebook
+ *
+ * One note per project I actually built. Concept-stage work is excluded:
+ * a note is something that happened, not something imagined.
+ *
+ * `dek` and `body` are NOT written here. They are cut out of each project's
+ * own `summary` above by the two helpers below, so a note can only ever say
+ * what the card already says, and editing a card updates its note. `ask` is
+ * the only authored sentence per note, and it is a question - the answer is
+ * the text underneath it.
+ *
+ * >>> `write` is your slot. Paste real paragraphs there and the note shows
+ * >>> them instead of the card text. Nothing is invented until you do.
+ * <<<
+ * ------------------------------------------------------------------ */
+
+/* A sentence ends at . ! or ? only when whitespace follows, which is what keeps
+   "Three.js", "HTML5", "Class 8–Bachelor's" and "J.A.R.V.I.S." in one piece: a
+   split on every period would cut all three of those in half mid-word. */
+const sentences = (text: string) => text.split(/(?<=[.!?])\s+/).map((t) => t.trim()).filter(Boolean);
+
+/** First sentence, whole. */
+const lead = (text: string) => sentences(text)[0] ?? text;
+
+/** Everything after the first sentence, in two blocks. The lead is already the
+   note's dek, so the body that opens underneath it must not say it a second time. */
+const rest = (text: string) => {
+  const at = sentences(text).slice(1);
+  const half = Math.ceil(at.length / 2);
+  return [at.slice(0, half).join(" "), at.slice(half).join(" ")].filter((t) => t.length > 0);
+};
+
+/** The question each note answers. Nothing here asserts - the card below it does. */
+const ASK: Record<string, string> = {
+  nebians: "What does a student with one phone actually need?",
+  consica: "What does a studio started in a classroom end up shipping?",
+  sakhiya: "Why build a voice that never goes online?",
+  orion: "Why write an assistant with no framework at all?",
+  mathmotion: "How do you show a cylinder to a class that has never seen one?",
+  hardware: "What has to survive a classroom without a lab?",
+};
+
+export interface Note {
+  slug: string;
+  project: string;
+  category: Category;
+  ink: Ink;
+  url?: string;
+  tags: string[];
+  ask: string;
+  dek: string;
+  body: string[];
+  write: string[];
+}
+
+export const NOTES: Note[] = PROJECTS
+  .filter((p) => p.note !== "Concept")
+  .map((p) => ({
+    slug: p.slug,
+    project: p.name,
+    category: p.category,
+    ink: p.ink,
+    url: p.url,
+    tags: p.tags.slice(0, 3),
+    ask: ASK[p.slug] ?? p.name,
+    dek: lead(p.summary),
+    body: rest(p.summary),
+    write: [],
+  }));
+
+export const NOTEBOOK = {
+  eyebrow: "02 / Notebook",
+  title: "Notes from building them",
+  aside: `${NOTES.length} notes · cut from the work above`,
+};
+
+/** Snapshot, not live: this page builds to one static file.
+ *  Counted from the public GitHub graph for calendar year 2026, read from the
+ *  API on 1 Jan 2027. Bump it when the site is next rebuilt, or it lies politely. */
+export const GITHUB = {
+  handle: "bAdhikarii",
+  year: "2026",
+  contributions: 1607,
+  commits: 208,
+  pullRequests: 33,
+  asOf: "1 Jan 2027",
+};
+
 export const NAV = [
   { label: "Work", href: "#work" },
+  { label: "Notebook", href: "#notebook" },
   { label: "About", href: "#about" },
   { label: "Stack", href: "#stack" },
   { label: "Contact", href: "#contact" },
@@ -218,6 +307,7 @@ export const NAV = [
 export const SEARCH = [
   ...PROJECTS.map((p) => ({ label: p.name, kind: `${p.category} · ${p.role.split("·")[0].trim()}`, href: `#${p.slug}` })),
   { label: "About me", kind: "Section", href: "#about" },
+  { label: "Notebook", kind: "Section", href: "#notebook" },
   { label: "Tools & stack", kind: "Section", href: "#stack" },
   { label: "Teaching timeline", kind: "Section", href: "#journey" },
   { label: "Get in touch", kind: "Section", href: "#contact" },

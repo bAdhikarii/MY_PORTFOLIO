@@ -1,11 +1,12 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { calm, currentTheme, press, print } from "../art/ink";
 import { drawKites } from "../art/kites";
 import { drawScene, SCENE_SIZE, scenePalette, type SceneName } from "../art/scenes";
-import { ABOUT, BRAND, CLOSING, CONTACT, JOURNEY, NAV, PROJECTS, SKILLS, SOCIALS } from "../content";
+import { ABOUT, BRAND, CLOSING, CONTACT, HERO, JOURNEY, NOTEBOOK, NAV, NOTES, PROJECTS, SKILLS, SOCIALS } from "../content";
 import { ThemePills, useTheme } from "../theme";
-import { Brand } from "./Header";
+import { Range } from "./Range";
+import { Brand, GhStat, Mark } from "./Header";
 
 /** Sections rise gently into view, once. */
 function useReveal() {
@@ -74,7 +75,7 @@ export function Stack() {
   const ref = useReveal();
   return (
     <section className="wrap stack" id="stack" ref={ref} aria-labelledby="stack-h">
-      <SectionBar eyebrow="03 / Stack" title="What I build with" id="stack-h" aside={<span className="aside-note">Self-taught, and in production</span>} />
+      <SectionBar eyebrow="04 / Stack" title="What I build with" id="stack-h" aside={<span className="aside-note">Self-taught, and in production</span>} />
       <div className="skill-groups">
         {SKILLS.map((g, i) => (
           <div className="skill-group" key={g.title} data-ink={g.ink}>
@@ -116,6 +117,54 @@ export function Journey() {
     </section>
   );
 }
+/**
+ * The notebook. His site hangs a short engineering note off each project; here
+ * the notes are cut from the project cards already in content.ts, so a note
+ * cannot claim anything the card does not. Each one opens in place, the way the
+ * timeline rows do, and `write` in content.ts replaces the body with prose you
+ * actually sat down and wrote.
+ */
+export function Notebook() {
+  const ref = useReveal();
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <section className="wrap notebook" id="notebook" ref={ref} aria-labelledby="notebook-h">
+      <SectionBar eyebrow={NOTEBOOK.eyebrow} title={NOTEBOOK.title} id="notebook-h" aside={<span className="aside-note">{NOTEBOOK.aside}</span>} />
+      <div className="note-list">
+        {NOTES.map((n, i) => {
+          const shown = open === n.slug;
+          return (
+            <article className="note" key={n.slug} data-ink={n.ink} data-open={shown || undefined}>
+              <div className="note-top">
+                <span className="note-index">{String(i + 1).padStart(2, "0")}</span>
+                <a className="note-project" href={`#${n.slug}`}>{n.project.split(" — ")[0]}</a>
+                <span className="note-tags">{n.tags.join(" / ")}</span>
+              </div>
+              <h3 className="note-ask">
+                <button type="button" aria-expanded={shown} aria-controls={`note-${n.slug}`} onClick={() => setOpen(shown ? null : n.slug)}>
+                  {n.ask}
+                  <i aria-hidden="true" />
+                </button>
+              </h3>
+              <p className="note-dek">{n.dek}</p>
+              <div className="note-body" id={`note-${n.slug}`} inert={!shown || undefined}>
+                <div>
+                  {(n.write.length ? n.write : n.body).map((para) => <p key={para}>{para}</p>)}
+                  {n.url && (
+                    <a className="note-link" href={n.url} target="_blank" rel="noopener noreferrer">
+                      {n.project.split(" — ")[0]} is live <ArrowUpRight size={13} strokeWidth={1.8} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 
 export function Closing() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -174,9 +223,10 @@ export function Closing() {
       <div className="wrap">
         <span className="eyebrow">{CLOSING.eyebrow}</span>
         <h2 id="contact-h">{CLOSING.title}</h2>
+        <p className="closing-hook">{CLOSING.hook}</p>
         <p className="closing-sub">{CLOSING.sub}</p>
         <div className="actions">
-          <a className="action primary" href={CLOSING.primary.href}>{CLOSING.primary.label}</a>
+          <a className="action primary" href={CLOSING.primary.href}><Mark size={18} />{CLOSING.primary.label}</a>
           <a className="action" href={CLOSING.secondary.href} target="_blank" rel="noopener noreferrer">{CLOSING.secondary.label} <ArrowUpRight size={15} strokeWidth={1.8} /></a>
         </div>
         <div className="hair" aria-hidden="true"><span>✳</span></div>
@@ -186,55 +236,15 @@ export function Closing() {
   );
 }
 
-const petals = (n: number, d: string, fill: string, edge: string) =>
-  Array.from({ length: n }, (_, i) => <path key={i} d={d} fill={fill} stroke={edge} strokeWidth="1" transform={`rotate(${(i * 360) / n})`} />);
-
-/** The sign-off: a very large studio name on a watercolour wash. */
-function Wordmark() {
-  const text = BRAND.wordmark;
-  const place = { x: 500, y: 190, textAnchor: "middle" as const, textLength: 850, lengthAdjust: "spacingAndGlyphs" as const };
-  return (
-    <svg className="wordmark" viewBox="0 0 1000 268" role="img" aria-label={BRAND.full}>
-      <defs>
-        <linearGradient id="wm-ink" gradientUnits="userSpaceOnUse" x1="75" x2="925" y1="0" y2="0">
-          <stop offset="0" stopColor="var(--wm-1)" /><stop offset=".4" stopColor="var(--wm-1)" />
-          <stop offset=".6" stopColor="var(--wm-2)" /><stop offset=".78" stopColor="var(--wm-3)" /><stop offset="1" stopColor="var(--wm-4)" />
-        </linearGradient>
-        <filter id="wm-wash" x="-20%" y="-30%" width="140%" height="160%">
-          <feTurbulence type="fractalNoise" baseFrequency=".011 .024" numOctaves="4" seed="8" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="74" xChannelSelector="R" yChannelSelector="G" />
-          <feGaussianBlur stdDeviation="2.4" result="s" />
-          <feTurbulence type="fractalNoise" baseFrequency=".35" numOctaves="3" seed="3" />
-          <feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.55" />
-          <feComposite in="s" operator="in" />
-        </filter>
-      </defs>
-      <g filter="url(#wm-wash)" className="wash">
-        <ellipse cx="235" cy="150" rx="220" ry="66" fill="#f5b9c5" />
-        <ellipse cx="510" cy="152" rx="190" ry="70" fill="#fbdcbc" />
-        <ellipse cx="775" cy="146" rx="210" ry="68" fill="#c3d2f6" />
-      </g>
-      <text {...place} className="wm-text wm-shadow" x={506} y={196}>{text}</text>
-      <text {...place} className="wm-text" fill="url(#wm-ink)">{text}</text>
-      <g transform="translate(118 92) scale(.9)">{petals(8, "M0 0C-12-14-11-34 0-44C11-34 12-14 0 0Z", "#f28ba4", "#b93458")}{petals(8, "M0 0C-7-9-7-20 0-27C7-20 7-9 0 0Z", "#fbd3db", "#d9607f")}<circle r="6" fill="#e4993a" /></g>
-      <g transform="translate(548 84) scale(.84)">{petals(5, "M0 0C-26-12-24-42-5-44L0-39L5-44C24-42 26-12 0 0Z", "#fffdf6", "#b9a988")}<circle r="8" fill="#f6c878" stroke="#c06a1a" /></g>
-      <g transform="translate(908 88) scale(.76)">{petals(6, "M0 0C-24-12-20-40 0-42C20-40 24-12 0 0Z", "#8fa9ee", "#374898")}<circle r="8" fill="#f4b04b" stroke="#8b420d" /></g>
-      {[[70, 60], [262, 34], [410, 48], [664, 38], [792, 52], [964, 140]].map(([x, y], i) => (
-        <path key={x} transform={`translate(${x} ${y}) scale(${i % 2 ? 0.7 : 1})`} d="M0-7 1.700-1.700 7 0 1.700 1.700 0 7-1.700 1.700-7 0-1.700-1.700Z" fill={["#e4993a", "#ea7b95", "#6878b8"][i % 3]} />
-      ))}
-    </svg>
-  );
-}
-
 export function Footer() {
   return (
     <footer className="foot">
       <div className="wrap">
         <div className="foot-top">
           <div className="foot-about">
-            <Brand />
-            <p>{BRAND.full} — {BRAND.role}. Twelve years in classrooms, now building EdTech, offline voice AI and hardware from {CONTACT.location}.</p>
+            <Brand words={false} />
             <ThemePills />
+            <GhStat className="gh-foot" />
           </div>
           <div className="foot-cols">
             <div><span>Selected work</span>{PROJECTS.slice(0, 4).map((p) => <a key={p.slug} href={`#${p.slug}`}>{p.name.split(" — ")[0].split(" & ")[0]}</a>)}</div>
@@ -243,14 +253,17 @@ export function Footer() {
           </div>
         </div>
         <div className="foot-line">
-          <span>© 2026 {BRAND.full} · {CONTACT.location}</span>
+          <span>© 2026 · {CONTACT.location}</span>
           <span className="foot-links">
             <a href={`mailto:${CONTACT.email}`}>Email <ArrowRight size={13} /></a>
             <a href="#top">Back to top</a>
           </span>
         </div>
       </div>
-      <Wordmark />
+      <Range
+        className="ridge"
+        label={`A mountain range on a lake. Seen from above, its ridges spell ${HERO.native}.`}
+      />
     </footer>
   );
 }

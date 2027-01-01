@@ -1,7 +1,7 @@
 import { Header } from "./components/Header";
 import { Hero } from "./components/Hero";
 import { Work } from "./components/Work";
-import { About, Closing, Footer, Journey, Stack } from "./components/Sections";
+import { About, Closing, Footer, Journey, Notebook, Stack } from "./components/Sections";
 import { ThemeProvider } from "./theme";
 
 export default function App() {
@@ -12,6 +12,7 @@ export default function App() {
       <main>
         <Hero />
         <Work />
+        <Notebook />
         <About />
         <Stack />
         <Journey />
