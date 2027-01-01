@@ -196,10 +196,13 @@ export function Hero() {
     const onScroll = () => { cam.goal = reach(); words(); wake(); };
     const onCalm = () => { cam.fresh = true; onScroll(); measure(); };
 
-    Promise.all([
-      document.fonts.load(`500 200px Poppins`, HERO.native),
-      document.fonts.load(`300 60px Poppins`, HERO.before),
-    ]).catch(() => {}).then(() => {
+    const fontsReady = document.fonts?.load
+      ? Promise.all([
+          document.fonts.load(`500 200px Poppins`, HERO.native),
+          document.fonts.load(`300 60px Poppins`, HERO.before),
+        ]).catch(() => {})
+      : Promise.resolve();
+    fontsReady.then(() => {
       if (gone) return;
       land = raise(HERO.native);
       art = createTerrain(el.sky, land);

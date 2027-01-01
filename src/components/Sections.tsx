@@ -96,8 +96,10 @@ export function Journey() {
 export function Closing() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const canvas = ref.current!;
-    const c = canvas.getContext("2d", { willReadFrequently: true })!;
+    const canvas = ref.current;
+    if (!canvas) return;
+    const c = canvas.getContext("2d", { willReadFrequently: true });
+    if (!c) return;
     let frame = 0, last = 0, up = 0, t = 20, gust = 0, seen = false, y = scrollY;
     const wake = () => { if (!frame && seen) frame = requestAnimationFrame(fly); };
     const draw = () => {
