@@ -5,12 +5,12 @@ import { ThemePills, useTheme } from "../theme";
 
 export function Brand() {
   return (
-    <a href="#top" className="brand" aria-label={`${BRAND.display} — ${BRAND.studio}, back to top`}>
+    <a href="#top" className="brand" aria-label={`${BRAND.full} — ${BRAND.role}, back to top`}>
       <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
         <path fill="currentColor" fillRule="evenodd" d="M16 1a15 15 0 1 0 0 30h15V16A15 15 0 0 0 16 1Zm0 6.5 2.1 6.4 6.4 2.1-6.4 2.1-2.1 6.4-2.1-6.4L7.500 16l6.400-2.100Z" />
       </svg>
       <span className="brand-name">{BRAND.name}</span>
-      <span className="brand-suffix">{BRAND.studio}</span>
+      <span className="brand-suffix">{BRAND.surname}</span>
     </a>
   );
 }

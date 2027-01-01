@@ -3,7 +3,7 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { calm, currentTheme, press, print } from "../art/ink";
 import { drawKites } from "../art/kites";
 import { drawScene, SCENE_SIZE, scenePalette, type SceneName } from "../art/scenes";
-import { BRAND, CLOSING, FOOTER_LINKS, JOURNEY, NAV, PROJECTS, SKILLS } from "../content";
+import { ABOUT, BRAND, CLOSING, CONTACT, JOURNEY, NAV, PROJECTS, SKILLS, SOCIALS } from "../content";
 import { ThemePills, useTheme } from "../theme";
 import { Brand } from "./Header";
 
@@ -31,26 +31,50 @@ function SectionBar({ eyebrow, title, id, aside }: { eyebrow: string; title: str
   );
 }
 
-/** A larger, still plate: the desk by the window. */
-function Plate() {
+/** A larger, still plate: whichever desk scene the section needs. */
+function Plate({ scene = "studio" as SceneName }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const { theme } = useTheme();
   useEffect(() => {
     const canvas = ref.current!;
-    const paint = () => print(canvas, SCENE_SIZE, scenePalette(theme), (c) => drawScene(c, "studio" as SceneName, theme, 1));
+    const paint = () => print(canvas, SCENE_SIZE, scenePalette(theme), (c) => drawScene(c, scene, theme, 1));
     paint();
     const box = new ResizeObserver(paint);
     box.observe(canvas);
     return () => box.disconnect();
-  }, [theme]);
+  }, [theme, scene]);
   return <canvas ref={ref} aria-hidden="true" />;
+}
+
+export function About() {
+  const ref = useReveal();
+  return (
+    <section className="wrap about" id="about" ref={ref} aria-labelledby="about-h">
+      <SectionBar eyebrow={ABOUT.eyebrow} title="About me" id="about-h" aside={<span className="aside-note">{BRAND.role}</span>} />
+      <div className="about-grid">
+        <div className="about-plate" data-ink="blue"><Plate scene="radio" /><span className="plate-caption">सखिया · the offline Nepali voice, built for rooms without internet</span></div>
+        <div className="about-copy">
+          <h3>{ABOUT.title}</h3>
+          {ABOUT.body.map((p) => <p key={p}>{p}</p>)}
+          <div className="chip-row">{ABOUT.chips.map((c) => <span className="chip" key={c}>{c}</span>)}</div>
+          <p className="status"><i aria-hidden="true" />{ABOUT.status}</p>
+        </div>
+      </div>
+      <dl className="stats">
+        {ABOUT.stats.map((s) => (
+          <div key={s.label}><dt>{s.value}</dt><dd>{s.label}</dd></div>
+        ))}
+      </dl>
+      <div className="hair" aria-hidden="true"><span>✳</span></div>
+    </section>
+  );
 }
 
 export function Stack() {
   const ref = useReveal();
   return (
     <section className="wrap stack" id="stack" ref={ref} aria-labelledby="stack-h">
-      <SectionBar eyebrow="02 / Stack" title="Technical skills & tools" id="stack-h" aside={<span className="aside-note">What the work is made with</span>} />
+      <SectionBar eyebrow="03 / Stack" title="What I build with" id="stack-h" aside={<span className="aside-note">Self-taught, and in production</span>} />
       <div className="skill-groups">
         {SKILLS.map((g, i) => (
           <div className="skill-group" key={g.title} data-ink={g.ink}>
@@ -68,13 +92,13 @@ export function Journey() {
   const ref = useReveal();
   return (
     <section className="wrap journey" id="journey" ref={ref} aria-labelledby="journey-h">
-      <SectionBar eyebrow={JOURNEY.eyebrow} title="From classroom to company" id="journey-h" />
+      <SectionBar eyebrow={JOURNEY.eyebrow} title={JOURNEY.title} id="journey-h" aside={<span className="aside-note">{CONTACT.location}</span>} />
       <div className="journey-top">
         <div className="about-plate" data-ink="green"><Plate /><span className="plate-caption">Building & teaching, most days · ink press</span></div>
         <div className="about-copy">
           <h3>{JOURNEY.statement}</h3>
-          {JOURNEY.bio.map((p) => <p key={p}>{p}</p>)}
-          <p className="status"><i aria-hidden="true" />Based in Shivasatakshi, Jhapa · teaching & building</p>
+          <p>{JOURNEY.note}</p>
+          <p className="status"><i aria-hidden="true" />Still in the classroom — Robotics, AI & HTML for Grades 6–10</p>
         </div>
       </div>
       <div className="timeline">
@@ -150,7 +174,7 @@ export function Closing() {
       <div className="wrap">
         <span className="eyebrow">{CLOSING.eyebrow}</span>
         <h2 id="contact-h">{CLOSING.title}</h2>
-        <p className="closing-sub">Shivasatakshi, Jhapa, Nepal · building with Consica Labs</p>
+        <p className="closing-sub">{CLOSING.sub}</p>
         <div className="actions">
           <a className="action primary" href={CLOSING.primary.href}>{CLOSING.primary.label}</a>
           <a className="action" href={CLOSING.secondary.href} target="_blank" rel="noopener noreferrer">{CLOSING.secondary.label} <ArrowUpRight size={15} strokeWidth={1.8} /></a>
@@ -170,7 +194,7 @@ function Wordmark() {
   const text = BRAND.wordmark;
   const place = { x: 500, y: 190, textAnchor: "middle" as const, textLength: 850, lengthAdjust: "spacingAndGlyphs" as const };
   return (
-    <svg className="wordmark" viewBox="0 0 1000 268" role="img" aria-label={BRAND.studio}>
+    <svg className="wordmark" viewBox="0 0 1000 268" role="img" aria-label={BRAND.full}>
       <defs>
         <linearGradient id="wm-ink" gradientUnits="userSpaceOnUse" x1="75" x2="925" y1="0" y2="0">
           <stop offset="0" stopColor="var(--wm-1)" /><stop offset=".4" stopColor="var(--wm-1)" />
@@ -209,19 +233,19 @@ export function Footer() {
         <div className="foot-top">
           <div className="foot-about">
             <Brand />
-            <p>{BRAND.display} Adhikari — Co-Founder & CEO at {BRAND.studio}. Software developer, AI & robotics educator, Shivasatakshi, Jhapa, Nepal.</p>
+            <p>{BRAND.full} — {BRAND.role}. Twelve years in classrooms, now building EdTech, offline voice AI and hardware from {CONTACT.location}.</p>
             <ThemePills />
           </div>
           <div className="foot-cols">
-            <div><span>Work</span>{PROJECTS.slice(0, 4).map((p) => <a key={p.slug} href={`#${p.slug}`}>{p.name.split(" — ")[0].split(" & ")[0]}</a>)}</div>
-            <div><span>Ecosystem</span>{FOOTER_LINKS.map((l) => <a key={l.href} href={l.href} target="_blank" rel="noopener noreferrer">{l.label}</a>)}</div>
-            <div><span>Explore</span>{NAV.map((n) => <a key={n.href} href={n.href}>{n.label}</a>)}</div>
+            <div><span>Selected work</span>{PROJECTS.slice(0, 4).map((p) => <a key={p.slug} href={`#${p.slug}`}>{p.name.split(" — ")[0].split(" & ")[0]}</a>)}</div>
+            <div><span>Elsewhere</span>{SOCIALS.map((l) => <a key={l.href} href={l.href} {...(l.href.startsWith("mailto:") ? {} : { target: "_blank", rel: "noopener noreferrer" })}>{l.label}</a>)}</div>
+            <div><span>On this page</span>{NAV.map((n) => <a key={n.href} href={n.href}>{n.label}</a>)}</div>
           </div>
         </div>
         <div className="foot-line">
-          <span>© 2026 Bikram Adhikari · Shivasatakshi, Jhapa, Nepal</span>
+          <span>© 2026 {BRAND.full} · {CONTACT.location}</span>
           <span className="foot-links">
-            <a href="mailto:hello@consicalabs.com">Email <ArrowRight size={13} /></a>
+            <a href={`mailto:${CONTACT.email}`}>Email <ArrowRight size={13} /></a>
             <a href="#top">Back to top</a>
           </span>
         </div>
