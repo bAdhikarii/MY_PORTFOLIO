@@ -23,9 +23,11 @@ const getLand = () => (field ??= raise(HERO.native));
  * The WebGL range: a lake, ridges that slide past each other as the camera lifts,
  * and the word spelled by the skyline once you are high enough to read it.
  *
- * The camera is driven by how far the stage has travelled up the viewport, not by
- * pinned scroll travel, so the stage works at any height — which is what lets the
- * range be a band at the foot of the page instead of a screen of its own.
+ * The camera is driven by the band's whole passage up the viewport, from its first
+ * pixel above the fold to the last pixel the document can scroll to — not by pinned
+ * scroll travel, so the stage works at any height. That is what lets the range be a
+ * band at the foot of the page instead of a screen of its own, and it is why the
+ * flight is spent where the band is actually visible rather than underground.
  */
 export function Range({ className, label }: { className: string; label: string }) {
   const stage = useRef<HTMLElement>(null);
@@ -39,7 +41,7 @@ export function Range({ className, label }: { className: string; label: string }
     let land: Land | null = null;
     let art: ReturnType<typeof createTerrain> = null;
     let gone = false;
-    let shot = { vw: 0, vh: 0, cell: 2, W: 0, H: 0, low: 1, high: 1, shore: 0, mid: 0, quiet: [0, 0, 0, 0] as [number, number, number, number] };
+    let shot = { vw: 0, vh: 0, cell: 2, W: 0, H: 0, low: 1, high: 1, shore: 0, mid: 0, travel: 1, quiet: [0, 0, 0, 0] as [number, number, number, number] };
 
     // Everything is placed from what is on screen. The range is a canvas, not a
     // CSS box: .land is absolutely positioned and sized below in inline px, which
@@ -55,6 +57,15 @@ export function Range({ className, label }: { className: string; label: string }
       const fine = Math.max(2, Math.round(Math.sqrt((vw * vh) / 3.6e5)));
       const cell = Math.min(fine + cam.coarse, Math.max(fine, vw < 700 ? 3 : 4)); // any larger and the lettering breaks up
       const W = Math.ceil(vw / cell), H = Math.ceil(vh / cell);
+      // The flight's window is the band's whole stay on screen: from its first pixel
+      // above the fold to the last pixel the document can scroll to. The band's own
+      // height was nearly the same number, which is why the flight used to finish
+      // before the page did - the camera sat overhead, frozen, for the last 50px of
+      // scroll. `foot` is that stretch: however far the band's lower edge sits from
+      // the bottom of the document, which is its own bottom margin and nothing else,
+      // the band being the last thing in the page.
+      const band = el.view.getBoundingClientRect();
+      const foot = Math.max(0, document.documentElement.scrollHeight - (scrollY + band.bottom));
       // The word is bounded two ways below, and the tighter one wins: 80% of the
       // stage's width, or `free` pixels of its height. raise() fits the lettering
       // into a box 10 x 5.2 world units, so those two bounds together set how much
@@ -70,6 +81,7 @@ export function Range({ className, label }: { className: string; label: string }
         vw, vh, cell, W, H,
         low: Math.max(W * 1.14, H * 1.2) / land.w,
         high: size / cell,
+        travel: band.height + foot,
         // shore is where the view axis sits at eye level, i.e. how much sky the
         // opening frame gets before the camera starts climbing.
         shore: H * 0.22,
@@ -93,12 +105,13 @@ export function Range({ className, label }: { className: string; label: string }
       wake();
     };
 
-    // 0 as the band's top edge crosses into the viewport, 1 once it is fully in.
+    // 0 as the band's top edge crosses into the viewport, 1 at the last scrollable
+    // pixel. Measured rather than assumed from the band's height: a band shorter
+    // than the screen still has all the page's remaining scroll in front of it.
     // Nothing can freeze it, because there is no minimum stage height to clear.
     const reach = () => {
       if (still.matches) return 0;
-      const box = el.view.getBoundingClientRect();
-      return clamp((innerHeight - box.top) / box.height);
+      return clamp((innerHeight - el.view.getBoundingClientRect().top) / shot.travel);
     };
 
     const tick = (now: number) => {
@@ -124,18 +137,23 @@ export function Range({ className, label }: { className: string; label: string }
       cam.up = calmNow ? 1 : Math.min(1, cam.up + dt / 1.7);
       // A loose chase on purpose. The band is the last thing in the document, so a
       // flick to the bottom used to arrive with the flight already over: the camera
-      // now takes ~0.22s to catch up, which turns a jump into a swoop and keeps
-      // every frame between the two on screen, where the parallax actually is.
-      cam.u = calmNow || !moving ? cam.goal : cam.u + (cam.goal - cam.u) * (1 - Math.exp(-dt * 4.5));
-      // The flight is weighted towards the low end, because that is the part that
-      // reads as mountains: the ridges sliding past each other under a tilted sky.
-      // Near the top the camera is looking straight down and the picture becomes a
-      // map, however good the name looks in it. So the progress curve is raised to a
-      // power - 59% of the scroll now sits below 30 degrees of elevation, against 36%
-      // when the tilt was a plain smoothstep - and the window runs to 1 rather than
-      // 0.88, so the overhead reveal arrives with the bottom of the page instead of
-      // ~50px before it, leaving the whole band in use.
-      const e = Math.pow(step(0.1, 1, cam.u), 2);
+      // takes ~0.28s to catch up and lands 0.83s after a flick to the page bottom,
+      // which turns a jump into a swoop and keeps every frame between the two on
+      // screen, where the parallax actually is. Scrolling by hand at a brisk 700px/s
+      // the camera trails by ~0.4 of the flight, so the ridges keep sliding for a
+      // moment after you let go.
+      cam.u = calmNow || !moving ? cam.goal : cam.u + (cam.goal - cam.u) * (1 - Math.exp(-dt * 3.6));
+      // Three weighted legs, not one ramp, because the picture is not equally worth
+      // looking at everywhere along it. Below ~27 degrees the sun has left the top of
+      // the frame (the band is wide, so its vertical reach is short); above ~50 the
+      // camera is looking down and it reads as a map. So the flight spends a fifth of
+      // its scroll climbing out of the water, three quarters of it in the 27-50 degree
+      // window where the ridges slide under the sun - 360px of a 464px flight, against
+      // 67px when this was a single curve - and the last tenth rising to the overhead
+      // reveal. The sun itself stays in frame for 339px of scroll rather than 168px,
+      // and arrives when the band is 30% above the fold instead of 59%. All of it
+      // measured at a 900px-tall screen with a 46lvh band.
+      const e = 0.3 * step(0, 0.12, cam.u) + 0.28 * step(0.12, 0.85, cam.u) + 0.42 * step(0.85, 1, cam.u);
       const rise = 1 - Math.pow(1 - cam.up, 3);
       const sunR = clamp((shot.vw / shot.vh) * 0.05, 0.036, 0.078);
       const horizon = 0.2 + (shot.low * 0.54) / shot.H;
@@ -173,8 +191,10 @@ export function Range({ className, label }: { className: string; label: string }
       land = getLand();
       art = createTerrain(el.sky, land);
       art?.theme(currentTheme());
-      cam.u = cam.goal = reach();
+      // measured first: reach() reads shot.travel, which only exists once measure()
+      // has had a layout to work with
       measure();
+      cam.u = cam.goal = reach();
     });
 
     const box = new ResizeObserver(() => { measure(); onScroll(); });
