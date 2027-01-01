@@ -1,5 +1,26 @@
 import { INKS, type Theme } from "./ink";
 
+// Fallback for browsers without CanvasRenderingContext2D.roundRect.
+if (typeof CanvasRenderingContext2D !== "undefined" && !CanvasRenderingContext2D.prototype.roundRect) {
+  CanvasRenderingContext2D.prototype.roundRect = function (x: number, y: number, w: number, h: number, r: number | DOMPointInit | (number | DOMPointInit)[]) {
+    const radii = typeof r === "number" ? [r] : Array.isArray(r) ? r : [r];
+    const [tl, tr, br, bl] = [radii[0] ?? 0, radii[1] ?? radii[0] ?? 0, radii[2] ?? radii[0] ?? 0, radii[3] ?? radii[0] ?? 0] as number[];
+    const num = (v: number | DOMPointInit) => (typeof v === "number" ? v : v.x ?? 0);
+    const [a, b, c, d] = [num(tl), num(tr), num(br), num(bl)];
+    this.moveTo(x + a, y);
+    this.lineTo(x + w - b, y);
+    this.quadraticCurveTo(x + w, y, x + w, y + b);
+    this.lineTo(x + w, y + h - c);
+    this.quadraticCurveTo(x + w, y + h, x + w - c, y + h);
+    this.lineTo(x + d, y + h);
+    this.quadraticCurveTo(x, y + h, x, y + h - d);
+    this.lineTo(x, y + a);
+    this.quadraticCurveTo(x, y, x + a, y);
+    this.closePath();
+    return this;
+  };
+}
+
 type Ctx = CanvasRenderingContext2D;
 export type SceneName = "boat" | "balloon" | "radio" | "studio";
 export const SCENE_SIZE: [number, number] = [1200, 640];

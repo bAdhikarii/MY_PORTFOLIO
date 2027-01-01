@@ -64,7 +64,8 @@ export interface Land { data: Float32Array; w: number; d: number; off: number }
 export function raise(word: string): Land {
   const c = document.createElement("canvas");
   c.width = TW; c.height = TH;
-  const p = c.getContext("2d", { willReadFrequently: true })!;
+  const p = c.getContext("2d", { willReadFrequently: true });
+  if (!p) return { data: new Float32Array(TW * TH * 2), w: 0, d: 0, off: 0 };
   const font = (s: number) => `500 ${s}px Poppins, "Noto Sans Devanagari", sans-serif`;
   const unit = TW / LAND.w;
   p.font = font(200);
