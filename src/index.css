@@ -302,10 +302,10 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .closing .hair { margin-top: clamp(1.75rem, 2.6vw, 3rem); }
 .closing h2 { max-width: 12em; margin-inline: auto; font-size: clamp(1.55rem, 1.3rem + .9vw, 2.4rem); line-height: 1.12; text-wrap: balance; }
 .closing .actions { margin-top: clamp(1rem, 1.2vw, 1.4rem); }
-/* clip, not hidden: hidden would turn the footer into its own scroll container.
-   The range used to be in here and needed that avoided; nothing does now, but the
-   page already uses clip on body, so this keeps the rule rather than reintroducing
-   a scroll box for no reason. */
+.kites { width: 100%; height: clamp(170px, 20vw, 360px); margin-top: clamp(10px, 1.2vw, 20px); }
+/* clip, not hidden: hidden would make the footer a scroll container of its own.
+   The closing band no longer sticks, but clip keeps the page's own scroll box and
+   stops any ancestor from accidentally becoming one. */
 .foot { padding-top: 36px; overflow: clip; }
 .foot-top { display: flex; justify-content: space-between; gap: 28px; }
 .foot-about { max-width: 360px; }
@@ -318,17 +318,15 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .foot-links a { display: inline-flex; align-items: center; gap: 5px; }
 .foot-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink2); font-size: 13px; }
 /* ---- Closing range ----
-   The range takes the slot the kites vacated: the last block of the contact
-   section, full width, 20vw tall. It is not a screen and it is not pinned — the
-   flight is driven by how far the band has travelled up the viewport, so the band
-   can be any height and the camera still completes. The kites used the same idea
-   for their own climb: (innerHeight - top) / (height * 0.85). */
-.ridge { margin: clamp(10px, 1.2vw, 20px) 0 0; }
+   A band, not a screen. The flight that used to open the page now ends it, driven
+   by how far the band has travelled up the viewport rather than by pinned scroll
+   travel, so nothing here has to be taller than the screen: the band can be any
+   height and the camera still completes. */
+.ridge { margin: clamp(26px, 4vw, 60px) 0 clamp(22px, 3.5vw, 52px); }
 .ridge .range-view {
   position: relative;          /* not sticky: the band scrolls like anything else */
   min-height: 0;
-  /* the kites' slot, to the pixel: 20vw tall, clamped the same way they were */
-  height: clamp(170px, 20vw, 360px);
+  height: clamp(15rem, 46lvh, 33rem);
   padding-inline: 0;           /* edge to edge, like the hero stage */
 }
 /* The sky is the page colour and the water fades out of it, so the band has no
@@ -336,8 +334,8 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
    Without the fade, a band this short would cut the mountains off on a line that
    is drawn nowhere. */
 .ridge .land {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 91%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 9%, #000 91%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
 }
 
 /* ---- Small screens ---- */
@@ -386,6 +384,7 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 }
 @media (max-width: 680px) {
   .hero { height: calc(100lvh + 60px); }
+  .ridge .range-view { height: clamp(13rem, 40lvh, 22rem); }
   .hero-copy { padding-top: calc(60px + clamp(10px, 2.8vh, 30px)); }
   h1 { font-size: clamp(25px, 7.8vw, 48px); line-height: 1.18; }
   h1 > .tail { display: block; }

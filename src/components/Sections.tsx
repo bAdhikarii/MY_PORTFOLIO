@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
-import { calm, print } from "../art/ink";
+import { calm, currentTheme, press, print } from "../art/ink";
+import { drawKites } from "../art/kites";
 import { drawScene, SCENE_SIZE, scenePalette, type SceneName } from "../art/scenes";
 import { ABOUT, BRAND, CLOSING, CONTACT, HERO, JOURNEY, NOTEBOOK, NAV, NOTES, PROJECTS, SKILLS, SOCIALS } from "../content";
 import { ThemePills, useTheme } from "../theme";
@@ -166,6 +167,57 @@ export function Notebook() {
 
 
 export function Closing() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const c = canvas.getContext("2d", { willReadFrequently: true });
+    if (!c) return;
+    let frame = 0, last = 0, up = 0, t = 20, gust = 0, seen = false, y = scrollY;
+    const wake = () => { if (!frame && seen) frame = requestAnimationFrame(fly); };
+    const draw = () => {
+      const cw = canvas.clientWidth, ch = canvas.clientHeight;
+      if (!cw || !ch) return;
+      const cell = Math.max(1, Math.round(Math.sqrt((cw * ch) / 9e5)));
+      const w = Math.round(cw / cell), h = Math.round(ch / cell);
+      if (canvas.width !== w) canvas.width = w;
+      if (canvas.height !== h) canvas.height = h;
+      c.clearRect(0, 0, w, h);
+      const theme = currentTheme();
+      drawKites(c, w, h, cw, theme, t, up, gust);
+      press(c, scenePalette(theme));
+    };
+    const fly = (now: number) => {
+      frame = 0;
+      if (!seen || document.hidden) return;
+      if (now - last < 50) return wake();
+      const dt = last ? Math.min(0.1, (now - last) / 1000) : 0;
+      last = now;
+      const b = canvas.getBoundingClientRect();
+      // They climb as you reach them, then hang in a light wind.
+      const to = Math.max(0, Math.min(1, (innerHeight - b.top) / (b.height * 0.85)));
+      up = calm() ? 1 : Math.max(up, up + (to - up) * (1 - Math.exp(-dt * 3)));
+      t = calm() ? 21 : t + dt;
+      draw();
+      gust *= 0.95;
+      if (!calm()) wake();
+    };
+    const onScroll = () => { gust = Math.min(1, gust + Math.abs(scrollY - y) / 900); y = scrollY; };
+    const eye = new IntersectionObserver(([e]) => { seen = e.isIntersecting; last = 0; wake(); });
+    eye.observe(canvas);
+    const box = new ResizeObserver(draw);
+    box.observe(canvas);
+    const paint = new MutationObserver(draw);
+    paint.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    addEventListener("scroll", onScroll, { passive: true });
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      cancelAnimationFrame(frame);
+      eye.disconnect(); box.disconnect(); paint.disconnect();
+      removeEventListener("scroll", onScroll);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
   return (
     <section className="closing" id="contact" aria-labelledby="contact-h">
       <div className="wrap">
@@ -179,11 +231,7 @@ export function Closing() {
         </div>
         <div className="hair" aria-hidden="true"><span>✳</span></div>
       </div>
-      <Range
-        drive="pass"
-        className="ridge"
-        label={`A mountain range on a lake. Seen from above, its ridges spell ${HERO.native}.`}
-      />
+      <canvas className="kites" ref={ref} aria-hidden="true" />
     </section>
   );
 }
@@ -212,6 +260,11 @@ export function Footer() {
           </span>
         </div>
       </div>
+      <Range
+        drive="pass"
+        className="ridge"
+        label={`A mountain range on a lake. Seen from above, its ridges spell ${HERO.native}.`}
+      />
     </footer>
   );
 }

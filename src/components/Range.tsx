@@ -82,13 +82,9 @@ export function Range({
       // its height on that budget and still have the field around the word fill the
       // frame; a wide, short band is nowhere near that ratio, so `free` takes a
       // straight proportion of its own height and keeps the name inside the picture
-      // instead of cropping it. 0.78 is set against the band's edge fade, which
-      // closes in at 9% and 91%: the word spans 11% to 89%, inside it. A band 20vw
-      // tall is far wider than the word's own box, so the width bound never binds
-      // here and this fraction alone decides how large the name reads. Raise it
-      // together with the fade, never past 0.82, or the mountains are cut off on a
-      // line that is drawn nowhere.
-      const free = vh * 0.78;
+      // instead of cropping it. 0.72 is chosen against the band's edge fade, which
+      // only starts closing in at 12% and 88%: the word spans 14% to 86%.
+      const free = vh * 0.72;
       const size = Math.min((vw * (vw < 700 ? 0.94 : 0.8)) / land.w, free / land.d);
       shot = {
         vw, vh, cell, W, H,
@@ -149,16 +145,29 @@ export function Range({
       cam.fresh = false;
       cam.t += dt;
       cam.up = calmNow ? 1 : Math.min(1, cam.up + dt / 1.7);
-      cam.u = calmNow || !moving ? cam.goal : cam.u + (cam.goal - cam.u) * (1 - Math.exp(-dt * 10));
-      const k = step(0.04, 0.88, cam.u);
-      const e = k * k * (3 - 2 * k);
+      // A loose chase on purpose. The band is the last thing in the document, so a
+      // flick to the bottom used to arrive with the flight already over: the camera
+      // now takes ~0.22s to catch up, which turns a jump into a swoop and keeps
+      // every frame between the two on screen, where the parallax actually is.
+      cam.u = calmNow || !moving ? cam.goal : cam.u + (cam.goal - cam.u) * (1 - Math.exp(-dt * 4.5));
+      // The flight is weighted towards the low end, because that is the part that
+      // reads as mountains: the ridges sliding past each other under a tilted sky.
+      // Near the top the camera is looking straight down and the picture becomes a
+      // map, however good the name looks in it. So the progress curve is raised to a
+      // power - 59% of the scroll now sits below 30 degrees of elevation, against 36%
+      // when the tilt was a plain smoothstep - and the window runs to 1 rather than
+      // 0.88, so the overhead reveal arrives with the bottom of the page instead of
+      // ~50px before it, leaving the whole band in use.
+      const e = Math.pow(step(0.1, 1, cam.u), 2);
       const rise = 1 - Math.pow(1 - cam.up, 3);
       const sunR = clamp((shot.vw / shot.vh) * 0.05, 0.036, 0.078);
       const horizon = 0.2 + (shot.low * 0.54) / shot.H;
       art.draw({
-        tilt: k,
+        // one curve now drives tilt, zoom and pan together, so the frame cannot
+        // drift out of step with the elevation the shader is rendering
+        tilt: e,
         time: calmNow ? 1.3 : cam.t,
-        rise: mix(0.72, 1, rise) * mix(0.7, 1, k),
+        rise: mix(0.72, 1, rise) * mix(0.7, 1, e),
         scale: shot.low * Math.pow(shot.high / shot.low, e),
         centre: mix(shot.shore, shot.mid, e) - (1 - rise) * shot.H * 0.08,
         sun: [Math.min(0.2, (shot.vw / shot.vh) * 0.13), Math.min(0.125, Math.max(0.05, 1 - shot.top - horizon - sunR * 2.4)) - (1 - rise) * 0.2],
