@@ -101,7 +101,7 @@ h2 { font-size: clamp(1.75rem, 1.5rem + .6vw, 2.5rem); font-weight: 300; line-he
 .scroll-cue { position: absolute; z-index: 2; left: 50%; bottom: 18px; translate: -50% 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 99px; background: color-mix(in srgb, var(--bg) 82%, transparent); color: var(--ink2); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; pointer-events: none; transition: opacity .3s var(--out); }
 .scroll-cue i { width: 1px; height: 20px; background: linear-gradient(var(--ink3), transparent); animation: cue 2.4s var(--out) infinite; }
 @keyframes cue { 0% { scale: 1 0; transform-origin: top; opacity: 0; } 40% { scale: 1 1; opacity: 1; } 100% { scale: 1 1; opacity: 0; } }
-.hero-copy { position: relative; z-index: 2; width: 82%; margin: auto; padding-top: calc(64px + clamp(14px, 5.4vh, 72px)); text-align: center; }
+.hero-copy { position: relative; z-index: 2; width: min(82%, calc(var(--content) - 2 * var(--gutter))); margin: auto; padding-top: calc(64px + clamp(14px, 5.4vh, 72px)); text-align: center; }
 h1 { font-size: clamp(32px, min(4.9vw, 9.4vh), 104px); font-weight: 300; line-height: 1.14; letter-spacing: -.037em; }
 h1 > .rise { display: inline-block; white-space: nowrap; }
 .hero-copy p { margin-top: .6em; font-size: clamp(16px, 1.32vw, 27px); line-height: 1.48; letter-spacing: -.012em; text-wrap: balance; }
@@ -115,6 +115,15 @@ h1 > .swap { position: relative; display: inline-grid; min-width: 2.95em; margin
 .pennant { position: absolute; top: calc(64px + clamp(12px, 1.6vw, 44px)); z-index: 2; width: min(8.8vw, 17vh, 192px); aspect-ratio: 132 / 480; pointer-events: none; }
 .pennant.left { left: 0; }
 .pennant.right { right: 0; scale: -1 1; transform-origin: 50% 50%; }
+/* On desktop the hero keeps the page's side margins: the flags come off the
+   bezel, and the copy is inset past them so nothing sits on top of a flag.
+   Clamped at 96px so the headline never wraps on a normal monitor, and scoped
+   to >900px because there the headline is already 58px+ in a narrow stage. */
+@media (min-width: 901px) {
+  .pennant.left { left: var(--gutter); }
+  .pennant.right { right: var(--gutter); }
+  .hero-copy { padding-inline: clamp(var(--gutter), calc(var(--gutter) * 1.5), 96px); }
+}
 .say { position: absolute; top: 0; left: 50%; z-index: 2; opacity: 0; transform: translate(-50%, 0); font-size: clamp(24px, min(3.6vw, 6.6vh), 72px); font-weight: 300; line-height: 1.1; letter-spacing: -.045em; white-space: nowrap; pointer-events: none; }
 @keyframes swap-a { 0%, 40%, 100% { opacity: 1; transform: none; } 46%, 90% { opacity: 0; transform: translateY(-.16em); } 91% { opacity: 0; transform: translateY(.16em); } }
 @keyframes swap-b { 0%, 40% { opacity: 0; transform: translateY(.16em); } 46%, 90% { opacity: 1; transform: none; } 96%, 100% { opacity: 0; transform: translateY(-.16em); } }
