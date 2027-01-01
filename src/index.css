@@ -302,9 +302,10 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .closing .hair { margin-top: clamp(1.75rem, 2.6vw, 3rem); }
 .closing h2 { max-width: 12em; margin-inline: auto; font-size: clamp(1.55rem, 1.3rem + .9vw, 2.4rem); line-height: 1.12; text-wrap: balance; }
 .closing .actions { margin-top: clamp(1rem, 1.2vw, 1.4rem); }
-/* clip, not hidden: hidden would make the footer a scroll container of its own.
-   The closing band no longer sticks, but clip keeps the page's own scroll box and
-   stops any ancestor from accidentally becoming one. */
+/* clip, not hidden: hidden would turn the footer into its own scroll container.
+   The range used to be in here and needed that avoided; nothing does now, but the
+   page already uses clip on body, so this keeps the rule rather than reintroducing
+   a scroll box for no reason. */
 .foot { padding-top: 36px; overflow: clip; }
 .foot-top { display: flex; justify-content: space-between; gap: 28px; }
 .foot-about { max-width: 360px; }
