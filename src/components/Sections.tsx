@@ -3,8 +3,9 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { calm, currentTheme, press, print } from "../art/ink";
 import { drawKites } from "../art/kites";
 import { drawScene, SCENE_SIZE, scenePalette, type SceneName } from "../art/scenes";
-import { ABOUT, BRAND, CLOSING, CONTACT, JOURNEY, NAV, PROJECTS, SKILLS, SOCIALS } from "../content";
+import { ABOUT, BRAND, CLOSING, CONTACT, HERO, JOURNEY, NAV, PROJECTS, SKILLS, SOCIALS } from "../content";
 import { ThemePills, useTheme } from "../theme";
+import { Range } from "./Range";
 import { Brand } from "./Header";
 
 /** Sections rise gently into view, once. */
@@ -191,42 +192,6 @@ export function Closing() {
  * each other and fade up as the block rises into view, which is the same move
  * the terrain used to cue between. role="img" so the pair is read as the name.
  */
-function Sign() {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const lines = Array.from(el.querySelectorAll("span")) as HTMLElement[];
-    const show = (p: number) => lines.forEach((l, i) => {
-      l.style.opacity = String(p);
-      l.style.transform = `translateY(${(1 - p) * 34 * (i ? 1 : -1)}px)`;
-    });
-    if (calm()) { show(1); return; }
-    let frame = 0;
-    const place = () => {
-      frame = 0;
-      const box = el.getBoundingClientRect();
-      const raw = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight * 0.72)));
-      show(raw * raw * (3 - 2 * raw)); // smoothstep, matching the hero's step()
-    };
-    const wake = () => { if (!frame) frame = requestAnimationFrame(place); };
-    place();
-    addEventListener("scroll", wake, { passive: true });
-    addEventListener("resize", wake);
-    return () => {
-      removeEventListener("scroll", wake);
-      removeEventListener("resize", wake);
-      cancelAnimationFrame(frame);
-    };
-  }, []);
-  return (
-    <div className="sign" ref={ref} role="img" aria-label={BRAND.full}>
-      <span>{BRAND.display}</span>
-      <span>{BRAND.surname}</span>
-    </div>
-  );
-}
-
 export function Footer() {
   return (
     <footer className="foot">
@@ -250,7 +215,11 @@ export function Footer() {
           </span>
         </div>
       </div>
-      <Sign />
+      <Range
+        pinned
+        className="ridge"
+        label={`A mountain range on a lake. Seen from above, its ridges spell ${HERO.native}.`}
+      />
     </footer>
   );
 }

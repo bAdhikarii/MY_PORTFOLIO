@@ -90,8 +90,11 @@ h2 { font-size: clamp(1.45rem, 1.28rem + .45vw, 2rem); font-weight: 300; line-he
 .seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
 
 /* ---- Hero ---- */
-.hero { height: 140lvh; margin-top: -64px; }
-.hero-view { position: sticky; top: 0; height: 100lvh; min-height: 300px; overflow: clip; contain: layout paint; }
+/* One screen, as it was before the flyover needed the extra 40lvh to travel in.
+   The +64px pairs with the negative margin: the sky still bleeds under the fixed
+   header, and the section's bottom still lands on the fold. */
+.hero { height: calc(100lvh + 64px); margin-top: -64px; }
+.range-view { position: sticky; top: 0; height: 100lvh; min-height: 300px; overflow: clip; contain: layout paint; }
 .land { position: absolute; top: 0; left: 0; max-width: none; opacity: 0; transition: opacity .45s; }
 .land[data-ready] { opacity: 1; }
 .hero-eyebrow { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 12px; color: var(--ink2); font-size: 12px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; }
@@ -121,10 +124,10 @@ h1 > .swap { position: relative; display: inline-grid; min-width: 2.95em; margin
   .pennant.left { left: var(--gutter); }
   .pennant.right { right: var(--gutter); }
   .hero-copy { padding-inline: clamp(var(--gutter), calc(var(--gutter) * 1.5), 128px); }
-  /* Read by Hero.measure() to inset the terrain canvas; padding is used because
+  /* Read by Range's measure() to inset the terrain canvas; padding is used because
      it cannot shift the absolutely-positioned layers inside, so only the
      mountains move and the sky still bleeds under the header. */
-  .hero-view { padding-inline: var(--gutter); }
+  .range-view { padding-inline: var(--gutter); }
   /* Same corner as .about-plate, so the range reads as a plate in the page
      rather than an image with gaps beside it. */
   .land { border-radius: 28px; }
@@ -300,7 +303,9 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .closing h2 { max-width: 12em; margin-inline: auto; font-size: clamp(1.55rem, 1.3rem + .9vw, 2.4rem); line-height: 1.12; text-wrap: balance; }
 .closing .actions { margin-top: clamp(1rem, 1.2vw, 1.4rem); }
 .kites { width: 100%; height: clamp(170px, 20vw, 360px); margin-top: clamp(10px, 1.2vw, 20px); }
-.foot { padding-top: 36px; overflow: hidden; }
+/* clip, not hidden: hidden would make the footer a scroll container of its
+   own, and a pinned stage inside it could never stick. Same clipping, no scroll box. */
+.foot { padding-top: 36px; overflow: clip; }
 .foot-top { display: flex; justify-content: space-between; gap: 28px; }
 .foot-about { max-width: 360px; }
 .foot-cols { display: grid; grid-template-columns: repeat(3, 112px); gap: 20px 36px; }
@@ -311,11 +316,12 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .foot-links { display: flex; gap: 22px; }
 .foot-links a { display: inline-flex; align-items: center; gap: 5px; }
 .foot-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink2); font-size: 13px; }
-/* ---- Sign-off: the hero's parallax lines, rehoused at the foot of the page ---- */
-.sign { display: grid; justify-items: center; width: calc(100% - var(--gutter)); max-width: var(--content); margin: 12px auto 0; padding-bottom: 8px; user-select: none; }
-.sign span { font-size: clamp(3rem, 11vw, 9rem); font-weight: 300; line-height: .92; letter-spacing: -.05em; text-transform: lowercase; will-change: transform, opacity; }
-/* the same flag gradient the hero paints its own name with, as a bookend */
-.sign span:first-child { background: var(--flag); background-clip: text; -webkit-background-clip: text; color: transparent; }
+/* ---- Closing range ----
+   The flight that used to open the page now ends it. 140lvh of stage around a
+   100lvh sticky view leaves 40lvh of travel, and the document runs out with the
+   band: reach() needs stage height - view height > 40px or the camera is frozen,
+   so this height is the flight itself, not a spacer. */
+.ridge { height: 140lvh; margin-top: clamp(20px, 3vw, 44px); }
 
 /* ---- Small screens ---- */
 @media (max-width: 900px) {
@@ -362,7 +368,10 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
   .foot-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
 }
 @media (max-width: 680px) {
-  .hero { height: 118lvh; }
+  .hero { height: calc(100lvh + 60px); }
+  /* 18lvh of travel: what the hero had at this width, so the closing flight is as
+     long on a phone as the opening one always was. */
+  .ridge { height: 118lvh; }
   .hero-copy { padding-top: calc(60px + clamp(10px, 2.8vh, 30px)); }
   h1 { font-size: clamp(25px, 7.8vw, 48px); line-height: 1.18; }
   h1 > .tail { display: block; }
@@ -399,6 +408,5 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .hero { height: 100lvh; }
   .swap > .native { opacity: 0; }
 }
