@@ -216,7 +216,7 @@ export function Footer() {
         </div>
       </div>
       <Range
-        pinned
+        drive="pass"
         className="ridge"
         label={`A mountain range on a lake. Seen from above, its ridges spell ${HERO.native}.`}
       />

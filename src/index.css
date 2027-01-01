@@ -303,8 +303,9 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .closing h2 { max-width: 12em; margin-inline: auto; font-size: clamp(1.55rem, 1.3rem + .9vw, 2.4rem); line-height: 1.12; text-wrap: balance; }
 .closing .actions { margin-top: clamp(1rem, 1.2vw, 1.4rem); }
 .kites { width: 100%; height: clamp(170px, 20vw, 360px); margin-top: clamp(10px, 1.2vw, 20px); }
-/* clip, not hidden: hidden would make the footer a scroll container of its
-   own, and a pinned stage inside it could never stick. Same clipping, no scroll box. */
+/* clip, not hidden: hidden would make the footer a scroll container of its own.
+   The closing band no longer sticks, but clip keeps the page's own scroll box and
+   stops any ancestor from accidentally becoming one. */
 .foot { padding-top: 36px; overflow: clip; }
 .foot-top { display: flex; justify-content: space-between; gap: 28px; }
 .foot-about { max-width: 360px; }
@@ -317,11 +318,25 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .foot-links a { display: inline-flex; align-items: center; gap: 5px; }
 .foot-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink2); font-size: 13px; }
 /* ---- Closing range ----
-   The flight that used to open the page now ends it. 140lvh of stage around a
-   100lvh sticky view leaves 40lvh of travel, and the document runs out with the
-   band: reach() needs stage height - view height > 40px or the camera is frozen,
-   so this height is the flight itself, not a spacer. */
-.ridge { height: 140lvh; margin-top: clamp(20px, 3vw, 44px); }
+   A band, not a screen. The flight that used to open the page now ends it, driven
+   by how far the band has travelled up the viewport rather than by pinned scroll
+   travel, so nothing here has to be taller than the screen: the band can be any
+   height and the camera still completes. */
+.ridge { margin: clamp(26px, 4vw, 60px) 0 clamp(22px, 3.5vw, 52px); }
+.ridge .range-view {
+  position: relative;          /* not sticky: the band scrolls like anything else */
+  min-height: 0;
+  height: clamp(15rem, 46lvh, 33rem);
+  padding-inline: 0;           /* edge to edge, like the hero stage */
+}
+/* The sky is the page colour and the water fades out of it, so the band has no
+   visible edges: the range rises out of the copy above it and sinks back down.
+   Without the fade, a band this short would cut the mountains off on a line that
+   is drawn nowhere. */
+.ridge .land {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
+}
 
 /* ---- Small screens ---- */
 @media (max-width: 900px) {
@@ -369,9 +384,7 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 }
 @media (max-width: 680px) {
   .hero { height: calc(100lvh + 60px); }
-  /* 18lvh of travel: what the hero had at this width, so the closing flight is as
-     long on a phone as the opening one always was. */
-  .ridge { height: 118lvh; }
+  .ridge .range-view { height: clamp(13rem, 40lvh, 22rem); }
   .hero-copy { padding-top: calc(60px + clamp(10px, 2.8vh, 30px)); }
   h1 { font-size: clamp(25px, 7.8vw, 48px); line-height: 1.18; }
   h1 > .tail { display: block; }

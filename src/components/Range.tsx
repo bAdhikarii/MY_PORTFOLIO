@@ -22,23 +22,24 @@ const getLand = () => (field ??= raise(HERO.native));
  * The WebGL range: a lake, ridges that slide past each other as the camera lifts,
  * and the word spelled by the skyline once you are high enough to read it.
  *
- * `pinned` decides whether the camera flies. A pinned stage is taller than the
- * screen, so its view sticks while the band scrolls past and the scroll position
- * drives the descent; an unpinned one is a single screen and the camera stays at
- * the horizon, where the water still stirs but nothing flies over.
+ * `drive` decides what the camera does.
+ * - `still` holds the horizon shot: the water stirs, nothing flies over.
+ * - `pass` flies the camera as the stage travels up the screen. It works at any
+ *   height, because the progress comes from the stage's own place in the viewport
+ *   rather than from pinned scroll travel. That is what lets the range be a band.
  *
  * Two instances mean two WebGL contexts. They never animate at the same time:
  * each one stops when its own view leaves the screen.
  */
 export function Range({
   className,
-  pinned = false,
+  drive = "still",
   id,
   label,
   children,
 }: {
   className: string;
-  pinned?: boolean;
+  drive?: "still" | "pass";
   id?: string;
   label: string;
   children?: ReactNode;
@@ -74,21 +75,30 @@ export function Range({
       const fine = Math.max(2, Math.round(Math.sqrt((vw * vh) / 3.6e5)));
       const cell = Math.min(fine + cam.coarse, Math.max(fine, vw < 700 ? 3 : 4)); // any larger and the lettering breaks up
       const W = Math.ceil(vw / cell), H = Math.ceil(vh / cell);
-      const gap = clamp(vh * 0.032, 8, 38);
-      const bar = 68;
-      // The range's scale and its landing height were both tuned against this
-      // figure, back when two parallax lines sat over the water. Nothing is there
-      // now, but the numbers are inherited rather than re-derived: the closing
-      // band frames the skyline exactly as the hero used to.
-      const line = clamp(Math.min(vw * 0.029, vh * 0.054), 20, 54) * 1.1;
-      const free = vh - bar - gap - 2 * (line + gap);
+      // The word is bounded two ways below, and the tighter one wins: 80% of the
+      // stage's width, or `free` pixels of its height. raise() fits the lettering
+      // into a box 10 x 5.2 world units, so those two bounds together set how much
+      // of the picture the name fills. A full screen could spend about two thirds of
+      // its height on that budget and still have the field around the word fill the
+      // frame; a wide, short band is nowhere near that ratio, so `free` takes a
+      // straight proportion of its own height and keeps the name inside the picture
+      // instead of cropping it. 0.72 is chosen against the band's edge fade, which
+      // only starts closing in at 12% and 88%: the word spans 14% to 86%.
+      const free = vh * 0.72;
       const size = Math.min((vw * (vw < 700 ? 0.94 : 0.8)) / land.w, free / land.d);
       shot = {
         vw, vh, cell, W, H,
         low: Math.max(W * 1.14, H * 1.2) / land.w,
         high: size / cell,
-        shore: H * (vh < 480 ? 0.12 : 0.2),
-        mid: H - (vh + bar) / 2 / cell,
+        // shore is where the view axis sits at eye level. The 480px test is for
+        // short *viewports*, which a band always is, so a band ignores it and holds
+        // the range clear of its own bottom edge instead of crowding it.
+        shore: H * (drive === "pass" ? 0.22 : vh < 480 ? 0.12 : 0.2),
+        // uCentre is the row, counted from the bottom, that the ground projects
+        // around: put the word at that row and it reads centred. The hero's stage
+        // sat under a fixed 68px header, so its centre was (vh - 68) / 2. Nothing
+        // lies over the band, so its word belongs dead centre.
+        mid: H - vh / 2 / cell,
         top: copy ? (copy.offsetTop + copy.offsetHeight) / vh : 0,
         // The shader only silences water inside this band, so a zero band
         // suppresses nothing. Nothing has to stay calm: no text sits on the lake.
@@ -105,11 +115,13 @@ export function Range({
       wake();
     };
 
-    // Unpinned, there is no flight: the camera holds the horizon shot forever.
+    // No pinned travel to divide by, so the camera reads the band's place on
+    // screen instead: 0 as its top edge crosses into the viewport, 1 once it is
+    // fully in. Nothing can freeze it, because there is no minimum height to clear.
     const reach = () => {
-      if (!pinned) return 0;
-      const long = el.stage.offsetHeight - el.view.offsetHeight;
-      return long > 40 && !still.matches ? clamp((scrollY - el.stage.offsetTop) / long) : 0;
+      if (drive !== "pass" || still.matches) return 0;
+      const box = el.view.getBoundingClientRect();
+      return clamp((innerHeight - box.top) / box.height);
     };
 
     const tick = (now: number) => {
@@ -188,7 +200,7 @@ export function Range({
     eye.observe(el.view);
     const paint = new MutationObserver(() => { art?.theme(currentTheme()); cam.fresh = true; wake(); });
     paint.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    if (pinned) addEventListener("scroll", onScroll, { passive: true });
+    if (drive === "pass") addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", wake);
     still.addEventListener("change", onCalm);
     return () => {
@@ -200,7 +212,7 @@ export function Range({
       still.removeEventListener("change", onCalm);
       art?.dispose();
     };
-  }, [pinned]);
+  }, [drive]);
 
   return (
     <section className={className} ref={stage} id={id}>
