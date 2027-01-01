@@ -1,135 +1,20 @@
 <!doctype html>
-<!--
-  Copyright (c) 2026 Gaurav Kumar Yadav. All Rights Reserved.
-  Unauthorized copying, modification, or distribution of this source code,
-  via any medium, is strictly prohibited. See LICENSE for details.
-  Portfolio : https://ggauravky.vercel.app
-  Repository: https://github.com/ggauravky/Dev-Portfolio
--->
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-
-    <!-- The Home portrait preload is added by the route script below, on "/" only (D-056). -->
-
-    <!-- Sitemap & LLMs discovery links -->
-    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
-    <link rel="alternate" type="application/rss+xml" title="Engineering notes by Gaurav Kumar Yadav" href="/rss.xml" />
-    <link rel="describedby" type="text/plain" href="/llms.txt" title="Index of this site for AI tools" />
-
-    <meta
-      name="google-site-verification"
-      content="rgn73htOt7Pcg5LkNWsHWO8uMvfAuNqd3qxkvP-OiEY"
-    />
-
-    <!-- seo-head -->
-    <meta name="author" content="Gaurav Kumar Yadav" />
-    <meta name="copyright" content="Gaurav Kumar Yadav" />
-    <!--
-      ORIGIN FINGERPRINT - do not remove.
-      This token uniquely identifies this portfolio as the original work of
-      Gaurav Kumar Yadav. Searching for this token finds unauthorized clones.
-      Search: "ggauravky-4f9e-orig-portfolio-2026"
-    -->
-    <meta name="origin-token" content="ggauravky-4f9e-orig-portfolio-2026" />
-    <meta name="application-name" content="Gaurav Kumar Yadav" />
-    <meta name="apple-mobile-web-app-title" content="Gaurav Kumar Yadav" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="format-detection" content="telephone=no" />
-    <meta name="referrer" content="no-referrer-when-downgrade" />
-
-
-    <!-- Favicons: the owner's portrait (scripts/generate-favicons.mjs). Google Search
-         wants a square icon, ideally larger than 48x48, on the home page. The arch
-         (favicon.svg) stays in the site design but is not linked as an icon. -->
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
-    <link rel="icon" type="image/png" sizes="96x96" href="/favicon-96.png" />
-    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
-    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
-    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-    <link rel="manifest" href="/manifest.json" />
-
-    <meta name="theme-color" content="#0C0C0C" />
-    <meta name="msapplication-TileColor" content="#0C0C0C" />
-    <meta name="msapplication-config" content="/browserconfig.xml" />
-
-    <link rel="preload" href="/fonts/newsreader-var.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/inter-var.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="dns-prefetch" href="https://dev-portfolio-ojfs.onrender.com" />
-
-    <!-- JSON-LD Structured Data - Person + WebSite schema for agents and search engines -->
-    <!-- Home shell: the top of Home is painted from this HTML before the app's JS
-         runs, so mobile FCP/LCP don't wait for the bundles. It shows only on "/";
-         React replaces it on mount. scripts/home-shell.js writes it from the real component.
-         The same script sets html.intro, so the opening sequence plays on every load (D-146, D-147),
-         and html.blog-q on a filtered /blog URL, whose static route shell then hides its
-         unfiltered archive (D-182: each built route carries its own shell as plain HTML). -->
-    <script>(function(d,l){d.classList.toggle('route-home',l.pathname==='/');d.classList.toggle('blog-q',/^\/blog\/?$/.test(l.pathname)&&/[?&](category|q)=/.test(l.search));d.classList.add('intro');var t;try{t=localStorage.getItem('theme')}catch(e){}var k=t==='dark'||(t!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);d.classList.toggle('dark',k);if(!k)d.querySelector('meta[name="theme-color"]').content='#FBFAF9'})(document.documentElement,location)</script>
-    <!-- html.dark: the dark theme. The same rule lives in src/lib/theme.ts. -->
-    <style>body{background-color:#FBFAF9;color:#404040}.dark body{background-color:#0C0C0C;color:#D4D4D4}</style>
-    <style>#home-shell{display:none}.route-home #home-shell{display:block;padding-top:var(--chrome-h)}.blog-q #route-shell #archive{display:none}</style>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Bikram Adhikari — Co-Founder & CEO at Consica Labs. Software developer and AI & robotics educator from Shivasatakshi, Jhapa, Nepal." />
+    <title>Bikram Adhikari — Co-Founder & CEO, Consica Labs</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("consica-theme");
+        document.documentElement.dataset.theme =
+          saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      } catch {}
+    </script>
   </head>
   <body>
-    <!-- Fallback for crawlers/bots that don't execute JavaScript -->
-    <noscript>
-      <p>
-        Gaurav Kumar Yadav (ggauravky) is an AI/ML and Full Stack Developer from Lucknow,
-        Uttar Pradesh, India, and a BCA student at BBD University (BBDU). He works with
-        Python, React, Node.js and the MERN stack.
-      </p>
-      <p>
-        Gaurav has built 26+ projects including SmartMess (a hostel mess management system),
-        InsightAudio (an autonomous AI meeting assistant), Kanoon-Mate (an AI legal help platform),
-        AIReel Studio, FocusGuard, TrueCert, and
-        ShopEase (an e-commerce platform with checkout integration).
-      </p>
-      <p>
-        He has completed hackathons at Build With Swytchcode (Paytm Office, Noida), Nerds Hack Days
-        (Lucknow), and is an accepted contributor in ECSoC 2026. He interned at Samarth 2.0 and
-        attended Android Nova 2.0 (Cyber Intelligence Community Lucknow).
-      </p>
-      <p>
-        Services offered: Frontend Development, Backend Development, Full Stack Development,
-        and AI &amp; Data Science Guidance.
-      </p>
-      <p>Experience: full-stack developer intern at Ashoksoft Technologies (August to November 2026, remote, completed). Open to internships, roles and freelance work.</p>
-      <p>Engineering Notes:</p>
-      <ul>
-        <li><a href="https://ggauravky.vercel.app/blog/uber-system-design">Uber System Design: How Ride-Sharing Apps Like Uber and Lyft Work at Scale</a></li>
-        <li><a href="https://ggauravky.vercel.app/blog/what-is-mcp">What is MCP? A Simple Guide to the Model Context Protocol</a></li>
-        <li><a href="https://ggauravky.vercel.app/blog/irctc-tatkal-system-design">IRCTC Tatkal: Designing for 10 AM, When the Whole Country Clicks at Once</a></li>
-      </ul>
-      <ul>
-        <li><a href="https://ggauravky.vercel.app/projects">Projects</a></li>
-        <li><a href="https://ggauravky.vercel.app/about">About</a></li>
-        <li><a href="https://ggauravky.vercel.app/#skills">Skills</a></li>
-        <li><a href="https://ggauravky.vercel.app/journey">Journey</a></li>
-        <li><a href="https://ggauravky.vercel.app/blog">Engineering Notes</a></li>
-        <li><a href="mailto:gaurav.ky.work@gmail.com">Email: gaurav.ky.work@gmail.com</a></li>
-        <li><a href="https://ggauravky.vercel.app/services">Services</a></li>
-        <li><a href="https://github.com/ggauravky">GitHub: github.com/ggauravky</a></li>
-        <li><a href="https://www.linkedin.com/in/gauravky/">LinkedIn</a></li>
-        <li><a href="https://x.com/xgauravky">X</a></li>
-        <li><a href="https://ggauravky.vercel.app/llms.txt">LLM Knowledge Base</a></li>
-        <li><a href="https://ggauravky.vercel.app/openapi.json">API Specification (OpenAPI)</a></li>
-      </ul>
-      <ul>
-        <li><a href="https://ggauravky.vercel.app/updates">Updates</a></li>
-        <li><a href="https://ggauravky.vercel.app/support">Support</a></li>
-        <li><a href="https://ggauravky.vercel.app/privacy">Privacy Policy</a></li>
-        <li><a href="https://ggauravky.vercel.app/terms">Terms of Service</a></li>
-        <li><a href="https://ggauravky.vercel.app/refund">Refund Policy</a></li>
-      </ul>
-      <p>Please enable JavaScript for the full interactive portfolio experience.</p>
-    </noscript>
-    <div id="root"><div id="home-shell"><main class="home"><!-- home-shell --></main></div><!-- header-shell --></div>
-    <script type="module" src="/src/main.jsx"></script>
-      <!-- route-shells -->
-    <!-- page-arrival -->
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
