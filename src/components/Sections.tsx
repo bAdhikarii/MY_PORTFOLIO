@@ -1,12 +1,12 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { calm, currentTheme, press, print } from "../art/ink";
 import { drawKites } from "../art/kites";
 import { drawScene, SCENE_SIZE, scenePalette, type SceneName } from "../art/scenes";
-import { ABOUT, BRAND, CLOSING, CONTACT, HERO, JOURNEY, NAV, PROJECTS, SKILLS, SOCIALS } from "../content";
+import { ABOUT, BRAND, CLOSING, CONTACT, HERO, JOURNEY, NOTEBOOK, NAV, NOTES, PROJECTS, SKILLS, SOCIALS } from "../content";
 import { ThemePills, useTheme } from "../theme";
 import { Range } from "./Range";
-import { Brand } from "./Header";
+import { Brand, GhStat, Mark } from "./Header";
 
 /** Sections rise gently into view, once. */
 function useReveal() {
@@ -75,7 +75,7 @@ export function Stack() {
   const ref = useReveal();
   return (
     <section className="wrap stack" id="stack" ref={ref} aria-labelledby="stack-h">
-      <SectionBar eyebrow="03 / Stack" title="What I build with" id="stack-h" aside={<span className="aside-note">Self-taught, and in production</span>} />
+      <SectionBar eyebrow="04 / Stack" title="What I build with" id="stack-h" aside={<span className="aside-note">Self-taught, and in production</span>} />
       <div className="skill-groups">
         {SKILLS.map((g, i) => (
           <div className="skill-group" key={g.title} data-ink={g.ink}>
@@ -117,6 +117,54 @@ export function Journey() {
     </section>
   );
 }
+/**
+ * The notebook. His site hangs a short engineering note off each project; here
+ * the notes are cut from the project cards already in content.ts, so a note
+ * cannot claim anything the card does not. Each one opens in place, the way the
+ * timeline rows do, and `write` in content.ts replaces the body with prose you
+ * actually sat down and wrote.
+ */
+export function Notebook() {
+  const ref = useReveal();
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <section className="wrap notebook" id="notebook" ref={ref} aria-labelledby="notebook-h">
+      <SectionBar eyebrow={NOTEBOOK.eyebrow} title={NOTEBOOK.title} id="notebook-h" aside={<span className="aside-note">{NOTEBOOK.aside}</span>} />
+      <div className="note-list">
+        {NOTES.map((n, i) => {
+          const shown = open === n.slug;
+          return (
+            <article className="note" key={n.slug} data-ink={n.ink} data-open={shown || undefined}>
+              <div className="note-top">
+                <span className="note-index">{String(i + 1).padStart(2, "0")}</span>
+                <a className="note-project" href={`#${n.slug}`}>{n.project.split(" — ")[0]}</a>
+                <span className="note-tags">{n.tags.join(" / ")}</span>
+              </div>
+              <h3 className="note-ask">
+                <button type="button" aria-expanded={shown} aria-controls={`note-${n.slug}`} onClick={() => setOpen(shown ? null : n.slug)}>
+                  {n.ask}
+                  <i aria-hidden="true" />
+                </button>
+              </h3>
+              <p className="note-dek">{n.dek}</p>
+              <div className="note-body" id={`note-${n.slug}`} inert={!shown || undefined}>
+                <div>
+                  {(n.write.length ? n.write : n.body).map((para) => <p key={para}>{para}</p>)}
+                  {n.url && (
+                    <a className="note-link" href={n.url} target="_blank" rel="noopener noreferrer">
+                      {n.project.split(" — ")[0]} is live <ArrowUpRight size={13} strokeWidth={1.8} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 
 export function Closing() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -175,9 +223,10 @@ export function Closing() {
       <div className="wrap">
         <span className="eyebrow">{CLOSING.eyebrow}</span>
         <h2 id="contact-h">{CLOSING.title}</h2>
+        <p className="closing-hook">{CLOSING.hook}</p>
         <p className="closing-sub">{CLOSING.sub}</p>
         <div className="actions">
-          <a className="action primary" href={CLOSING.primary.href}>{CLOSING.primary.label}</a>
+          <a className="action primary" href={CLOSING.primary.href}><Mark size={18} />{CLOSING.primary.label}</a>
           <a className="action" href={CLOSING.secondary.href} target="_blank" rel="noopener noreferrer">{CLOSING.secondary.label} <ArrowUpRight size={15} strokeWidth={1.8} /></a>
         </div>
         <div className="hair" aria-hidden="true"><span>✳</span></div>
@@ -187,11 +236,6 @@ export function Closing() {
   );
 }
 
-/**
- * The sign-off: the hero's two parallax lines, rehoused here. They slide toward
- * each other and fade up as the block rises into view, which is the same move
- * the terrain used to cue between. role="img" so the pair is read as the name.
- */
 export function Footer() {
   return (
     <footer className="foot">
@@ -200,6 +244,7 @@ export function Footer() {
           <div className="foot-about">
             <Brand words={false} />
             <ThemePills />
+            <GhStat className="gh-foot" />
           </div>
           <div className="foot-cols">
             <div><span>Selected work</span>{PROJECTS.slice(0, 4).map((p) => <a key={p.slug} href={`#${p.slug}`}>{p.name.split(" — ")[0].split(" & ")[0]}</a>)}</div>

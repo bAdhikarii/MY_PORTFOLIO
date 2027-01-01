@@ -1,16 +1,45 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Menu, Moon, Search, Sun, X } from "lucide-react";
-import { BRAND, NAV, SEARCH } from "../content";
+import { BRAND, CONTACT, GITHUB, NAV, SEARCH } from "../content";
 import { ThemePills, useTheme } from "../theme";
 
-/** `words={false}` renders the mark alone — used in the footer, where the name
- *  already appears as the sign-off, so it should not be repeated as a lockup. */
+/** The mark on its own, so it can sit inside a button the way a face would. */
+export function Mark({ size = 20 }: { size?: number }) {
+  return (
+    <svg className="mark" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
+      <path fill="currentColor" fillRule="evenodd" d="M16 1a15 15 0 1 0 0 30h15V16A15 15 0 0 0 16 1Zm0 6.5 2.1 6.4 6.4 2.1-6.4 2.1-2.1 6.4-2.1-6.4L7.500 16l6.400-2.100Z" />
+    </svg>
+  );
+}
+
+/**
+ * GitHub's own count, as a number you can hover. It is a snapshot baked into a
+ * static build — see GITHUB in content.ts for the day it was read — so the label
+ * names the year it covers rather than pretending to be live.
+ */
+export function GhStat({ className }: { className?: string }) {
+  const n = GITHUB.contributions.toLocaleString("en-US");
+  return (
+    <a
+      className={`gh ${className ?? ""}`.trim()}
+      href={CONTACT.github}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`${n} contributions on GitHub in ${GITHUB.year} — ${GITHUB.commits} commits, ${GITHUB.pullRequests} pull requests. Counted from the public graph on ${GITHUB.asOf}.`}
+      aria-label={`GitHub: ${n} contributions in ${GITHUB.year}`}
+    >
+      <Mark size={16} />
+      <b>{n}</b>
+      <span>contributions · {GITHUB.year}</span>
+    </a>
+  );
+}
+
+/** `words={false}` renders the mark alone, for places the name is already written. */
 export function Brand({ words = true }: { words?: boolean }) {
   return (
     <a href="#top" className="brand" aria-label={words ? `${BRAND.full} — ${BRAND.role}, back to top` : `${BRAND.full}, back to top`}>
-      <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-        <path fill="currentColor" fillRule="evenodd" d="M16 1a15 15 0 1 0 0 30h15V16A15 15 0 0 0 16 1Zm0 6.5 2.1 6.4 6.4 2.1-6.4 2.1-2.1 6.4-2.1-6.4L7.500 16l6.400-2.100Z" />
-      </svg>
+      <Mark size={28} />
       {words && <span className="brand-name">{BRAND.name}</span>}
       {words && <span className="brand-suffix">{BRAND.surname}</span>}
     </a>
@@ -102,6 +131,7 @@ export function Header() {
           {NAV.map((n) => <a key={n.href} href={n.href} aria-current={active === n.href ? "page" : undefined}>{n.label}</a>)}
         </div>
         <div className="nav-tools">
+          <GhStat className="gh-top" />
           <div
             className="search"
             data-open={searching || undefined}

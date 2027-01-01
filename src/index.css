@@ -423,3 +423,52 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .swap > .native { opacity: 0; }
 }
+
+/* ---- Notebook ----
+   His notebook hangs a short write-up off each project. Same idea, our parts:
+   the rows are the timeline's rows (hairline rules, light display type) and the
+   tags are the card tags, set inline instead of as chips so a line of them reads
+   as a stack, not as a row of buttons. */
+.note-list { border-top: 1px solid var(--line); }
+.note { padding: clamp(14px, 1.5vw, 22px) 0 clamp(16px, 1.7vw, 24px); border-bottom: 1px solid var(--line); }
+.note-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.note-index { color: var(--ink3); font-size: 12px; font-weight: 500; letter-spacing: .1em; font-variant-numeric: tabular-nums; }
+.note-project { color: var(--ink2); font-size: 13px; font-weight: 500; letter-spacing: .02em; transition: color .25s; }
+.note-project:hover { color: var(--accent); }
+.note-tags { margin-left: auto; color: var(--ink3); font-size: 12px; letter-spacing: .03em; }
+.note-ask { margin: 8px 0 0; font-size: clamp(1.25rem, 1.1rem + .5vw, 1.75rem); font-weight: 300; line-height: 1.25; letter-spacing: -.03em; text-wrap: balance; }
+.note-ask button { display: flex; align-items: flex-start; gap: 14px; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: color .25s; }
+.note-ask button:hover { color: var(--accent); }
+.note-ask i { flex: none; margin-top: .5em; width: 8px; height: 8px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: 45deg; opacity: .45; transition: rotate .45s var(--out), opacity .3s; }
+.note[data-open] .note-ask i { rotate: 225deg; opacity: 1; }
+.note-dek { max-width: 68ch; margin: 8px 0 0; color: var(--ink2); font-size: clamp(15px, 1.02vw, 17px); line-height: 1.55; text-wrap: pretty; }
+/* 0fr -> 1fr opens the row without measuring the prose, so the note stays in the
+   DOM for search and for a resize while open. */
+.note-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .55s var(--out); }
+.note[data-open] .note-body { grid-template-rows: 1fr; }
+.note-body > div { overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding-top: 0; transition: padding-top .55s var(--out); }
+.note[data-open] .note-body > div { padding-top: 14px; }
+.note-body p { max-width: 68ch; margin: 0; color: var(--ink2); font-size: 15.5px; line-height: 1.65; text-wrap: pretty; }
+.note-body p:first-child { color: var(--ink); }
+.note-link { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 14px; font-weight: 500; }
+@media (max-width: 680px) {
+  .note-tags { margin-left: 0; width: 100%; }
+  .note-ask { font-size: clamp(1.15rem, 4.6vw, 1.5rem); }
+}
+
+/* ---- GitHub count ----
+   A snapshot, labelled as one: this page builds to a single static file, so the
+   number is dated in content.ts rather than fetched. */
+.gh { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 9px; border: 1px solid var(--line); border-radius: 99px; color: var(--ink3); font-size: 11.5px; letter-spacing: .02em; white-space: nowrap; transition: border-color .25s, color .25s; }
+.gh b { color: var(--ink); font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.gh:hover { border-color: var(--accent); color: var(--accent); }
+.gh:hover b { color: var(--accent); }
+.gh .mark { opacity: .8; }
+.gh-foot { display: none; align-self: flex-start; margin-top: 14px; }
+@media (max-width: 900px) {
+  .gh-top { display: none; }
+  .gh-foot { display: inline-flex; }
+}
+
+.closing-hook { max-width: 30ch; margin: 10px 0 0; color: var(--ink2); font-size: clamp(15px, 1.1vw, 19px); line-height: 1.5; text-wrap: balance; }
+.action .mark { flex: none; margin-left: -2px; }
