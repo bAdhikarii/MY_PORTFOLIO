@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import { currentTheme } from "../art/ink";
 import { createTerrain, raise, type Land } from "../art/terrain";
 import { HERO } from "../content";
@@ -11,9 +11,10 @@ const step = (a: number, b: number, v: number) => {
 };
 
 /**
- * raise() paints the word into a 2D canvas and reads back a height field. Both
- * ranges need the same one, and nothing writes to `data` afterwards — the terrain
- * only uploads it as a texture — so it is raised once and shared.
+ * raise() paints the word into a 2D canvas and reads back a height field. It is
+ * built once and kept, because it is expensive (a font render plus two distance
+ * transforms over the whole grid) and nothing writes to `data` afterwards — the
+ * terrain only uploads it as a texture.
  */
 let field: Land | null = null;
 const getLand = () => (field ??= raise(HERO.native));
@@ -22,49 +23,28 @@ const getLand = () => (field ??= raise(HERO.native));
  * The WebGL range: a lake, ridges that slide past each other as the camera lifts,
  * and the word spelled by the skyline once you are high enough to read it.
  *
- * `drive` decides what the camera does.
- * - `still` holds the horizon shot: the water stirs, nothing flies over.
- * - `pass` flies the camera as the stage travels up the screen. It works at any
- *   height, because the progress comes from the stage's own place in the viewport
- *   rather than from pinned scroll travel. That is what lets the range be a band.
- *
- * Two instances mean two WebGL contexts. They never animate at the same time:
- * each one stops when its own view leaves the screen.
+ * The camera is driven by how far the stage has travelled up the viewport, not by
+ * pinned scroll travel, so the stage works at any height — which is what lets the
+ * range be a band at the foot of the page instead of a screen of its own.
  */
-export function Range({
-  className,
-  drive = "still",
-  id,
-  label,
-  children,
-}: {
-  className: string;
-  drive?: "still" | "pass";
-  id?: string;
-  label: string;
-  children?: ReactNode;
-}) {
+export function Range({ className, label }: { className: string; label: string }) {
   const stage = useRef<HTMLElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const sky = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const el = { stage: stage.current!, view: view.current!, sky: sky.current! };
-    // Any copy is markup the caller owns. It is only read here, to keep the sun
-    // clear of it; a band with nothing over it has no such constraint.
-    const copy = el.view.querySelector<HTMLElement>(".hero-copy");
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     const cam = { u: 0, goal: 0, up: 0, t: 0, last: 0, frame: 0, seen: false, arrived: false, fresh: true, coarse: 0, slow: 0, cost: 0 };
     let land: Land | null = null;
     let art: ReturnType<typeof createTerrain> = null;
     let gone = false;
-    let shot = { vw: 0, vh: 0, cell: 2, W: 0, H: 0, low: 1, high: 1, shore: 0, mid: 0, top: 0, quiet: [0, 0, 0, 0] as [number, number, number, number] };
+    let shot = { vw: 0, vh: 0, cell: 2, W: 0, H: 0, low: 1, high: 1, shore: 0, mid: 0, quiet: [0, 0, 0, 0] as [number, number, number, number] };
 
     // Everything is placed from what is on screen. The range is a canvas, not a
     // CSS box: .land is absolutely positioned and sized below in inline px, which
-    // beats any stylesheet width. So the page gutter has to be read here and paid
-    // for, or the mountains keep running to the bezel however the sections around
-    // them are margined.
+    // beats any stylesheet width — so any inset has to be read here and paid for,
+    // rather than set from the stylesheet.
     const measure = () => {
       if (!land) return;
       const pad = getComputedStyle(el.view);
@@ -90,16 +70,14 @@ export function Range({
         vw, vh, cell, W, H,
         low: Math.max(W * 1.14, H * 1.2) / land.w,
         high: size / cell,
-        // shore is where the view axis sits at eye level. The 480px test is for
-        // short *viewports*, which a band always is, so a band ignores it and holds
-        // the range clear of its own bottom edge instead of crowding it.
-        shore: H * (drive === "pass" ? 0.22 : vh < 480 ? 0.12 : 0.2),
+        // shore is where the view axis sits at eye level, i.e. how much sky the
+        // opening frame gets before the camera starts climbing.
+        shore: H * 0.22,
         // uCentre is the row, counted from the bottom, that the ground projects
         // around: put the word at that row and it reads centred. The hero's stage
         // sat under a fixed 68px header, so its centre was (vh - 68) / 2. Nothing
         // lies over the band, so its word belongs dead centre.
         mid: H - vh / 2 / cell,
-        top: copy ? (copy.offsetTop + copy.offsetHeight) / vh : 0,
         // The shader only silences water inside this band, so a zero band
         // suppresses nothing. Nothing has to stay calm: no text sits on the lake.
         quiet: [0, 0, 0, 0],
@@ -115,11 +93,10 @@ export function Range({
       wake();
     };
 
-    // No pinned travel to divide by, so the camera reads the band's place on
-    // screen instead: 0 as its top edge crosses into the viewport, 1 once it is
-    // fully in. Nothing can freeze it, because there is no minimum height to clear.
+    // 0 as the band's top edge crosses into the viewport, 1 once it is fully in.
+    // Nothing can freeze it, because there is no minimum stage height to clear.
     const reach = () => {
-      if (drive !== "pass" || still.matches) return 0;
+      if (still.matches) return 0;
       const box = el.view.getBoundingClientRect();
       return clamp((innerHeight - box.top) / box.height);
     };
@@ -170,7 +147,9 @@ export function Range({
         rise: mix(0.72, 1, rise) * mix(0.7, 1, e),
         scale: shot.low * Math.pow(shot.high / shot.low, e),
         centre: mix(shot.shore, shot.mid, e) - (1 - rise) * shot.H * 0.08,
-        sun: [Math.min(0.2, (shot.vw / shot.vh) * 0.13), Math.min(0.125, Math.max(0.05, 1 - shot.top - horizon - sunR * 2.4)) - (1 - rise) * 0.2],
+        // the sun rides just under the top of the sky band; nothing is drawn over
+        // the stage any more, so this no longer has a headline to dodge
+        sun: [Math.min(0.2, (shot.vw / shot.vh) * 0.13), Math.min(0.125, Math.max(0.05, 1 - horizon - sunR * 2.4)) - (1 - rise) * 0.2],
         sunR,
         quiet: shot.quiet,
       });
@@ -213,7 +192,7 @@ export function Range({
     eye.observe(el.view);
     const paint = new MutationObserver(() => { art?.theme(currentTheme()); cam.fresh = true; wake(); });
     paint.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    if (drive === "pass") addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("scroll", onScroll, { passive: true });
     document.addEventListener("visibilitychange", wake);
     still.addEventListener("change", onCalm);
     return () => {
@@ -225,13 +204,12 @@ export function Range({
       still.removeEventListener("change", onCalm);
       art?.dispose();
     };
-  }, [drive]);
+  }, []);
 
   return (
-    <section className={className} ref={stage} id={id}>
+    <section className={className} ref={stage}>
       <div className="range-view" ref={view}>
         <canvas className="land" ref={sky} role="img" aria-label={label} />
-        {children}
       </div>
     </section>
   );
