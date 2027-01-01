@@ -83,12 +83,9 @@ export function Hero() {
   const view = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const copy = useRef<HTMLDivElement>(null);
-  const one = useRef<HTMLSpanElement>(null);
-  const two = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const el = { hero: hero.current!, view: view.current!, sky: canvas.current!, copy: copy.current! };
-    const says = [one.current!, two.current!];
     const cue = el.view.querySelector<HTMLElement>(".scroll-cue");
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     const cam = { u: 0, goal: 0, up: 0, t: 0, last: 0, frame: 0, seen: true, fresh: true, coarse: 0, slow: 0, cost: 0 };
@@ -113,23 +110,24 @@ export function Hero() {
       const fine = Math.max(2, Math.round(Math.sqrt((vw * vh) / 3.6e5)));
       const cell = Math.min(fine + cam.coarse, Math.max(fine, vw < 700 ? 3 : 4)); // any larger and the lettering breaks up
       const W = Math.ceil(vw / cell), H = Math.ceil(vh / cell);
-      const line = says[0].offsetHeight;
       const gap = clamp(vh * 0.032, 8, 38);
       const bar = 68;
+      // The two parallax lines moved to the footer sign-off. Their height is
+      // still subtracted here on purpose: it mirrors the old .say box
+      // (font-size: clamp(20px, min(2.9vw, 5.4vh), 54px); line-height: 1.1) so
+      // the range keeps exactly the scale it had while the words were on
+      // screen, rather than growing into the space they left.
+      const line = clamp(Math.min(vw * 0.029, vh * 0.054), 20, 54) * 1.1;
       const free = vh - bar - gap - 2 * (line + gap);
       const size = Math.min((vw * (vw < 700 ? 0.94 : 0.8)) / land.w, free / land.d);
-      const tall = size * land.d;
-      const head = bar + (vh - bar - tall - 2 * (line + gap)) / 2;
-      says[0].style.top = `${head}px`;
-      says[1].style.top = `${head + line + 2 * gap + tall}px`;
       shot = {
         vw, vh, cell, W, H,
         low: Math.max(W * 1.14, H * 1.2) / land.w,
         high: size / cell,
         shore: H * (vh < 480 ? 0.12 : 0.2),
-        mid: H - (head + line + gap + tall / 2) / cell,
+        mid: H - (vh + bar) / 2 / cell,
         top: (el.copy.offsetTop + el.copy.offsetHeight) / vh,
-        quiet: [H - (head + line / 2) / cell, H - (head + line * 1.5 + 2 * gap + tall) / cell, line / cell, says[0].offsetWidth / 1.7 / cell],
+        quiet: [0, 0, 0, 0],
       };
       el.sky.style.left = `${padX}px`;
       if (el.sky.width !== W || el.sky.height !== H) {
@@ -149,15 +147,10 @@ export function Hero() {
     const words = () => {
       const u = cam.goal;
       const out = step(0.02, 0.2, u);
-      const into = step(0.82, 0.96, u);
       el.copy.style.opacity = String(1 - out);
       el.copy.style.transform = `translateY(${-out * 60}px)`;
       el.copy.style.visibility = out > 0.98 ? "hidden" : "";
       if (cue) { cue.style.opacity = String(1 - out); cue.style.visibility = out > 0.7 ? "hidden" : ""; }
-      says.forEach((s, i) => {
-        s.style.opacity = String(into);
-        s.style.transform = `translate(-50%, ${(1 - into) * (i ? 22 : -22)}px)`;
-      });
     };
 
     const tick = (now: number) => {
@@ -268,8 +261,6 @@ export function Hero() {
             <a className="action" href={HERO.tertiary.href}>{HERO.tertiary.label}</a>
           </div>
         </div>
-        <span className="say" ref={one} aria-hidden="true">{HERO.before}</span>
-        <span className="say" ref={two} aria-hidden="true">{HERO.after}</span>
         <span className="scroll-cue" aria-hidden="true">Scroll to explore<i /></span>
       </div>
     </section>

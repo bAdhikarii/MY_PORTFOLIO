@@ -15,7 +15,6 @@
   --amber: #fcf0d5; --amber-d: #f7dc9c; --pink: #fbe5ea; --pink-d: #f5c3d0;
   --green: #e4f0e3; --green-d: #bfdfc1;
   --flag: linear-gradient(90deg, #df163d 0%, #b81951 36%, #61227a 68%, #023a96 100%);
-  --wm-1: #2a2520; --wm-2: #a3173b; --wm-3: #7a2a86; --wm-4: #2340a0; --wm-line: #d9b36c;
   /* Page column: side margins and the width content stops growing at. */
   --gutter: max(18px, 3.2vw);
   --content: 1280px;
@@ -29,7 +28,6 @@
   --blue: #141a2e; --blue-d: #24335f; --red: #2a1519; --red-d: #57202b;
   --amber: #2a2111; --amber-d: #4f3b14; --pink: #2b181f; --pink-d: #56273a; --green: #142218; --green-d: #234a30;
   --flag: linear-gradient(90deg, #f94166 0%, #d84488 38%, #8e54e9 70%, #4d8bff 100%);
-  --wm-1: #f4efe7; --wm-2: #ff6d88; --wm-3: #b98bf0; --wm-4: #7ea2ff; --wm-line: #8a6b3a;
 }
 
 /* ---- Base ---- */
@@ -131,7 +129,6 @@ h1 > .swap { position: relative; display: inline-grid; min-width: 2.95em; margin
      rather than an image with gaps beside it. */
   .land { border-radius: 28px; }
 }
-.say { position: absolute; top: 0; left: 50%; z-index: 2; opacity: 0; transform: translate(-50%, 0); font-size: clamp(20px, min(2.9vw, 5.4vh), 54px); font-weight: 300; line-height: 1.1; letter-spacing: -.045em; white-space: nowrap; pointer-events: none; }
 @keyframes swap-a { 0%, 40%, 100% { opacity: 1; transform: none; } 46%, 90% { opacity: 0; transform: translateY(-.16em); } 91% { opacity: 0; transform: translateY(.16em); } }
 @keyframes swap-b { 0%, 40% { opacity: 0; transform: translateY(.16em); } 46%, 90% { opacity: 1; transform: none; } 96%, 100% { opacity: 0; transform: translateY(-.16em); } }
 @keyframes rise { from { opacity: 0; translate: 0 .7em; } }
@@ -306,7 +303,6 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .foot { padding-top: 36px; overflow: hidden; }
 .foot-top { display: flex; justify-content: space-between; gap: 28px; }
 .foot-about { max-width: 360px; }
-.foot-about p { margin: 12px 0 14px; color: var(--ink2); font-size: 14px; line-height: 1.6; }
 .foot-cols { display: grid; grid-template-columns: repeat(3, 112px); gap: 20px 36px; }
 .foot-cols > div { display: flex; flex-direction: column; gap: 10px; }
 .foot-cols span { margin-bottom: 6px; color: var(--ink3); font-size: 13px; font-weight: 500; letter-spacing: .02em; }
@@ -315,11 +311,11 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
 .foot-links { display: flex; gap: 22px; }
 .foot-links a { display: inline-flex; align-items: center; gap: 5px; }
 .foot-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--ink2); font-size: 13px; }
-.wordmark { width: calc(100% - var(--gutter)); max-width: var(--content); margin: 12px auto 0; padding-bottom: 8px; overflow: visible; user-select: none; }
-.wm-text { font-size: 150px; font-weight: 500; letter-spacing: -.04em; }
-.wm-shadow { fill: none; stroke: var(--wm-line); stroke-width: 1.4; }
-.wash { opacity: .8; }
-[data-theme="dark"] .wash { opacity: .2; }
+/* ---- Sign-off: the hero's parallax lines, rehoused at the foot of the page ---- */
+.sign { display: grid; justify-items: center; width: calc(100% - var(--gutter)); max-width: var(--content); margin: 12px auto 0; padding-bottom: 8px; user-select: none; }
+.sign span { font-size: clamp(3rem, 11vw, 9rem); font-weight: 300; line-height: .92; letter-spacing: -.05em; text-transform: lowercase; will-change: transform, opacity; }
+/* the same flag gradient the hero paints its own name with, as a bookend */
+.sign span:first-child { background: var(--flag); background-clip: text; -webkit-background-clip: text; color: transparent; }
 
 /* ---- Small screens ---- */
 @media (max-width: 900px) {
@@ -378,7 +374,6 @@ section:not([data-in]) :is(.about-grid, .journey-top, .skill-groups, .craft-grid
   .stats { gap: 18px 26px; }
   .scroll-cue { display: none; }
   .pennant { top: 92px; width: 9.8vw; }
-  .say { font-size: clamp(30px, 10.4vw, 64px); }
 }
 @media (max-height: 520px) and (min-width: 481px) {
   .hero-copy { padding-top: 64px; }

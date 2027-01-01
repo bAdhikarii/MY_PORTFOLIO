@@ -8,8 +8,6 @@ export const BRAND = {
   surname: "Adhikari",
   full: "Bikram Adhikari",
   studio: "Consica Labs",
-  // The footer sign-off is the person, not the company.
-  wordmark: "bikram adhikari",
   role: "Software developer · AI & robotics educator",
   title: "Bikram Adhikari — Software developer & AI educator",
 };

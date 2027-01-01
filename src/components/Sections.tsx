@@ -186,43 +186,44 @@ export function Closing() {
   );
 }
 
-const petals = (n: number, d: string, fill: string, edge: string) =>
-  Array.from({ length: n }, (_, i) => <path key={i} d={d} fill={fill} stroke={edge} strokeWidth="1" transform={`rotate(${(i * 360) / n})`} />);
-
-/** The sign-off: a very large studio name on a watercolour wash. */
-function Wordmark() {
-  const text = BRAND.wordmark;
-  const place = { x: 500, y: 190, textAnchor: "middle" as const, textLength: 850, lengthAdjust: "spacingAndGlyphs" as const };
+/**
+ * The sign-off: the hero's two parallax lines, rehoused here. They slide toward
+ * each other and fade up as the block rises into view, which is the same move
+ * the terrain used to cue between. role="img" so the pair is read as the name.
+ */
+function Sign() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const lines = Array.from(el.querySelectorAll("span")) as HTMLElement[];
+    const show = (p: number) => lines.forEach((l, i) => {
+      l.style.opacity = String(p);
+      l.style.transform = `translateY(${(1 - p) * 34 * (i ? 1 : -1)}px)`;
+    });
+    if (calm()) { show(1); return; }
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const box = el.getBoundingClientRect();
+      const raw = Math.min(1, Math.max(0, (innerHeight - box.top) / (innerHeight * 0.72)));
+      show(raw * raw * (3 - 2 * raw)); // smoothstep, matching the hero's step()
+    };
+    const wake = () => { if (!frame) frame = requestAnimationFrame(place); };
+    place();
+    addEventListener("scroll", wake, { passive: true });
+    addEventListener("resize", wake);
+    return () => {
+      removeEventListener("scroll", wake);
+      removeEventListener("resize", wake);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
   return (
-    <svg className="wordmark" viewBox="0 0 1000 268" role="img" aria-label={BRAND.full}>
-      <defs>
-        <linearGradient id="wm-ink" gradientUnits="userSpaceOnUse" x1="75" x2="925" y1="0" y2="0">
-          <stop offset="0" stopColor="var(--wm-1)" /><stop offset=".4" stopColor="var(--wm-1)" />
-          <stop offset=".6" stopColor="var(--wm-2)" /><stop offset=".78" stopColor="var(--wm-3)" /><stop offset="1" stopColor="var(--wm-4)" />
-        </linearGradient>
-        <filter id="wm-wash" x="-20%" y="-30%" width="140%" height="160%">
-          <feTurbulence type="fractalNoise" baseFrequency=".011 .024" numOctaves="4" seed="8" result="n" />
-          <feDisplacementMap in="SourceGraphic" in2="n" scale="74" xChannelSelector="R" yChannelSelector="G" />
-          <feGaussianBlur stdDeviation="2.4" result="s" />
-          <feTurbulence type="fractalNoise" baseFrequency=".35" numOctaves="3" seed="3" />
-          <feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1.5 1.55" />
-          <feComposite in="s" operator="in" />
-        </filter>
-      </defs>
-      <g filter="url(#wm-wash)" className="wash">
-        <ellipse cx="235" cy="150" rx="220" ry="66" fill="#f5b9c5" />
-        <ellipse cx="510" cy="152" rx="190" ry="70" fill="#fbdcbc" />
-        <ellipse cx="775" cy="146" rx="210" ry="68" fill="#c3d2f6" />
-      </g>
-      <text {...place} className="wm-text wm-shadow" x={506} y={196}>{text}</text>
-      <text {...place} className="wm-text" fill="url(#wm-ink)">{text}</text>
-      <g transform="translate(118 92) scale(.9)">{petals(8, "M0 0C-12-14-11-34 0-44C11-34 12-14 0 0Z", "#f28ba4", "#b93458")}{petals(8, "M0 0C-7-9-7-20 0-27C7-20 7-9 0 0Z", "#fbd3db", "#d9607f")}<circle r="6" fill="#e4993a" /></g>
-      <g transform="translate(548 84) scale(.84)">{petals(5, "M0 0C-26-12-24-42-5-44L0-39L5-44C24-42 26-12 0 0Z", "#fffdf6", "#b9a988")}<circle r="8" fill="#f6c878" stroke="#c06a1a" /></g>
-      <g transform="translate(908 88) scale(.76)">{petals(6, "M0 0C-24-12-20-40 0-42C20-40 24-12 0 0Z", "#8fa9ee", "#374898")}<circle r="8" fill="#f4b04b" stroke="#8b420d" /></g>
-      {[[70, 60], [262, 34], [410, 48], [664, 38], [792, 52], [964, 140]].map(([x, y], i) => (
-        <path key={x} transform={`translate(${x} ${y}) scale(${i % 2 ? 0.7 : 1})`} d="M0-7 1.700-1.700 7 0 1.700 1.700 0 7-1.700 1.700-7 0-1.700-1.700Z" fill={["#e4993a", "#ea7b95", "#6878b8"][i % 3]} />
-      ))}
-    </svg>
+    <div className="sign" ref={ref} role="img" aria-label={BRAND.full}>
+      <span>{BRAND.display}</span>
+      <span>{BRAND.surname}</span>
+    </div>
   );
 }
 
@@ -232,8 +233,7 @@ export function Footer() {
       <div className="wrap">
         <div className="foot-top">
           <div className="foot-about">
-            <Brand />
-            <p>{BRAND.full} — {BRAND.role}. Twelve years in classrooms, now building EdTech, offline voice AI and hardware from {CONTACT.location}.</p>
+            <Brand words={false} />
             <ThemePills />
           </div>
           <div className="foot-cols">
@@ -243,14 +243,14 @@ export function Footer() {
           </div>
         </div>
         <div className="foot-line">
-          <span>© 2026 {BRAND.full} · {CONTACT.location}</span>
+          <span>© 2026 · {CONTACT.location}</span>
           <span className="foot-links">
             <a href={`mailto:${CONTACT.email}`}>Email <ArrowRight size={13} /></a>
             <a href="#top">Back to top</a>
           </span>
         </div>
       </div>
-      <Wordmark />
+      <Sign />
     </footer>
   );
 }
