@@ -82,9 +82,13 @@ export function Range({
       // its height on that budget and still have the field around the word fill the
       // frame; a wide, short band is nowhere near that ratio, so `free` takes a
       // straight proportion of its own height and keeps the name inside the picture
-      // instead of cropping it. 0.72 is chosen against the band's edge fade, which
-      // only starts closing in at 12% and 88%: the word spans 14% to 86%.
-      const free = vh * 0.72;
+      // instead of cropping it. 0.78 is set against the band's edge fade, which
+      // closes in at 9% and 91%: the word spans 11% to 89%, inside it. A band 20vw
+      // tall is far wider than the word's own box, so the width bound never binds
+      // here and this fraction alone decides how large the name reads. Raise it
+      // together with the fade, never past 0.82, or the mountains are cut off on a
+      // line that is drawn nowhere.
+      const free = vh * 0.78;
       const size = Math.min((vw * (vw < 700 ? 0.94 : 0.8)) / land.w, free / land.d);
       shot = {
         vw, vh, cell, W, H,
