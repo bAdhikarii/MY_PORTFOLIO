@@ -101,7 +101,14 @@ export function Hero() {
     // and the word seen from above sits between its two lines.
     const measure = () => {
       if (!land) return;
-      const vw = el.view.clientWidth, vh = el.view.clientHeight;
+      // The range is a canvas, not a CSS box: .land is absolutely positioned and
+      // sized below in inline px, which beats any stylesheet width. So the page
+      // gutter has to be read here and paid for, or the mountains keep running
+      // to the bezel however the sections around them are margined.
+      const pad = getComputedStyle(el.view);
+      const padX = parseFloat(pad.paddingInlineStart) || 0;
+      const vw = el.view.clientWidth - padX - (parseFloat(pad.paddingInlineEnd) || 0);
+      const vh = el.view.clientHeight;
       if (!vw || !vh) return;
       const fine = Math.max(2, Math.round(Math.sqrt((vw * vh) / 3.6e5)));
       const cell = Math.min(fine + cam.coarse, Math.max(fine, vw < 700 ? 3 : 4)); // any larger and the lettering breaks up
@@ -124,6 +131,7 @@ export function Hero() {
         top: (el.copy.offsetTop + el.copy.offsetHeight) / vh,
         quiet: [H - (head + line / 2) / cell, H - (head + line * 1.5 + 2 * gap + tall) / cell, line / cell, says[0].offsetWidth / 1.7 / cell],
       };
+      el.sky.style.left = `${padX}px`;
       if (el.sky.width !== W || el.sky.height !== H) {
         el.sky.width = W;
         el.sky.height = H;

@@ -123,6 +123,13 @@ h1 > .swap { position: relative; display: inline-grid; min-width: 2.95em; margin
   .pennant.left { left: var(--gutter); }
   .pennant.right { right: var(--gutter); }
   .hero-copy { padding-inline: clamp(var(--gutter), calc(var(--gutter) * 1.5), 96px); }
+  /* Read by Hero.measure() to inset the terrain canvas; padding is used because
+     it cannot shift the absolutely-positioned layers inside, so only the
+     mountains move and the sky still bleeds under the header. */
+  .hero-view { padding-inline: var(--gutter); }
+  /* Same corner as .about-plate, so the range reads as a plate in the page
+     rather than an image with gaps beside it. */
+  .land { border-radius: 28px; }
 }
 .say { position: absolute; top: 0; left: 50%; z-index: 2; opacity: 0; transform: translate(-50%, 0); font-size: clamp(24px, min(3.6vw, 6.6vh), 72px); font-weight: 300; line-height: 1.1; letter-spacing: -.045em; white-space: nowrap; pointer-events: none; }
 @keyframes swap-a { 0%, 40%, 100% { opacity: 1; transform: none; } 46%, 90% { opacity: 0; transform: translateY(-.16em); } 91% { opacity: 0; transform: translateY(.16em); } }
