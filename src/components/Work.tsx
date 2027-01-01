@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, X } from "lucide-react";
 import { drawFlower, flowerPalette, FLOWER_SIZE } from "../art/flowers";
 import { bayer, calm, print, type Ink } from "../art/ink";
-import { CATEGORIES, PROJECTS, type Category, type Project } from "../content";
+import { CATEGORIES, CONTACT, PROJECTS, type Category, type Project } from "../content";
 import { useTheme } from "../theme";
 
 const B8 = bayer(8);
@@ -129,7 +129,7 @@ function Sheet({ project, onClose }: { project: Project; onClose: () => void }) 
             <div><dt>Role</dt><dd>{project.role}</dd></div>
             <div><dt>Category</dt><dd>{project.category}</dd></div>
             <div><dt>Status</dt><dd>{project.when ?? project.note ?? "Live"}</dd></div>
-            <div><dt>Studio</dt><dd>Consica Labs</dd></div>
+            <div><dt>Made at</dt><dd>{project.where ?? "Personal project"}</dd></div>
           </dl>
           <Tags tags={project.tags} max={6} />
           <div className="sheet-actions">
@@ -138,7 +138,7 @@ function Sheet({ project, onClose }: { project: Project; onClose: () => void }) 
                 Visit {project.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/.*$/, "")} <ArrowUpRight size={17} strokeWidth={1.8} />
               </a>
             ) : (
-              <a className="action primary" href="mailto:hello@consicalabs.com" onClick={onClose}>Ask about this work <ArrowRight size={17} strokeWidth={1.8} /></a>
+              <a className="action primary" href={`mailto:${CONTACT.email}?subject=${encodeURIComponent(project.name)}`} onClick={onClose}>Ask me about this work <ArrowRight size={17} strokeWidth={1.8} /></a>
             )}
           </div>
         </div>
@@ -181,7 +181,7 @@ export function Work() {
   return (
     <section className="wrap work" id="work" aria-labelledby="work-h">
       <div className="section-bar">
-        <div className="bar-title"><span className="eyebrow">01 / Selected work</span><h2 id="work-h">Featured works & ecosystem</h2></div>
+        <div className="bar-title"><span className="eyebrow">01 / Selected work</span><h2 id="work-h">Things I’ve built</h2></div>
         <div className="picks">
           <div className="pick" role="group" aria-label="Filter by category">
             <span aria-hidden="true">Show</span>
