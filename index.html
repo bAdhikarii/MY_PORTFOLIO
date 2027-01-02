@@ -6,10 +6,35 @@
     <meta name="description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
     <meta name="author" content="Bikram Adhikari" />
     <meta name="theme-color" content="#111214" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Bikram Adhikari | Software Developer &amp; AI Educator</title>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      // Static-host fallback. When the repository root is published as-is (instead of
+      // the built dist/), the Vite dev module above cannot execute, so the page would
+      // stay blank. If the app hasn't mounted after a few moments, load the production
+      // build that the host already produced at /dist/index.html.
+      (function () {
+        if (location.pathname !== "/" && location.pathname !== "/index.html") return;
+        var root = document.getElementById("root");
+        var tries = 0;
+        var timer = setInterval(function () {
+          if (root && root.children.length) {
+            clearInterval(timer);
+            return;
+          }
+          if (++tries < 12) return;
+          clearInterval(timer);
+          fetch("/dist/index.html", { cache: "no-store" })
+            .then(function (r) {
+              if (r.ok) location.replace("/dist/index.html");
+            })
+            .catch(function () {});
+        }, 250);
+      })();
+    </script>
   </body>
 </html>
