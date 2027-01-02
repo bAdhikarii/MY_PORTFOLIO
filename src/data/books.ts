@@ -4,7 +4,7 @@ export type Book = {
   title: string;
   spine?: string;
   author: string;
-  href: string;
+  href?: string;
   color: string;
   ink: string;
   height: number;
@@ -17,15 +17,14 @@ export const BOOKS: Book[] = [
   {
     title: "ORION",
     author: AUTHOR,
-    href: "https://github.com/bAdhikarii/ORION",
     color: "#f8c747",
     ink: "#292014",
     height: 207,
     width: 46,
   },
   {
-    title: "MathMotion Studio",
-    spine: "MathMotion",
+    title: "Math Studio",
+    spine: "Math Studio",
     author: AUTHOR,
     href: "https://github.com/bAdhikarii/MATH_Engine",
     color: "#174941",
@@ -34,9 +33,8 @@ export const BOOKS: Book[] = [
     width: 56,
   },
   {
-    title: "Science Studio",
+    title: "Science Engine",
     author: AUTHOR,
-    href: "https://github.com/bAdhikarii/SCIENCE_Engine",
     color: "#e3dbcd",
     ink: "#362f2d",
     height: 213,
@@ -64,7 +62,6 @@ export const BOOKS: Book[] = [
   {
     title: "BLOCK Code",
     author: AUTHOR,
-    href: "https://github.com/bAdhikarii/BLOCK_CODE",
     color: "#bfcfef",
     ink: "#213d6c",
     height: 222,

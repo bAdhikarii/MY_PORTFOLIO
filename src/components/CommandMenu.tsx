@@ -15,9 +15,10 @@ import {
 } from "lucide-react";
 import { ME } from "@/lib/site";
 import { PROJECTS } from "@/data/projects";
+import { NOTES } from "@/data/notes";
 import { navigate } from "@/lib/router";
 import { useTheme, useUiFeedback } from "@/components/providers";
-import { ConsicaLogo, GithubIcon } from "@/components/ui";
+import { ConsicaLogo, FacebookIcon, GithubIcon, LinkedinIcon, XIcon } from "@/components/ui";
 import { cn } from "@/utils/cn";
 
 type Item = {
@@ -39,6 +40,9 @@ const PAGES = [
 
 const LINKS = [
   { name: "GitHub", href: ME.github, icon: GithubIcon },
+  { name: "LinkedIn", href: ME.linkedin, icon: LinkedinIcon },
+  { name: "X", href: ME.x, icon: XIcon },
+  { name: "Facebook", href: ME.facebook, icon: FacebookIcon },
   { name: "Consica Labs", href: ME.website, icon: ConsicaLogo },
   { name: "Email", href: `mailto:${ME.email}`, icon: Mail },
 ];
@@ -91,7 +95,17 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
         close(() => {
           const href = p.links.website ?? p.links.github;
           if (href) window.open(href, "_blank", "noopener,noreferrer");
+          else navigate("/projects");
         }),
+    }));
+    const notes: Item[] = NOTES.map((n) => ({
+      id: `note-${n.slug}`,
+      group: "Notebook",
+      label: n.title,
+      keywords: `note notebook ${n.title} ${n.project} ${n.tags}`,
+      icon: <NotebookText className="text-muted-foreground" />,
+      trailing: <span className="text-muted-foreground ml-auto text-xs">{n.project}</span>,
+      run: () => close(() => navigate(`/notebook/${n.slug}`)),
     }));
     const links: Item[] = LINKS.map((l) => ({
       id: `link-${l.name}`,
@@ -123,7 +137,7 @@ export function CommandMenu({ open, onOpenChange }: { open: boolean; onOpenChang
         },
       },
     ];
-    return [...pages, ...projects, ...links, ...settings];
+    return [...pages, ...projects, ...notes, ...links, ...settings];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resolvedTheme, soundEnabled]);
 

@@ -96,7 +96,7 @@ export function Bookshelf() {
           const pressed = open === index;
           return (
             <button
-              key={book.href}
+              key={book.title}
               ref={(el) => {
                 bookRefs.current[index] = el;
               }}
@@ -139,15 +139,21 @@ export function Bookshelf() {
       </div>
       <div className="flex min-h-12 items-center justify-center px-4 py-2 text-center text-sm">
         {current ? (
-          <a
-            href={current.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
-          >
-            {current.title}
-            <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
-          </a>
+          current.href ? (
+            <a
+              href={current.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-medium underline-offset-4 hover:underline"
+            >
+              {current.title}
+              <ArrowUpRight className="size-3.5 shrink-0" aria-hidden />
+            </a>
+          ) : (
+            <span className="text-muted-foreground inline-flex items-center gap-1.5">
+              {current.title} · code not public yet
+            </span>
+          )
         ) : (
           <span className="text-muted-foreground">Bookshelf · Choose a book to see its cover</span>
         )}

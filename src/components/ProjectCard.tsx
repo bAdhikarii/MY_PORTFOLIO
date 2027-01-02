@@ -32,29 +32,41 @@ function ProjectMedia({ project }: { project: Project }) {
 export function ProjectCard({ project }: { project: Project }) {
   const { website, github } = project.links;
   const primary = website ?? github;
+  const mediaClass =
+    "group/media border-border focus-visible:ring-ring/50 block overflow-hidden rounded-md border outline-none focus-visible:ring-[3px]";
   return (
     <div className="group/card relative flex flex-1 flex-col gap-2">
-      <a
-        href={primary}
-        aria-label={`Open ${project.title}`}
-        data-cursor="view project"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="group/media border-border focus-visible:ring-ring/50 block overflow-hidden rounded-md border outline-none focus-visible:ring-[3px]"
-      >
-        <ProjectMedia project={project} />
-      </a>
+      {primary ? (
+        <a
+          href={primary}
+          aria-label={`Open ${project.title}`}
+          data-cursor="view project"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={mediaClass}
+        >
+          <ProjectMedia project={project} />
+        </a>
+      ) : (
+        <div className={mediaClass}>
+          <ProjectMedia project={project} />
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         <h3 className="min-w-0 truncate text-[15px] leading-snug font-semibold">
-          <a
-            href={primary}
-            data-cursor="open project"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-primary focus-visible:ring-ring/50 rounded-sm outline-none transition-colors focus-visible:ring-[3px]"
-          >
-            {project.title}
-          </a>
+          {primary ? (
+            <a
+              href={primary}
+              data-cursor="open project"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-primary focus-visible:ring-ring/50 rounded-sm outline-none transition-colors focus-visible:ring-[3px]"
+            >
+              {project.title}
+            </a>
+          ) : (
+            project.title
+          )}
         </h3>
         <div className="flex shrink-0 items-center gap-1.5">
           {website && (

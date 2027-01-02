@@ -1,4 +1,4 @@
-import avatar from "@/assets/avatar.png";
+import avatar from "@/assets/avatar.webp";
 
 const handle = "bAdhikarii";
 
@@ -15,9 +15,14 @@ export const ME = {
   email: "hello@consicalabs.com",
   website: "https://www.consicalabs.com",
   github: `https://github.com/${handle}`,
+  linkedin: "https://www.linkedin.com/in/badhikari-consica/",
+  facebook: "https://www.facebook.com/badhikari.consica",
+  x: "https://x.com/bikram_consica",
 };
 
 export const SITE_TITLE = `${ME.name} | ${ME.title}`;
+
+export const NOW = "Now: building Science Engine and teaching robotics in Jhapa.";
 
 export const NAV_LINKS = [
   { name: "Projects", href: "/projects" },
@@ -56,6 +61,7 @@ export const EXPERIENCE = [
     location: "Shivasatakshi, Jhapa, Nepal",
     start: "2025",
     end: "Present",
+    details: "Building NEBians, Sakhiya and classroom tools for schools across Nepal.",
   },
   {
     company: "Classroom Educator",
@@ -64,6 +70,7 @@ export const EXPERIENCE = [
     location: "Jhapa, Nepal",
     start: "2012",
     end: "Present",
+    details: "Hosted the Robotic Expo at Angelica Academy. Taught HTML at Oasis Academy.",
   },
 ];
 
@@ -79,12 +86,6 @@ export const ACHIEVEMENTS = [
     period: "2026",
     description:
       "Hosted the Robotic Expo at Angelica Academy, taught HTML at Oasis Academy, and released NEBians and Sakhiya.",
-  },
-  {
-    title: "12+ years in the classroom",
-    period: "Before 2025",
-    description:
-      "Taught full-time for more than twelve years, and still teaches Robotics, AI and HTML to Grades 6–10.",
   },
 ];
 

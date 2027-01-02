@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { FolderOpen, Menu, Music2, NotebookText, Pause, RotateCcw, Search, Send, Volume2, VolumeX } from "lucide-react";
-import orbitTrack from "@/assets/orbit.mp3";
 import { ME, NAV_LINKS } from "@/lib/site";
 import { Link, usePathname } from "@/lib/router";
 import { useUiFeedback } from "@/components/providers";
@@ -10,6 +9,9 @@ import { GithubIcon, Monogram, Tooltip } from "@/components/ui";
 import { cn } from "@/utils/cn";
 
 const TAB_ICONS = { Projects: FolderOpen, Notebook: NotebookText, Contact: Send } as const;
+
+// The music is a separate file next to the built page, so it loads only when the user presses play.
+const MUSIC_SRC = new URL("music.mp3", document.baseURI).href;
 
 function GithubPill() {
   const label = "GitHub profile";
@@ -52,7 +54,7 @@ function MusicPlayer() {
         ref={audioRef}
         preload="none"
         loop
-        src={orbitTrack}
+        src={MUSIC_SRC}
         onPlaying={() => {
           setPlaying(true);
           setFailed(false);

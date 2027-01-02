@@ -1,12 +1,12 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowUpRight, ChevronRight, Mail, MoveRight, Search, Send } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, ChevronRight, Copy, Mail, MoveRight, Search, Send } from "lucide-react";
 import { ME, SITE_TITLE } from "@/lib/site";
 import { PROJECTS } from "@/data/projects";
-import { NOTES } from "@/data/notes";
+import { NOTES, readingMinutes } from "@/data/notes";
 import { Link, useDocumentTitle } from "@/lib/router";
 import { ProjectGrid } from "@/components/ProjectCard";
 import { Bookshelf } from "@/components/Bookshelf";
-import { ConsicaLogo, DashedDivider, SectionHeading, buttonVariants } from "@/components/ui";
+import { ConsicaLogo, DashedDivider, FacebookIcon, LinkedinIcon, SectionHeading, XIcon, buttonVariants } from "@/components/ui";
 import { cn } from "@/utils/cn";
 
 /* ------------------------------ page header ------------------------------- */
@@ -117,6 +117,8 @@ export function NotebookPage() {
                   <span className="text-foreground">{note.project}</span>
                   <span aria-hidden="true">·</span>
                   <span>{note.tags}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{readingMinutes(note)} min read</span>
                 </div>
                 <h2 className="text-base leading-snug font-semibold tracking-tight text-pretty">{note.title}</h2>
                 <p className="text-muted-foreground mt-1 max-w-prose text-sm text-pretty">{note.summary}</p>
@@ -164,7 +166,9 @@ export function NotePage({ slug }: { slug: string }) {
       </div>
       <article>
         <header className="screen-line-bottom space-y-3 px-4 py-5 sm:px-8 sm:py-7">
-          <div className="text-muted-foreground font-mono text-xs">{note.tags}</div>
+          <div className="text-muted-foreground font-mono text-xs">
+            {note.tags} · {readingMinutes(note)} min read
+          </div>
           <h1 className="text-2xl leading-tight font-semibold tracking-tight text-balance sm:text-3xl">{note.title}</h1>
           <p className="text-muted-foreground text-pretty sm:text-lg">{note.summary}</p>
         </header>
@@ -179,10 +183,12 @@ export function NotePage({ slug }: { slug: string }) {
               ))}
             </section>
           ))}
-          <a href={note.repo} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            {note.project} on GitHub
-            <ArrowUpRight aria-hidden />
-          </a>
+          {note.repo && (
+            <a href={note.repo} target="_blank" rel="noopener noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              {note.project} on GitHub
+              <ArrowUpRight aria-hidden />
+            </a>
+          )}
         </div>
       </article>
       <div className="screen-line-top screen-line-bottom relative flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2">
@@ -208,7 +214,26 @@ export function ContactPage() {
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
   const [referral, setReferral] = useState("");
+  const [copied, setCopied] = useState(false);
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && message.trim().length >= MIN_MESSAGE;
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(ME.email);
+    } catch {
+      const el = document.createElement("textarea");
+      el.value = ME.email;
+      el.setAttribute("readonly", "");
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand("copy");
+      el.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -258,6 +283,51 @@ export function ContactPage() {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-semibold">Visit Consica Labs</span>
             <span className="text-muted-foreground block truncate text-xs">consicalabs.com</span>
+          </span>
+          <ArrowUpRight className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+        </a>
+        <a
+          href={ME.linkedin}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(routeClass, "border-border bg-background border hover:border-neutral-400 dark:hover:border-neutral-600")}
+        >
+          <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+            <LinkedinIcon className="size-4" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">Connect on LinkedIn</span>
+            <span className="text-muted-foreground block truncate text-xs">Bikram Adhikari</span>
+          </span>
+          <ArrowUpRight className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+        </a>
+        <a
+          href={ME.x}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(routeClass, "border-border bg-background border hover:border-neutral-400 dark:hover:border-neutral-600")}
+        >
+          <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+            <XIcon className="size-4" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">Follow on X</span>
+            <span className="text-muted-foreground block truncate text-xs">@bikram_consica</span>
+          </span>
+          <ArrowUpRight className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
+        </a>
+        <a
+          href={ME.facebook}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={cn(routeClass, "border-border bg-background border hover:border-neutral-400 dark:hover:border-neutral-600")}
+        >
+          <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+            <FacebookIcon className="size-4" aria-hidden />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold">Follow on Facebook</span>
+            <span className="text-muted-foreground block truncate text-xs">badhikari.consica</span>
           </span>
           <ArrowUpRight className="text-muted-foreground size-4 shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden />
         </a>
@@ -317,6 +387,17 @@ export function ContactPage() {
               <Send aria-hidden />
               Open email app
             </button>
+            <button
+              type="button"
+              onClick={copyEmail}
+              className="border-border bg-background hover:bg-accent focus-visible:ring-ring/50 inline-flex h-9 w-full items-center justify-center gap-2 rounded-md border text-sm font-medium shadow-xs transition-colors outline-none focus-visible:ring-[3px] [&_svg]:size-4"
+            >
+              {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
+              {copied ? "Email copied" : "Copy email address"}
+            </button>
+            <p role="status" className="sr-only">
+              {copied ? "Email address copied" : ""}
+            </p>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
               <p className="text-muted-foreground ml-auto">
                 To <span className="text-foreground font-medium">{ME.email}</span>

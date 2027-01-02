@@ -1,15 +1,29 @@
 import { GraduationCap, Mail, MoveRight, Send } from "lucide-react";
-import { ACHIEVEMENTS, EXPERIENCE, FOCUS_AREAS, ME, SECTION_IDS, SITE_TITLE } from "@/lib/site";
+import { ACHIEVEMENTS, EXPERIENCE, FOCUS_AREAS, ME, NOW, SECTION_IDS, SITE_TITLE } from "@/lib/site";
 import { FEATURED_PROJECTS } from "@/data/projects";
 import { FEATURED_NOTES } from "@/data/notes";
-import { SKILLS } from "@/data/skills";
+import { SKILL_GROUPS } from "@/data/skills";
 import { Link, useDocumentTitle } from "@/lib/router";
 import { HeroFluidDither } from "@/components/HeroFluidDither";
 import { AvatarSwitch, RoleCycle, SectionRail, SideNote } from "@/components/HeroBits";
 import { ProjectGrid } from "@/components/ProjectCard";
 import { Bookshelf } from "@/components/Bookshelf";
 import { TechIcon } from "@/components/TechIcon";
-import { ConsicaLogo, ConsicaName, DashedDivider, GithubIcon, NebiansName, NikitLink, SectionHeading, TAG_CLASS, buttonVariants, withBrands } from "@/components/ui";
+import {
+  ConsicaLogo,
+  ConsicaName,
+  DashedDivider,
+  FacebookIcon,
+  GithubIcon,
+  LinkedinIcon,
+  NebiansName,
+  NikitLink,
+  SectionHeading,
+  TAG_CLASS,
+  XIcon,
+  buttonVariants,
+  withBrands,
+} from "@/components/ui";
 
 const CTA_CLASS =
   "focus-visible:ring-ring/50 bg-foreground text-background inline-flex items-center justify-center gap-[5px] overflow-hidden rounded-md border border-transparent px-2 py-1 text-xs leading-4 font-medium whitespace-nowrap outline-none transition-opacity hover:opacity-90 focus-visible:ring-[3px]";
@@ -18,6 +32,9 @@ const CONNECT_LINKS = [
   { label: "Consica Labs", href: ME.website, icon: ConsicaLogo, external: true },
   { label: "Contact", href: "/contact", icon: Send, external: false },
   { label: "GitHub", href: ME.github, icon: GithubIcon, external: true },
+  { label: "LinkedIn", href: ME.linkedin, icon: LinkedinIcon, external: true },
+  { label: "X", href: ME.x, icon: XIcon, external: true },
+  { label: "Facebook", href: ME.facebook, icon: FacebookIcon, external: true },
   { label: "Email", href: `mailto:${ME.email}`, icon: Mail, external: true },
 ];
 
@@ -52,6 +69,7 @@ export function HomePage() {
           <p className="text-muted-foreground flex min-h-6 items-center text-sm font-medium md:text-base dark:text-neutral-400">
             <RoleCycle roles={ME.roles} />
           </p>
+          <p className="text-muted-foreground mt-1 font-mono text-[11px] leading-snug">{NOW}</p>
           <div className="mt-2 mb-4 flex flex-wrap items-center gap-1 min-[370px]:gap-2 max-[369px]:[&>a]:px-1">
             <a href={ME.website} target="_blank" rel="noopener noreferrer" data-ui-feedback="tap" className={CTA_CLASS}>
               <ConsicaLogo className="size-3.5 shrink-0" aria-hidden />
@@ -94,7 +112,15 @@ export function HomePage() {
               <a href="https://ai.consicalabs.com/" target="_blank" rel="noopener noreferrer">
                 <Highlight>Consica Labs AI</Highlight>
               </a>
-              . Before 2025, I taught full-time for more than twelve years.
+              .
+            </li>
+            <li>
+              Before 2025, I taught full-time in the classroom for more than twelve years. I am a teacher first, and I still
+              teach Robotics, AI, HTML and programming to students in Grades 6–10 in Jhapa, Nepal.
+            </li>
+            <li>
+              I hosted the Robotic Expo at Angelica Academy and taught HTML at Oasis Academy. Every tool I build starts with a
+              classroom problem.
             </li>
           </ul>
         </div>
@@ -105,7 +131,7 @@ export function HomePage() {
       {/* Connect */}
       <section aria-labelledby={SECTION_IDS.connect}>
         <SectionHeading id={SECTION_IDS.connect}>Connect</SectionHeading>
-        <ul className="grid grid-cols-2 gap-2 px-6 py-5 min-[370px]:grid-cols-3 md:grid-cols-6">
+        <ul className="grid grid-cols-2 gap-2 px-6 py-5 min-[370px]:grid-cols-3 md:grid-cols-4">
           {CONNECT_LINKS.map((link) => {
             const className = "tool-face flex w-full items-center justify-center gap-1.5 rounded-lg px-1 text-xs font-medium";
             const Icon = link.icon;
@@ -168,6 +194,7 @@ export function HomePage() {
                 <p className="text-muted-foreground text-[13px] leading-snug">
                   {job.role} <span aria-hidden="true">•</span> {job.location}
                 </p>
+                {job.details && <p className="text-muted-foreground mt-1 text-[13px] leading-snug">{job.details}</p>}
               </div>
             </li>
           ))}
@@ -179,7 +206,7 @@ export function HomePage() {
       {/* Projects */}
       <section className="relative" aria-labelledby={SECTION_IDS.projects}>
         <SideNote side="left">
-          Built in Jhapa.
+          Built in Consica Labs.
           <br />
           Made for classrooms.
         </SideNote>
@@ -234,16 +261,23 @@ export function HomePage() {
       {/* Skills */}
       <section aria-labelledby={SECTION_IDS.stack}>
         <SectionHeading id={SECTION_IDS.stack}>Skills</SectionHeading>
-        <ul className="flex flex-wrap gap-2 px-4 py-5 sm:px-5">
-          {SKILLS.map((skill) => (
-            <li key={skill} className="flex">
-              <button type="button" className={`${TAG_CLASS} cursor-pointer`}>
-                <TechIcon name={skill} />
-                {skill}
-              </button>
-            </li>
+        <div className="space-y-4 px-4 py-5 sm:px-5">
+          {SKILL_GROUPS.map((group) => (
+            <div key={group.label}>
+              <h3 className="text-muted-foreground mb-2 font-mono text-xs tracking-wide">{group.label}</h3>
+              <ul className="flex flex-wrap gap-2">
+                {group.items.map((skill) => (
+                  <li key={skill} className="flex">
+                    <span className={TAG_CLASS}>
+                      <TechIcon name={skill} />
+                      {skill}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       </section>
 
       <DashedDivider />
