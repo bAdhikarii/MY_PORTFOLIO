@@ -5,24 +5,23 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/publish.mjs",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@fontsource/poppins": "^5.3.1",
     "clsx": "2.1.1",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.98.0",
+    "motion": "^15.1.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
-    "tailwind-merge": "3.4.0",
-    "three": "^0.188.0"
+    "simple-icons": "^16.42.0",
+    "tailwind-merge": "3.4.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.1.17",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
-    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "5.1.1",
     "tailwindcss": "4.1.17",
     "typescript": "5.9.3",
