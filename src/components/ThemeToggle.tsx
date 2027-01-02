@@ -1,110 +1,97 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Moon, Sun } from "lucide-react";
-import { useTheme, useUiFeedback } from "@/components/providers";
-import { Tooltip } from "@/components/ui";
-import { cn } from "@/utils/cn";
+import { useId, useRef } from "react";
 
-type DocumentWithVT = Document & {
-  startViewTransition?: (callback: () => void) => { finished: Promise<void>; ready: Promise<void> };
-};
+interface Props {
+  dark: boolean;
+  onToggle: (button: HTMLButtonElement | null) => void;
+}
 
-export function ThemeToggle({ className, withTooltip = true }: { className?: string; withTooltip?: boolean }) {
-  const { resolvedTheme, setTheme } = useTheme();
-  const { tap } = useUiFeedback();
-  const [mounted, setMounted] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const busy = useRef(false);
-  const animation = useRef<Animation | null>(null);
+/**
+ * Celestial Eclipse theme toggle:
+ *  - Shows a crisp radiant Sun (with rotating rays) when in dark mode ("switch to light")
+ *    OR wait: let's match standard mental model clearly!
+ *    In dark mode we show the Crescent Moon + twinkling stars (representing current night sky),
+ *    and on hover it peeks open slightly toward dawn; clicking morphs it seamlessly into
+ *    a Radiant Sun with 8 fanned-out rays and warm solar amber glow.
+ *  - In light mode we show the Radiant Sun, and on hover an eclipse shadow slightly leans in;
+ *    clicking sweeps the mask cleanly across to carve the Crescent Moon + twinkling stars.
+ *  - Paired with the full-viewport circular View Transition eclipse wave triggered from
+ *    this button's exact center coordinates.
+ */
+const RAYS = [0, 45, 90, 135, 180, 225, 270, 315];
 
-  useEffect(() => setMounted(true), []);
-  const isDark = mounted && resolvedTheme === "dark";
+export default function ThemeToggle({ dark, onToggle }: Props) {
+  const maskId = useId();
+  const btnRef = useRef<HTMLButtonElement>(null);
 
-  const toggle = useCallback(() => {
-    const button = buttonRef.current;
-    const root = document.documentElement;
-    if (!button || busy.current || root.dataset.themeVt === "active") return;
-    const next = isDark ? "light" : "dark";
-    const apply = () => setTheme(next);
-
-    const doc = document as DocumentWithVT;
-    if (typeof doc.startViewTransition !== "function" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      apply();
-      return;
-    }
-
-    const { top, left, width, height } = button.getBoundingClientRect();
-    const cx = left + width / 2;
-    const cy = top + height / 2;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const radius = Math.hypot(Math.max(cx, vw - cx), Math.max(cy, vh - cy));
-    const at = `${(cx / vw) * 100}% ${(cy / vh) * 100}%`;
-    const clipFrom = `circle(0% at ${at})`;
-    const clipTo = `circle(${(radius / (Math.hypot(vw, vh) / Math.SQRT2)) * 100}% at ${at})`;
-    const duration = 400;
-
-    root.dataset.themeVt = "active";
-    root.style.setProperty("--theme-vt-duration", `${duration}ms`);
-    root.style.setProperty("--theme-vt-clip-from", clipFrom);
-    busy.current = true;
-
-    const cleanup = () => {
-      busy.current = false;
-      delete root.dataset.themeVt;
-      root.style.removeProperty("--theme-vt-duration");
-      root.style.removeProperty("--theme-vt-clip-from");
-      animation.current?.cancel();
-      animation.current = null;
-    };
-
-    const transition = doc.startViewTransition(() => {
-      // Apply synchronously so the snapshot captures the new theme.
-      root.classList.toggle("dark", next === "dark");
-      root.classList.toggle("light", next === "light");
-      root.style.colorScheme = next;
-      apply();
-    });
-    transition.finished.finally(cleanup).catch(() => {});
-    transition.ready
-      .then(() => {
-        animation.current = root.animate(
-          { clipPath: [clipFrom, clipTo] },
-          { duration, easing: "ease-in-out", fill: "forwards", pseudoElement: "::view-transition-new(root)" },
-        );
-      })
-      .catch(() => {});
-  }, [isDark, setTheme]);
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
-      if (event.key.toLowerCase() === "d") {
-        tap();
-        toggle();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [tap, toggle]);
-
-  const button = (
+  return (
     <button
-      ref={buttonRef}
+      ref={btnRef}
       type="button"
-      onClick={toggle}
-      aria-label={mounted ? (isDark ? "Switch to light theme" : "Switch to dark theme") : "Toggle theme"}
-      className={cn(
-        "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50 focus-visible:ring-ring/50 inline-flex size-9 items-center justify-center rounded-full outline-none transition-all active:scale-95 focus-visible:ring-[3px] [&_svg]:size-4",
-        className,
-      )}
+      onClick={() => onToggle(btnRef.current)}
+      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+      aria-pressed={dark}
+      data-cursor={dark ? "lights on" : "lights off"}
+      data-theme-toggle=""
+      data-mode={dark ? "dark" : "light"}
+      className="theme-toggle group relative grid size-8 place-items-center rounded-md transition-transform duration-200 active:scale-[0.86]"
     >
-      {isDark ? <Sun /> : <Moon />}
-      <span className="sr-only">Toggle theme</span>
+      {/* Ambient hover halo (warm solar amber in light, cool moonlight indigo in dark) */}
+      <span aria-hidden="true" className="theme-toggle-halo" />
+
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        aria-hidden="true"
+        className="theme-orb relative size-[18px] overflow-visible"
+      >
+        <defs>
+          <mask id={maskId}>
+            <rect x="0" y="0" width="24" height="24" fill="white" />
+            {/* Sliding eclipse disc positioned at center, shifted by CSS transform for crisp cross-browser morph */}
+            <circle className="theme-mask-cut" cx="12" cy="12" r="6.6" fill="black" />
+          </mask>
+        </defs>
+
+        {/* Sun rays (fan out in light mode, rotate & retract cleanly in dark mode) */}
+        <g className="theme-rays" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round">
+          {RAYS.map((deg) => (
+            <line
+              key={deg}
+              x1="12"
+              y1="1.8"
+              x2="12"
+              y2="3.9"
+              className="theme-ray"
+              style={{
+                transformOrigin: "12px 12px",
+                transform: `rotate(${deg}deg)`,
+              }}
+            />
+          ))}
+        </g>
+
+        {/* Celestial core (full sun disc -> carved crescent moon via mask) */}
+        <circle
+          className="theme-core"
+          cx="12"
+          cy="12"
+          r="6.8"
+          fill="currentColor"
+          mask={`url(#${maskId})`}
+        />
+
+        {/* Twinkling 4-point star sparkles nestled inside the crescent moon's curve */}
+        <path
+          className="theme-star theme-star-1"
+          d="M17.6 5.2 L18.1 6.6 L19.5 7.1 L18.1 7.6 L17.6 9 L17.1 7.6 L15.7 7.1 L17.1 6.6 Z"
+          fill="currentColor"
+        />
+        <path
+          className="theme-star theme-star-2"
+          d="M19.8 10.6 L20.1 11.4 L20.9 11.7 L20.1 12 L19.8 12.8 L19.5 12 L18.7 11.7 L19.5 11.4 Z"
+          fill="currentColor"
+        />
+      </svg>
     </button>
   );
-
-  if (!withTooltip) return button;
-  return <Tooltip label="Toggle theme (D)">{button}</Tooltip>;
 }

@@ -3,99 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
-    <title>Bikram Adhikari | Software Developer & AI Educator</title>
-    <script>
-      // On a static host, send visitors to the built single-file app.
-      // Local dev (Vite) keeps using this template as-is.
-      (function () {
-        var h = location.hostname;
-        var isDev =
-          location.protocol === "file:" ||
-          h === "localhost" ||
-          h === "127.0.0.1" ||
-          h === "[::1]";
-        if (!isDev && location.pathname.indexOf("/dist/") === -1) {
-          location.replace(
-            location.pathname.replace(/index\.html$/, "") +
-              "dist/index.html" +
-              location.search +
-              location.hash
-          );
-        }
-      })();
-    </script>
     <meta name="description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
     <meta name="author" content="Bikram Adhikari" />
-    <meta name="keywords" content="Bikram Adhikari,Consica Labs,NEBians,Sakhiya,Nepali TTS,EdTech,Robotics" />
-    <meta property="og:title" content="Bikram Adhikari | Software Developer & AI Educator" />
-    <meta property="og:description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
-    <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://badhikari.com.np/" />
-    <meta property="og:site_name" content="Bikram Adhikari" />
-    <meta property="og:image" content="https://badhikari.com.np/dist/og.png" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Bikram Adhikari, Software Developer and AI Educator" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Bikram Adhikari | Software Developer & AI Educator" />
-    <meta name="twitter:description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
-    <meta name="twitter:image" content="https://badhikari.com.np/dist/og.png" />
-    <link rel="canonical" href="https://badhikari.com.np/" />
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "Person",
-        "name": "Bikram Adhikari",
-        "url": "https://badhikari.com.np/",
-        "image": "https://badhikari.com.np/dist/og.png",
-        "jobTitle": "Software Developer & AI Educator",
-        "email": "mailto:hello@consicalabs.com",
-        "address": { "@type": "PostalAddress", "addressLocality": "Shivasatakshi, Jhapa", "addressCountry": "NP" },
-        "worksFor": { "@type": "Organization", "name": "Consica Labs", "url": "https://www.consicalabs.com" },
-        "sameAs": [
-          "https://github.com/bAdhikarii",
-          "https://www.linkedin.com/in/badhikari-consica/",
-          "https://x.com/bikram_consica",
-          "https://www.facebook.com/badhikari.consica"
-        ]
-      }
-    </script>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%23ffffff'/%3E%3Ctext x='22' y='32' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='%231d4ed8'%3EB%3C/text%3E%3C/svg%3E" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,100..700&family=Instrument+Serif:ital@0;1&family=Caveat:wght@400..600&family=Pixelify+Sans:wght@400..600&family=Geist+Mono:wght@400..600&display=swap"
-      rel="stylesheet"
-    />
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem("app-theme") || "system";
-          var theme =
-            stored === "system"
-              ? window.matchMedia("(prefers-color-scheme: dark)").matches
-                ? "dark"
-                : "light"
-              : stored;
-          var root = document.documentElement;
-          root.classList.remove("light", "dark");
-          root.classList.add(theme);
-          root.style.colorScheme = theme;
-        } catch (e) {}
-      })();
-    </script>
+    <meta name="theme-color" content="#111214" />
+    <title>Bikram Adhikari | Software Developer &amp; AI Educator</title>
   </head>
-  <body class="min-h-dvh font-sans antialiased">
-    <div id="root">
-      <div style="min-height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;font-size:14px;color:#888">
-        Loading…
-      </div>
-    </div>
-    <noscript>
-      <p style="padding:24px;text-align:center;font-family:system-ui,sans-serif">This site needs JavaScript to run.</p>
-    </noscript>
+  <body>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
