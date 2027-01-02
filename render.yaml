@@ -1,0 +1,12 @@
+# Render blueprint for the portfolio.
+#
+# Vite (with vite-plugin-singlefile) builds everything into one self-contained
+# dist/index.html, so the static site must publish `dist` — publishing the repo
+# root serves the Vite dev entry (index.html -> /src/main.tsx), which cannot run
+# on a static host and shows a blank page.
+services:
+  - type: web
+    name: my-portfolio
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
