@@ -19,7 +19,11 @@ import { ConsicaMark, HireArrow, HireScribble } from "./icons";
 import avatar from "../assets/bikram.jpg";
 import nikitAvatar from "../assets/nikit.jpg";
 import nebiansLogo from "../assets/nebians.svg";
-import music from "../assets/music.mp3";
+
+// The background track is served as a plain static file instead of being
+// imported, so the bundler does not base64-inline ~1.6 MB of audio into the
+// single-file HTML. It is only needed when someone taps play.
+const MUSIC_SRC = `${import.meta.env.BASE_URL}music.mp3`;
 
 export const PALETTE_INFO: { id: Palette; label: string; dot: string }[] = [
   { id: "blue", label: "Blue", dot: "bg-[rgb(26,102,176)] dark:bg-[rgb(110,180,240)]" },
@@ -259,7 +263,7 @@ export default function Hero({
               <LuMusic className="size-4" />
             )}
           </button>
-          <audio ref={audioRef} src={music} loop preload="none" onEnded={() => setPlaying(false)} />
+          <audio ref={audioRef} src={MUSIC_SRC} loop preload="none" onEnded={() => setPlaying(false)} />
 
           <button
             type="button"
