@@ -79,7 +79,10 @@ export default function Cursor() {
     const prev = { x: 0, y: 0, t: 0 };
 
     const setLabelText = () => {
-      text.textContent = contextual ?? GREETINGS[greetingIndex];
+      // data-cursor="none" hides the pill, for elements that show their own popup
+      const hidden = contextual === "none";
+      label.style.opacity = hidden ? "0" : "1";
+      if (!hidden) text.textContent = contextual ?? GREETINGS[greetingIndex];
     };
     setLabelText();
 
@@ -198,7 +201,7 @@ export default function Cursor() {
       <div
         ref={labelRef}
         className="absolute left-0 top-0 select-none whitespace-nowrap rounded-full bg-ink px-[11px] py-[6px] text-[13px] font-semibold leading-[1.1] tracking-[0.01em] text-paper shadow-[0_4px_12px_rgba(0,0,0,0.12),0_1px_2px_rgba(0,0,0,0.08)] will-change-transform"
-        style={{ transformOrigin: "0% 50%" }}
+        style={{ transformOrigin: "0% 50%", transition: "opacity 140ms ease" }}
       >
         <span ref={textRef}>hi</span>
       </div>

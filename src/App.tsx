@@ -3,12 +3,13 @@ import { flushSync } from "react-dom";
 import { LuArrowUp, LuMail, LuMessageSquare, LuBuilding2, LuBookOpen } from "react-icons/lu";
 import Hero, { PALETTES, type Palette } from "./components/Hero";
 import Experience from "./components/Experience";
+import JourneyMap from "./components/JourneyMap";
 import ContactPage from "./components/ContactPage";
 import NotebookPage from "./components/NotebookPage";
 import Cursor from "./components/Cursor";
 import Projects from "./components/Projects";
 import Skills from "./components/Skills";
-import { ACHIEVEMENTS, EMAIL, PROFILE, QUOTE, WEBSITE } from "./data/content";
+import { EMAIL, PROFILE, QUOTE, WEBSITE } from "./data/content";
 import { sound } from "./lib/sound";
 
 const THEME_KEY = "theme";
@@ -261,18 +262,7 @@ export default function App() {
           </section>
 
           <section data-reveal="true" className="scroll-mt-14 border-t border-line pb-10">
-            <h2 className="pb-6 pt-10 text-xl font-semibold tracking-tight">Achievements</h2>
-            <div className="space-y-6">
-              {ACHIEVEMENTS.map((a) => (
-                <div key={a.title}>
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <h3 className="font-medium tracking-tight">{a.title}</h3>
-                    <span className="font-mono text-xs text-dim">{a.period}</span>
-                  </div>
-                  <p className="mt-1 text-sm leading-relaxed text-dim">{a.description}</p>
-                </div>
-              ))}
-            </div>
+            <JourneyMap />
           </section>
 
           <section data-reveal="true" className="scroll-mt-14 border-t border-line pb-12 pt-10">

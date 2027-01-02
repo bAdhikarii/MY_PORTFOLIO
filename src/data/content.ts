@@ -186,25 +186,6 @@ export const EXPERIENCE: Experience[] = [
   },
 ];
 
-export interface Achievement {
-  title: string;
-  period: string;
-  description: string;
-}
-
-export const ACHIEVEMENTS: Achievement[] = [
-  {
-    title: "Co-founded Consica Labs",
-    period: "2025",
-    description: "Started Consica Labs with Nikit Hamal and Utshav Kafle to bring coding, AI and robotics to schools across Nepal.",
-  },
-  {
-    title: "Robotic Expo, NEBians and Sakhiya",
-    period: "2026",
-    description: "We hosted the Robotic Expo at Angelica Academy, taught HTML at Oasis Academy, and released NEBians and Sakhiya.",
-  },
-];
-
 export const INTERESTS = ["Software Engineering", "Offline Voice AI", "EdTech", "Robotics & Hardware"];
 
 export const QUOTE = {

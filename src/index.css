@@ -1199,3 +1199,257 @@ html[data-theme-wave="dark"]::view-transition-new(root) {
     display: none !important;
   }
 }
+
+/* ------------------------------------------------------------------
+   Journey map ("From classroom to Consica Labs" timeline)
+------------------------------------------------------------------- */
+.journey {
+  /* Lane colours as "r g b" triplets. Lighter in dark mode for contrast. */
+  --lane-orange: 200 105 75;
+  --lane-blue: 53 99 224;
+  --lane-slate: 114 123 153;
+  --lane-teal: 47 147 136;
+}
+.dark .journey {
+  --lane-orange: 226 131 102;
+  --lane-blue: 105 140 255;
+  --lane-slate: 150 160 188;
+  --lane-teal: 70 192 176;
+}
+.jn-orange {
+  --jn-c: var(--lane-orange);
+}
+.jn-blue {
+  --jn-c: var(--lane-blue);
+}
+.jn-slate {
+  --jn-c: var(--lane-slate);
+}
+.jn-teal {
+  --jn-c: var(--lane-teal);
+}
+
+/* Lines */
+.jn-line {
+  fill: none;
+  stroke: rgb(var(--jn-c));
+  stroke-width: 7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1 2;
+  stroke-dashoffset: 0;
+}
+.jn-faded {
+  opacity: 0.3;
+}
+
+/* Stations */
+.jn-stop {
+  cursor: pointer;
+  outline: none;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.site .jn-stop:focus-visible {
+  outline: none;
+}
+.jn-hit {
+  fill: transparent;
+}
+.jn-mark {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.jn-stop:hover .jn-mark,
+.jn-stop:focus-visible .jn-mark,
+.jn-stop[aria-expanded="true"] .jn-mark {
+  transform: scale(1.14);
+}
+.jn-halo {
+  fill: rgb(var(--jn-c));
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+.jn-stop:hover .jn-halo {
+  opacity: 0.16;
+}
+.jn-stop:focus-visible .jn-halo,
+.jn-stop[aria-expanded="true"] .jn-halo {
+  opacity: 0.3;
+}
+.jn-ring {
+  fill: rgb(var(--paper));
+  stroke: rgb(var(--jn-c));
+  stroke-width: 6;
+}
+.jn-junction {
+  fill: rgb(var(--paper));
+  stroke: rgb(var(--ink));
+  stroke-width: 6.5;
+}
+.jn-end {
+  stroke: color-mix(in srgb, rgb(var(--jn-c)) 42%, rgb(var(--paper)));
+}
+.jn-avatar-bg {
+  fill: rgb(var(--paper));
+  stroke: rgb(var(--line));
+  stroke-width: 2;
+}
+.jn-tile {
+  fill: rgb(var(--paper));
+  stroke: color-mix(in srgb, rgb(var(--jn-c)) 50%, rgb(var(--paper)));
+  stroke-width: 4;
+}
+.jn-glyph {
+  fill: none;
+  stroke: currentColor;
+  color: rgb(var(--ink));
+}
+.jn-orange .jn-glyph {
+  color: rgb(var(--jn-c));
+}
+.jn-pulse {
+  pointer-events: none;
+  fill: none;
+  stroke: rgb(var(--jn-c));
+  stroke-width: 3;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: jn-pulse 2.8s ease-out var(--d, 0s) infinite;
+}
+
+/* Station labels */
+.jn-label {
+  font-size: 31px;
+  font-weight: 500;
+  fill: rgb(var(--ink));
+  letter-spacing: -0.005em;
+  user-select: none;
+}
+.jn-label-faded {
+  fill: rgb(var(--dim));
+}
+
+/* Lane markers in the legend, popup and story */
+.jn-dash {
+  width: 14px;
+  height: 4px;
+  flex: none;
+  border-radius: 999px;
+  background: rgb(var(--jn-c));
+}
+.jn-dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 999px;
+  background: rgb(var(--jn-c));
+}
+.jn-check {
+  color: rgb(var(--jn-c));
+}
+
+/* Hover popup */
+.jn-tip {
+  position: relative;
+  padding: 11px 13px 12px;
+  border: 1px solid rgb(var(--line));
+  border-radius: 12px;
+  background: rgb(var(--paper));
+  box-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.28);
+  transform-origin: calc(50% + var(--arrow, 0px)) 100%;
+  animation: jn-tip-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+.jn-tip-below {
+  transform-origin: calc(50% + var(--arrow, 0px)) 0%;
+}
+.jn-tip::after {
+  content: "";
+  position: absolute;
+  bottom: -6px;
+  left: clamp(18px, calc(50% + var(--arrow, 0px)), calc(100% - 18px));
+  width: 11px;
+  height: 11px;
+  margin-left: -5.5px;
+  border: solid rgb(var(--line));
+  border-width: 0 1px 1px 0;
+  border-bottom-right-radius: 3px;
+  background: rgb(var(--paper));
+  transform: rotate(45deg);
+}
+.jn-tip-below::after {
+  top: -6px;
+  bottom: auto;
+  border-width: 1px 0 0 1px;
+  border-radius: 3px 0 0 0;
+}
+@keyframes jn-tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+/* Spinner in the heading */
+.jn-spinner {
+  animation: jn-spin 1s steps(8) infinite;
+}
+@keyframes jn-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes jn-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+/* Reveal: lines draw at a steady pace, and each station appears as its line arrives */
+.journey[data-state="armed"] .jn-line {
+  stroke-dashoffset: 1.03;
+}
+.journey[data-state="armed"] .jn-stop {
+  visibility: hidden;
+}
+.journey[data-state="armed"] .jn-pulse {
+  animation: none;
+}
+.journey[data-state="in"] .jn-line {
+  animation: jn-draw var(--t, 1s) linear var(--d, 0s) backwards;
+}
+.journey[data-state="in"] .jn-stop {
+  animation: jn-pop 0.6s cubic-bezier(0.34, 1.4, 0.5, 1) var(--d, 0s) backwards;
+}
+@keyframes jn-draw {
+  from {
+    stroke-dashoffset: 1.03;
+  }
+}
+@keyframes jn-pop {
+  from {
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(6px) scale(0.82);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jn-spinner,
+  .jn-pulse,
+  .jn-tip {
+    animation: none;
+  }
+  .jn-mark,
+  .jn-halo {
+    transition: none;
+  }
+}
