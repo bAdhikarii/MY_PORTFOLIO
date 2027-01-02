@@ -8,16 +8,55 @@
     <meta name="theme-color" content="#111214" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Bikram Adhikari | Software Developer &amp; AI Educator</title>
+    <!-- Restore the saved theme before first paint (mirrors the values in
+         src/index.css) so there is no light/dark flash, and give the page its
+         real background instead of a blank white/dark frame while the bundle
+         downloads. -->
+    <style>
+      :root {
+        --paper: #f6f7f9;
+        --ink: #14161a;
+      }
+      .dark {
+        --paper: #111214;
+        --ink: #f0f2f5;
+      }
+      html,
+      body {
+        margin: 0;
+        background-color: var(--paper);
+        color: var(--ink);
+      }
+    </style>
+    <script>
+      (function () {
+        var root = document.documentElement;
+        try {
+          var dark = localStorage.getItem("theme") !== "light";
+          root.classList.add(dark ? "dark" : "light");
+          root.style.colorScheme = dark ? "dark" : "light";
+          var palette = localStorage.getItem("palette");
+          if (palette && palette !== "blue") root.dataset.palette = palette;
+        } catch (e) {
+          root.classList.add("dark");
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      // Static-host fallback. When the repository root is published as-is (instead of
-      // the built dist/), the Vite dev module above cannot execute, so the page would
-      // stay blank. If the app hasn't mounted after a few moments, load the production
-      // build that the host already produced at /dist/index.html.
+      // Static-host fallback. When the repository root is published as-is (instead
+      // of the built dist/), the Vite dev module above cannot execute, so the page
+      // would stay blank. If the app hasn't mounted after a few moments *and* the
+      // host is really serving source files, load the production build that the
+      // host already produced at /dist/index.html.
+      //
+      // Guarded by a /package.json probe so a normal dev server or a proper dist
+      // deploy can never be bounced to a stale /dist/index.html copy.
       (function () {
+        if (window.__vite_plugin_react_preamble_installed__) return; // dev server
         if (location.pathname !== "/" && location.pathname !== "/index.html") return;
         var root = document.getElementById("root");
         var tries = 0;
@@ -26,14 +65,19 @@
             clearInterval(timer);
             return;
           }
-          if (++tries < 12) return;
+          if (++tries < 10) return;
           clearInterval(timer);
-          fetch("/dist/index.html", { cache: "no-store" })
+          fetch("/package.json", { cache: "no-store" })
             .then(function (r) {
-              if (r.ok) location.replace("/dist/index.html");
+              if (!r.ok) return;
+              return r.text().then(function (body) {
+                if (body && body.indexOf('"name"') !== -1) {
+                  location.replace("/dist/index.html" + location.hash);
+                }
+              });
             })
             .catch(function () {});
-        }, 250);
+        }, 150);
       })();
     </script>
   </body>
