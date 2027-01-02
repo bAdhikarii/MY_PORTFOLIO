@@ -6,6 +6,26 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
     <title>Bikram Adhikari | Software Developer & AI Educator</title>
+    <script>
+      // On a static host, send visitors to the built single-file app.
+      // Local dev (Vite) keeps using this template as-is.
+      (function () {
+        var h = location.hostname;
+        var isDev =
+          location.protocol === "file:" ||
+          h === "localhost" ||
+          h === "127.0.0.1" ||
+          h === "[::1]";
+        if (!isDev && location.pathname.indexOf("/dist/") === -1) {
+          location.replace(
+            location.pathname.replace(/index\.html$/, "") +
+              "dist/index.html" +
+              location.search +
+              location.hash
+          );
+        }
+      })();
+    </script>
     <meta name="description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
     <meta name="author" content="Bikram Adhikari" />
     <meta name="keywords" content="Bikram Adhikari,Consica Labs,NEBians,Sakhiya,Nepali TTS,EdTech,Robotics" />
