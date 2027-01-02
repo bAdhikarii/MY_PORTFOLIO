@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />
+    <title>Bikram Adhikari | Software Developer & AI Educator</title>
+    <meta name="description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
+    <meta name="author" content="Bikram Adhikari" />
+    <meta name="keywords" content="Bikram Adhikari,Consica Labs,NEBians,Sakhiya,Nepali TTS,EdTech,Robotics" />
+    <meta property="og:title" content="Bikram Adhikari | Software Developer & AI Educator" />
+    <meta property="og:description" content="Bikram Adhikari is a software developer and AI & robotics educator from Shivasatakshi, Jhapa. Explore Consica Labs, NEBians and Sakhiya." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Crect width='44' height='44' rx='10' fill='%23ffffff'/%3E%3Ctext x='22' y='32' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='%231d4ed8'%3EB%3C/text%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,100..1000&family=Instrument+Serif:ital@0;1&family=Caveat&family=Pixelify+Sans:wght@400..700&family=Geist+Mono:wght@100..900&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("app-theme") || "system";
+          var theme =
+            stored === "system"
+              ? window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light"
+              : stored;
+          var root = document.documentElement;
+          root.classList.remove("light", "dark");
+          root.classList.add(theme);
+          root.style.colorScheme = theme;
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="min-h-dvh font-sans antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
