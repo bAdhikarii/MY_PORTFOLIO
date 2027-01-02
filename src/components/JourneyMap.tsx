@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { IconType } from "react-icons";
-import { LuArrowUpRight, LuBot, LuCheck, LuSigma, LuX } from "react-icons/lu";
+import { LuArrowUpRight, LuAtom, LuBot, LuCheck, LuSigma, LuX } from "react-icons/lu";
 import { JOURNEY, JOURNEY_DONE, JOURNEY_TOTAL, type LaneId, type StopId, type StopStatus } from "../data/journey";
 import avatar from "../assets/bikram.jpg";
 
@@ -42,16 +42,16 @@ function roundedPath(pts: P[], t = 46) {
 /* ------------------------------------------------------------------
    Geometry (viewBox units)
 ------------------------------------------------------------------- */
-const VIEW = { x: 95, y: 172, w: 1580, h: 690 };
+const VIEW = { x: -95, y: 172, w: 1770, h: 690 };
 const ROW = { teal: 286, orange: 441, blue: 597, slate: 753 };
-const X0 = 183; // first column
+const X0 = -17; // first column (the developer lane starts one column early)
 const X_END = 1583; // "Live"
 
 /* ------------------------------------------------------------------
    Timing: one steady front moves across the map, so every line and every
    station is scheduled from its x position. Lower SPEED = slower animation.
 ------------------------------------------------------------------- */
-const SPEED = 265; // viewBox units per second (the whole map takes about 5.5 s)
+const SPEED = 280; // viewBox units per second (the whole map takes about 6 s)
 const START = 0.25; // seconds before the first line starts
 const at = (x: number) => START + (x - X0) / SPEED;
 const sec = (n: number) => `${n.toFixed(2)}s`;
@@ -70,17 +70,7 @@ interface Line {
 const LINES: Line[] = [
   // Faded links to what comes next
   { lane: "educator", d: `M 1288 ${ROW.orange} H ${X_END}`, from: 1288, to: X_END, faded: true },
-  {
-    lane: "developer",
-    d: roundedPath([
-      [1228, ROW.teal],
-      [1270, ROW.teal],
-      [1383, ROW.orange],
-    ]),
-    from: 1228,
-    to: 1383,
-    faded: true,
-  },
+  { lane: "developer", d: `M 1316 376 L 1383 ${ROW.orange}`, from: 1316, to: 1383, faded: true },
   { lane: "maker", d: `M 1383 ${ROW.blue} V ${ROW.orange}`, from: 1383, to: 1383, faded: true, delay: at(1383), duration: 0.5 },
   // Maker: branches off at Expo
   {
@@ -112,14 +102,15 @@ const LINES: Line[] = [
   {
     lane: "developer",
     d: roundedPath([
-      [183, ROW.teal],
+      [X0, ROW.teal],
       [428, ROW.teal],
       [583, ROW.orange, true],
       [738, ROW.teal],
-      [1228, ROW.teal],
+      [1226, ROW.teal],
+      [1316, 376],
     ]),
-    from: 183,
-    to: 1228,
+    from: X0,
+    to: 1316,
   },
 ];
 
@@ -138,11 +129,13 @@ interface Slot {
 /** Listed left to right inside each lane, which is also the keyboard tab order. */
 const LAYOUT: Slot[] = [
   // Developer
-  { id: "html", x: 183, y: ROW.teal, kind: "ring", label: "above" },
-  { id: "javascript", x: 383, y: ROW.teal, kind: "ring", label: "above" },
-  { id: "consicaAi", x: 783, y: ROW.teal, kind: "ring", label: "above" },
-  { id: "studyOs", x: 983, y: ROW.teal, kind: "ring", label: "above" },
-  { id: "scienceEngine", x: 1228, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "html", x: -17, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "javascript", x: 183, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "webDev", x: 383, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "appDev", x: 783, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "consicaAi", x: 983, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "studyOs", x: 1183, y: ROW.teal, kind: "ring", label: "above" },
+  { id: "scienceEngine", x: 1316, y: 376, kind: "icon", label: "none", icon: LuAtom },
   // Educator
   { id: "classroom", x: 183, y: ROW.orange, kind: "ring", label: "above" },
   { id: "years", x: 383, y: ROW.orange, kind: "ring", label: "above" },

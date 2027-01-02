@@ -25,6 +25,8 @@ export type StopId =
   // Developer lane
   | "html"
   | "javascript"
+  | "webDev"
+  | "appDev"
   | "consicaAi"
   | "studyOs"
   | "scienceEngine"
@@ -89,6 +91,25 @@ const stops: Record<StopId, StopInfo> = {
       "Three.js for 3D solids, science models and circuit simulations",
     ],
     links: [{ label: "GitHub", href: "https://github.com/bAdhikarii" }],
+  },
+  webDev: {
+    lane: "developer",
+    status: "done",
+    label: "Web Dev",
+    title: "Web Development",
+    summary: "Sites, dashboards and platforms that work on every screen.",
+    body: ["I build web applications with React, Next.js and Node.js, from single-page tools to full platforms."],
+    points: ["Interfaces in React and Next.js", "Servers and APIs in Node.js", "Learning platforms and school systems"],
+    links: [{ label: "GitHub", href: "https://github.com/bAdhikarii" }],
+  },
+  appDev: {
+    lane: "developer",
+    status: "done",
+    label: "App Dev",
+    title: "App Development",
+    summary: "Android and cross-platform apps.",
+    body: ["I build mobile apps as well as web apps, designed for small screens and patchy internet."],
+    points: ["Kotlin for Android", "Flutter for cross-platform apps", "Material 3 design"],
   },
   consicaAi: {
     lane: "developer",
