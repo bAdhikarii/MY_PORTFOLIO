@@ -8,24 +8,112 @@
     <meta name="theme-color" content="#111214" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Bikram Adhikari | Software Developer &amp; AI Educator</title>
-    <!-- Restore the saved theme before first paint (mirrors the values in
-         src/index.css) so there is no light/dark flash, and give the page its
-         real background instead of a blank white/dark frame while the bundle
-         downloads. -->
     <style>
+      /* Restore the saved theme before first paint (mirrors src/index.css) so
+         there is no light/dark flash while the bundle downloads. */
       :root {
         --paper: #f6f7f9;
         --ink: #14161a;
+        --dim: #585d66;
+        --hot: #1a66b0;
+        --line: #e3e6ea;
       }
       .dark {
         --paper: #111214;
         --ink: #f0f2f5;
+        --dim: #989ea8;
+        --hot: #6eb4f0;
+        --line: #282b30;
       }
       html,
       body {
         margin: 0;
         background-color: var(--paper);
         color: var(--ink);
+      }
+
+      /* Boot frame: shown while the bundle downloads, then replaced by React
+         when it mounts. Without this the page is a blank rectangle until the
+         whole bundle has arrived. */
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        padding: 24px;
+        text-align: center;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .boot-mark {
+        display: grid;
+        place-items: center;
+        width: 48px;
+        height: 48px;
+        border-radius: 14px;
+        background: #111214;
+        color: #6eb4f0;
+        font: 700 24px/1 ui-monospace, monospace;
+        box-shadow: 0 0 0 1px var(--line);
+        animation: boot-pulse 1.6s ease-in-out infinite;
+      }
+      .boot-name {
+        margin-top: 6px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      .boot-sub {
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .boot-bar {
+        margin-top: 6px;
+        width: 132px;
+        height: 2px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--line);
+      }
+      .boot-fill {
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: 2px;
+        background: var(--hot);
+        animation: boot-slide 1.15s ease-in-out infinite;
+      }
+      @keyframes boot-pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        50% {
+          transform: scale(0.94);
+          opacity: 0.82;
+        }
+      }
+      @keyframes boot-slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(280%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-mark,
+        .boot-fill {
+          animation: none;
+        }
+        .boot-fill {
+          width: 100%;
+          opacity: 0.6;
+        }
       }
     </style>
     <script>
@@ -44,39 +132,63 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot" aria-hidden="true">
+        <span class="boot-mark">C</span>
+        <span class="boot-name">Bikram Adhikari</span>
+        <span class="boot-sub">Software Developer &amp; AI Educator</span>
+        <span class="boot-bar"><span class="boot-fill"></span></span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
     <script>
-      // Static-host fallback. When the repository root is published as-is (instead
-      // of the built dist/), the Vite dev module above cannot execute, so the page
-      // would stay blank. If the app hasn't mounted after a few moments *and* the
-      // host is really serving source files, load the production build that the
-      // host already produced at /dist/index.html.
+      // Static-host fallback. When a host publishes this repository root as-is
+      // (instead of the built dist/), the Vite dev module above cannot execute,
+      // so the app would never mount. Detect that and load the prebuilt
+      // production page that ships in dist/.
       //
-      // Guarded by a /package.json probe so a normal dev server or a proper dist
-      // deploy can never be bounced to a stale /dist/index.html copy.
+      // A whole document navigation is used (not a fetch), so the browser ends
+      // up with one HTML document instead of two copies of the page in memory.
+      //
+      // Guarded so a Vite dev server or a host that really serves dist/ (where
+      // /package.json does not exist) is never bounced anywhere.
       (function () {
         if (window.__vite_plugin_react_preamble_installed__) return; // dev server
         if (location.pathname !== "/" && location.pathname !== "/index.html") return;
+
         var root = document.getElementById("root");
+        var mounted = false;
+        var sourceHost = false;
+
+        // If the host serves this repo untouched, /package.json is readable.
+        fetch("/package.json", { cache: "no-store" })
+          .then(function (r) {
+            return r.ok ? r.text() : "";
+          })
+          .then(function (body) {
+            sourceHost = !!body && body.indexOf('"name"') !== -1;
+            go();
+          })
+          .catch(function () {});
+
+        function go() {
+          if (mounted || !sourceHost) return;
+          location.replace("/dist/index.html" + location.hash);
+        }
+
         var tries = 0;
         var timer = setInterval(function () {
-          if (root && root.children.length) {
+          // React replaces #root's children on mount, so the boot frame going
+          // away means the app is running and we must not redirect.
+          if (root && !root.querySelector(".boot")) {
+            mounted = true;
             clearInterval(timer);
             return;
           }
-          if (++tries < 10) return;
-          clearInterval(timer);
-          fetch("/package.json", { cache: "no-store" })
-            .then(function (r) {
-              if (!r.ok) return;
-              return r.text().then(function (body) {
-                if (body && body.indexOf('"name"') !== -1) {
-                  location.replace("/dist/index.html" + location.hash);
-                }
-              });
-            })
-            .catch(function () {});
+          if (++tries >= 4) {
+            clearInterval(timer);
+            go();
+          }
         }, 150);
       })();
     </script>
