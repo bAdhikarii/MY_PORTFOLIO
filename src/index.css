@@ -1,6 +1,4 @@
-@import "tailwindcss" source(none);
-@source "./";
-@source "../dev.html";
+@import "tailwindcss";
 
 @custom-variant dark (&:is(.dark *));
 

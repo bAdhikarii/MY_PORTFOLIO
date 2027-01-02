@@ -13,56 +13,30 @@ export type Note = {
 
 export const NOTES: Note[] = [
   {
-    slug: "nebians-study-library",
-    project: "NEBians",
-    tags: "EdTech / Android / AI",
-    shortTag: "EdTech",
-    title: "A study library that works on one phone",
+    slug: "orion-assistant-hud",
+    project: "ORION",
+    tags: "AI / HUD / Canvas",
+    shortTag: "AI",
+    title: "An assistant HUD that runs on any school laptop",
     summary:
-      "Most coaching centres charge for notes and practice papers. NEBians puts the same material in a free app.",
+      "ORION started as a weekend build after J.A.R.V.I.S. I kept it to plain HTML, CSS and JavaScript so it runs anywhere.",
     sections: [
       {
-        heading: "Start with the syllabus",
+        heading: "No framework on purpose",
         paragraphs: [
-          "NEBians covers Class 8 through Bachelor's, CEE and IOE. Each subject has its own library of notes and questions. The goal is simple: a student with one phone should have what a coaching centre charges for.",
-          "The platform runs on the web and on Android. The same content works on a school laptop and on a cheap phone at home.",
+          "ORION is a constellation-themed assistant interface. It has Canvas waveform visuals and WebSockets that reconnect on their own when the network drops.",
+          "I built it with vanilla JavaScript so there is no build step. It runs on the same old laptops my students use.",
         ],
       },
       {
-        heading: "Add help, not just content",
+        heading: "What comes next",
         paragraphs: [
-          "Neby AI and Ask PDF let a student ask a question and get an answer from the material. That matters when there is no teacher nearby and the internet is slow.",
-          "The next step is to keep the content offline-first, so a weak connection does not stop a study session.",
+          "The main work now is keeping the interface light and testing it on low-end machines. A heavy 3D shell would not fit the hardware.",
+          "The next step is to connect it to more tools while it stays a single page that opens offline.",
         ],
       },
     ],
-    repo: "https://nebians.consica.com.np/",
-  },
-  {
-    slug: "sakhiya-offline-tts",
-    project: "Sakhiya",
-    tags: "PyTorch / TTS / On-device",
-    shortTag: "Voice",
-    title: "A Nepali voice that works without internet",
-    summary:
-      "Half the classrooms I teach in have no internet and no budget for an API. So the voice model runs on the device.",
-    sections: [
-      {
-        heading: "Why offline",
-        paragraphs: [
-          "A voice that speaks Nepali is the fastest way to reach a student who cannot read well yet. But a cloud text-to-speech service needs internet and a monthly bill.",
-          "Sakhiya is a lightweight Nepali text-to-speech model that runs on a phone or laptop. No internet, no API cost.",
-        ],
-      },
-      {
-        heading: "How it was built",
-        paragraphs: [
-          "I fine-tuned the model with Unsloth and PyTorch, then packaged it to run on the device. The model is free to try on the Consica community page.",
-          "The work is not finished. The main tests are clear pronunciation, small file size and fast output on low-end hardware.",
-        ],
-      },
-    ],
-    repo: "https://ai.consicalabs.com/community/?model=sakhiya",
+    repo: "https://github.com/bAdhikarii/ORION",
   },
   {
     slug: "mathmotion-lessons",
@@ -88,33 +62,111 @@ export const NOTES: Note[] = [
         ],
       },
     ],
-    repo: ME.github,
+    repo: "https://github.com/bAdhikarii/MATH_Engine",
   },
   {
-    slug: "consica-classroom-kits",
-    project: "Consica Labs",
-    tags: "Robotics / Hardware / Curriculum",
-    shortTag: "Robotics",
-    title: "Building an AI and robotics ecosystem from Jhapa",
+    slug: "science-studio-lessons",
+    project: "Science Studio",
+    tags: "Three.js / Curriculum / Teaching",
+    shortTag: "Science",
+    title: "A science lab that fits on a school laptop",
     summary:
-      "Consica Labs started in 2025 with a classroom in Jhapa, a few kits and a simple idea: students learn best by building.",
+      "Many schools have no lab space and no equipment for experiments. Science Studio shows the same ideas with animated lessons and 3D models.",
     sections: [
       {
-        heading: "Packs for every grade",
+        heading: "2D and 3D models in one place",
         paragraphs: [
-          "Consica Labs ships the Explorer Pack for Classes 5–7 and the Builder Pack for Classes 8–10. Both combine code, AI and hardware.",
-          "On the workbench we use ESP32, Arduino UNO R3, MPU-6050 and soil-moisture sensors. Students build a smart-irrigation car and see the circuit respond.",
+          "Science Studio uses the same lesson style as MathMotion Studio. It has animated 2D lessons and Three.js 3D models mapped to Nepal's Grade 5–10 science curriculum.",
+          "A student can rotate a model, then compare it with the 2D diagram and see how they connect.",
         ],
       },
       {
-        heading: "Software and curriculum together",
+        heading: "Built for the hardware schools have",
         paragraphs: [
-          "The company also builds Consica AI, Zeus and the Study OS app. I write most of the software and the curriculum it ships with.",
-          "A project-based robotics textbook for Classes 6–10 is in progress. Every lesson is tested in a real classroom before it goes into the pack.",
+          "Each lesson uses light scenes and small files so it loads on a school laptop with a weak connection.",
+          "I check each lesson with students. A lesson that needs extra equipment to explain is not ready yet.",
         ],
       },
     ],
-    repo: ME.website,
+    repo: "https://github.com/bAdhikarii/SCIENCE_Engine",
+  },
+  {
+    slug: "robotics-builds",
+    project: "Robotics Builds",
+    tags: "ESP32 / Arduino / Three.js",
+    shortTag: "Robotics",
+    title: "Circuits students can test before they burn a part",
+    summary:
+      "Robotics is easier to learn when students can build a circuit and see it work. I build kits and simulations that survive a classroom.",
+    sections: [
+      {
+        heading: "Hardware for the classroom",
+        paragraphs: [
+          "The builds include an ESP32 Bluetooth smart-irrigation car with a soil-moisture sensor and an L298N driver.",
+          "On the bench there are also Arduino UNO R3 boards with MPU-6050 and YL-83 rain sensors, used for Grades 6–10 lessons.",
+        ],
+      },
+      {
+        heading: "Simulate first, then build",
+        paragraphs: [
+          "Three.js simulations let a student run the circuit on screen before they touch a real component. That saves parts and class time.",
+          "A project-based robotics textbook for Classes 6–10 is in progress. Each chapter is tested in class before it is added.",
+        ],
+      },
+    ],
+    repo: ME.github,
+  },
+  {
+    slug: "aidpro-local-services",
+    project: "AidPro",
+    tags: "Mobile / UI/UX / Local",
+    shortTag: "Mobile",
+    title: "A local services app that knows the town by name",
+    summary:
+      "In small towns, the plumber you need is known by name. But there is no easy way to find and book one. AidPro is my answer to that.",
+    sections: [
+      {
+        heading: "What the app does",
+        paragraphs: [
+          "AidPro connects customers with verified local plumbers, electricians, cleaners, nurses and paramedics.",
+          "It is made for towns near me, where most workers are found by asking a neighbour. The app keeps that trust and adds a simple way to book.",
+        ],
+      },
+      {
+        heading: "Still a concept",
+        paragraphs: [
+          "AidPro is at the design stage. The main question is how to verify each worker in a small town without a heavy process.",
+          "The first version will focus on a short list of trades and one area before it grows.",
+        ],
+      },
+    ],
+    repo: ME.github,
+  },
+  {
+    slug: "block-code",
+    project: "BLOCK Code",
+    tags: "Block coding / React / Education",
+    shortTag: "Coding",
+    title: "Coding with blocks before typing syntax",
+    summary:
+      "Beginners lose time on syntax errors. BLOCK Code lets them drag blocks to build a program first and see what it does.",
+    sections: [
+      {
+        heading: "Blocks in, programs out",
+        paragraphs: [
+          "BLOCK Code is a visual coding tool. A student drags blocks to build logic, then the tool turns them into a real program.",
+          "The aim is simple: learn the order of instructions before learning the punctuation.",
+        ],
+      },
+      {
+        heading: "Built for the classroom",
+        paragraphs: [
+          "It runs in the browser, so it works on a school laptop without an install. That matters in rooms where every minute of computer time counts.",
+          "The tool is still in progress. The next step is to test a set of starter projects with my own students.",
+        ],
+      },
+    ],
+    repo: "https://github.com/bAdhikarii/BLOCK_CODE",
   },
 ];
 
